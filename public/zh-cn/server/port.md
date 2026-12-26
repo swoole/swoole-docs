@@ -1,10 +1,10 @@
 # 多端口监听
 
-同一台 [Server](/server/init) 可以同时处理 TCP、UDP 和 TLS 连接。调用 [listen()](/server/methods?id=listen) 添加监听端口，通过返回的 [Server\Port](/server/server_port) 设置该端口的协议和回调。
+同一个 [Server](/server/init) 可以同时处理 TCP、UDP 和 TLS 连接。调用 [listen()](/server/methods?id=listen) 添加端口，通过返回的 [Server\Port](/server/server_port) 设置协议和回调。各端口共享 Worker。
 
 ## 监听新端口
 
-以下示例使用四个本机端口。将三个代码块按顺序放入同一个 PHP 文件，证书和私钥分别保存为同目录下的 `ssl.cert` 和 `ssl.key`。
+以下三个代码块按顺序放入同一个 PHP 文件。需要 OpenSSL 支持，将服务端证书和私钥保存为脚本同目录下的 `ssl.cert` 和 `ssl.key`。
 
 ```php
 <?php
@@ -22,7 +22,7 @@ if (!$tcp || !$udp || !$tls) {
 
 ## 设置网络协议
 
-端口 `9501` 的前四个字节是大端序的正文长度，正文从偏移量 `4` 开始。端口 `9503` 使用 TLS 并按行拆包。
+端口 `9501` 的前 4 字节是大端序的正文长度，正文从偏移量 `4` 开始。`9503` 启用 TLS，按 `\r\n` 拆包。
 
 ```php
 $tcp->set([
@@ -42,7 +42,7 @@ $tls->set([
 
 ## 设置回调函数
 
-端口 `9500` 和 `9503` 使用主服务器的回显回调。端口 `9501` 收到 `pack('N', 5) . 'hello'` 时返回 `hello`。端口 `9502` 通过接收数据报的同一套接字回复发送方。
+`9500` 和 `9503` 使用主服务器的回显回调。`9501` 收到 `pack('N', 5) . 'hello'` 时返回 `hello`。`9502` 通过接收数据报的同一套接字回复发送方。
 
 ```php
 $server->on('receive', function (Server $server, int $fd, int $reactorId, string $data) {
@@ -57,111 +57,93 @@ $udp->on('packet', function (Server $server, string $data, array $peer) {
 $server->start();
 ```
 
-## Http/WebSocket
+## HTTP/WebSocket
 
-`Swoole\Http\Server`和`Swoole\WebSocket\Server`因为是使用继承子类实现的，无法通过调用`Swoole\Server`实例的`listen`来方法创建HTTP或者WebSocket服务器。
-
-如服务器的主要功能为`RPC`，但希望提供一个简单的Web管理界面。在这样的场景中，可以先创建`HTTP/WebSocket`服务器，然后再进行`listen`监听原生TCP的端口。
+需要同时提供 HTTP 和原始 TCP 服务时，可以从 `Http\Server` 开始。调用 `listen()` 添加 TCP 端口后，在新端口上调用 `set([])`，再注册 `receive`。仅注册 `receive` 仍会继承主端口的 HTTP 协议。
 
 ### 示例
 
+端口 `9998` 返回 HTTP 响应，`9999` 原样回显 TCP 数据。
+
 ```php
 <?php
-$http_server = new Swoole\Http\Server('127.0.0.1', 9998);
-$http_server->set(['daemonize' => false]);
-$http_server->on('request', function ($request, $response) {
-    $response->header("Content-Type", "text/html; charset=utf-8");
-    $response->end("<h1>Hello Swoole. #" . rand(1000, 9999) . "</h1>");
-});
+use Swoole\Http\Request;
+use Swoole\Http\Response;
+use Swoole\Http\Server;
 
-//多监听一个TCP端口，对外开启TCP服务，并设置TCP服务器的回调
-$tcp_server = $http_server->listen('127.0.0.1', 9999, SWOOLE_SOCK_TCP);
-//默认新监听的端口 9999 会继承主服务器的设置，也是 HTTP 协议
-//需要调用 set 方法覆盖主服务器的设置
-$tcp_server->set([]);
-$tcp_server->on('receive', function ($server, $fd, $threadId, $data) {
-    echo $data;
+$server = new Server('127.0.0.1', 9998, SWOOLE_BASE);
+$server->set(['worker_num' => 1]);
+$server->on('request', function (Request $request, Response $response) {
+    $response->end("Hello Swoole\n");
 });
-
-$http_server->start();
+$tcp = $server->listen('127.0.0.1', 9999, SWOOLE_SOCK_TCP);
+if ($tcp === false) {
+    throw new RuntimeException('listen failed');
+}
+$tcp->set([]);
+$tcp->on('receive', function (Server $server, int $fd, int $reactorId, string $data) {
+    $server->send($fd, $data);
+});
+$server->start();
 ```
 
-通过这样的代码，就可以建立一个对外提供HTTP服务，又同时对外提供TCP服务的Server，更加具体的优雅代码组合则由你自己来实现。
+## TCP、HTTP、WebSocket 多协议端口
 
-## TCP、HTTP、WebSocket多协议端口复合设置
+下面两段配置可分别替换下方[连接遍历示例](/server/port?id=多端口下的连接遍历)中的 `$tcp->set([])`。第一种让 `9515` 也处理 WebSocket 消息，使用主端口的 `message` 回调，此时可移除 `$tcp->on('receive', ...)`。
 
 ```php
-$port1 = $server->listen("127.0.0.1", 9501, SWOOLE_SOCK_TCP);
-$port1->set([
-    'open_websocket_protocol' => true, // 设置使得这个端口支持WebSocket协议
-]);
+$tcp->set(['open_websocket_protocol' => true]);
 ```
+
+第二种让新的 `9515` 端口使用原始 TCP，保留 `receive` 回调。
 
 ```php
-$port1 = $server->listen("127.0.0.1", 9501, SWOOLE_SOCK_TCP);
-$port1->set([
-    'open_http_protocol' => false, // 设置这个端口关闭HTTP协议功能
-]);
+$tcp->set(['open_http_protocol' => false]);
 ```
-
-同理还有：`open_http_protocol`、`open_http2_protocol`、`open_mqtt_protocol` 等参数
 
 ## 可选参数
 
-* 监听端口`port`未调用`set`方法，设置协议处理选项的监听端口，将会继承主服务器的相关配置
-* 主服务器为`HTTP/WebSocket`服务器，如果未设置协议参数，监听的端口仍然会设置为`HTTP`或`WebSocket`协议，并且不会执行为端口设置的[onReceive](/server/events?id=onreceive)回调
-* 主服务器为`HTTP/WebSocket`服务器，监听端口调用`set`设置配置参数，会清除主服务器的协议设定。监听端口将变为`TCP`协议。监听的端口如果希望仍然使用`HTTP/WebSocket`协议，需要在配置中增加`open_http_protocol => true` 和 `open_websocket_protocol => true`
-
-**`port`可以通过`set`设置的参数有：**
-
-* socket参数：如`backlog`、`open_tcp_keepalive`、`open_tcp_nodelay`、`tcp_defer_accept`等
-* 协议相关：如`open_length_check`、`open_eof_check`、`package_length_type`等
-* SSL证书相关：如`ssl_cert_file`、`ssl_key_file`等
-
-具体可参考[配置章节](/server/setting)
+* 启动时，未调用过 `Port::set()` 的附加端口会应用主服务器配置。首次传入空数组可跳过继承。后续 `set()` 合并选项，空数组不会清除已设置的协议
+* `open_websocket_protocol` 或 `open_http2_protocol` 为 `true` 时会启用 HTTP 解析。只关闭 `open_http_protocol` 不能抵消仍然启用的这两项
+* 每个端口可单独设置套接字、分包、心跳及 TLS 选项。参见 [Port::set()](/server/server_port?id=set)
 
 ## 可选回调
 
-未在端口上单独注册的事件使用主服务器的回调。各端口共享服务器的 Worker。
+没有单独注册回调的事件在分发时回退到主端口。进程生命周期事件通过 `Server::on()` 注册。
 
-| 协议 | 可注册的事件 |
+| 协议 | 端口事件 |
 | --- | --- |
 | TCP | `Connect`, `Receive`, `Close`, `BufferFull`, `BufferEmpty` |
 | UDP | `Packet` |
 | HTTP | `Request` |
 | WebSocket | `Open`, `Message`, `Handshake`, `BeforeHandshakeResponse`, `Disconnect` |
 
-参见 [Server 事件](/server/events) 和 [WebSocket 服务器](/websocket_server)。
-
 ## 多端口下的连接遍历
+
+先连接 `ws://127.0.0.1:9514/`，再向 TCP 端口 `9515` 发送数据。`$server->ports[0]->connections` 只遍历主端口，`$server->connections` 则遍历整个服务器。推送前用 [isEstablished()](/websocket_server?id=isestablished) 确认握手已完成。
 
 ```php
 <?php
-$server = new Swoole\WebSocket\Server("127.0.0.1", 9514, SWOOLE_BASE);
+use Swoole\WebSocket\Frame;
+use Swoole\WebSocket\Server;
 
-$tcp = $server->listen("127.0.0.1", 9515, SWOOLE_SOCK_TCP);
+$server = new Server('127.0.0.1', 9514, SWOOLE_BASE);
+$server->set(['worker_num' => 1]);
+$tcp = $server->listen('127.0.0.1', 9515, SWOOLE_SOCK_TCP);
+if ($tcp === false) {
+    throw new RuntimeException('listen failed');
+}
 $tcp->set([]);
-
-$server->on("open", function ($serv, $req) {
-    echo "new WebSocket Client, fd={$req->fd}\n";
+$server->on('message', function (Server $server, Frame $frame) {
+    $server->push($frame->fd, 'message received');
 });
-
-$server->on("message", function ($serv, $frame) {
-    echo "receive from {$frame->fd}:{$frame->data},opcode:{$frame->opcode},fin:{$frame->finish}\n";
-    $serv->push($frame->fd, "this is server OnMessage");
-});
-
-$tcp->on('receive', function ($server, $fd, $reactor_id, $data) {
-    //仅遍历 9514 端口的连接，因为是用的$server，不是$tcp
-    $websocket = $server->ports[0];
-    foreach ($websocket->connections as $_fd) {
-        var_dump($_fd);
-        if ($server->exist($_fd)) {
-            $server->push($_fd, "this is server onReceive");
+$tcp->on('receive', function (Server $server, int $fd, int $reactorId, string $data) {
+    foreach ($server->ports[0]->connections as $id) {
+        if ($server->isEstablished($id)) {
+            $server->push($id, $data, WEBSOCKET_OPCODE_BINARY);
         }
     }
     $server->send($fd, 'receive: ' . $data);
 });
-
 $server->start();
 ```

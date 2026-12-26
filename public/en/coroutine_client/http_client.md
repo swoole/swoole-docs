@@ -146,7 +146,7 @@ Defaults to `true`. Outgoing WebSocket frames are masked. Keep this enabled when
 
 #### websocket_compression
 
-Defaults to `false`. Since `v4.4.12`, builds with zlib support can negotiate compression. After negotiation, set [SWOOLE_WEBSOCKET_FLAG_COMPRESS](/websocket_server?id=websocket-frame-compression-rfc-7692) when sending a compressed message.
+Defaults to `false`. Since `v4.4.12`, builds with zlib can enable this option to negotiate `permessage-deflate` during `upgrade()`. In 6.3.3, `push()` automatically compresses non-empty, unfragmented text and binary messages after negotiation. You can omit `SWOOLE_WEBSOCKET_FLAG_COMPRESS`. See the [compression example](/websocket_server?id=websocket-frame-compression-rfc-7692).
 
 ```php
 $client->set(['websocket_mask' => true, 'websocket_compression' => true]);

@@ -1,10 +1,10 @@
 # Listening on multiple ports
 
-A single [Server](/server/init) can handle TCP, UDP and TLS connections. Add a listener with [listen()](/server/methods?id=listen) and configure the protocol and callbacks on the returned [Server\Port](/server/server_port).
+One [Server](/server/init) can handle TCP, UDP and TLS connections. Add a listener with [listen()](/server/methods?id=listen) and configure its protocol and callbacks on the returned [Server\Port](/server/server_port). All listeners share the workers.
 
 ## Listen on New Ports
 
-This example uses four local ports. Put the three code blocks in one PHP file in order. Save the certificate as `ssl.cert` and its private key as `ssl.key` next to the script.
+Put the next three blocks in one PHP file in order. Use a build with OpenSSL and save the server certificate and private key as `ssl.cert` and `ssl.key` beside the script.
 
 ```php
 <?php
@@ -22,7 +22,7 @@ if (!$tcp || !$udp || !$tls) {
 
 ## Set network protocol
 
-On port `9501` the first four bytes contain the body length in big-endian order. The body starts at offset `4`. Port `9503` uses TLS and splits packets at line endings.
+Port `9501` reads the first four bytes as a big-endian body length. The body starts at offset `4`. Port `9503` uses TLS and splits packets at `\r\n`.
 
 ```php
 $tcp->set([
@@ -42,7 +42,7 @@ $tls->set([
 
 ## Setting Callback Functions
 
-Ports `9500` and `9503` use the main server's echo callback. Port `9501` replies with `hello` when sent `pack('N', 5) . 'hello'`. Port `9502` replies to the sender through the socket that received the datagram.
+Ports `9500` and `9503` use the main echo callback. Port `9501` replies to `pack('N', 5) . 'hello'` with `hello`. Port `9502` replies through the socket that received the datagram.
 
 ```php
 $server->on('receive', function (Server $server, int $fd, int $reactorId, string $data) {
@@ -57,107 +57,93 @@ $udp->on('packet', function (Server $server, string $data, array $peer) {
 $server->start();
 ```
 
-## Http/WebSocket
+## HTTP/WebSocket
 
-`Swoole\Http\Server` and `Swoole\WebSocket\Server` cannot create HTTP or WebSocket servers by calling the `listen` method of a `Swoole\Server` instance because they are implemented using subclass inheritance.
+To serve HTTP and raw TCP together, start with `Http\Server`. Add the TCP listener with `listen()`, call `set([])` on that new port, then register `receive`. Registering `receive` alone leaves HTTP inheritance in place.
 
-If the main function of the server is `RPC`, but you also want to provide a simple web management interface, you can first create an `HTTP/WebSocket` server in such a scenario, and then call the `listen` method to listen on the native TCP port.
 ### Example
+
+Port `9998` responds to HTTP requests and `9999` echoes raw TCP data.
 
 ```php
 <?php
-$http_server = new Swoole\Http\Server('127.0.0.1', 9998);
-$http_server->set(['daemonize' => false]);
-$http_server->on('request', function ($request, $response) {
-    $response->header("Content-Type", "text/html; charset=utf-8");
-    $response->end("<h1>Hello Swoole. #" . rand(1000, 9999) . "</h1>");
-});
+use Swoole\Http\Request;
+use Swoole\Http\Response;
+use Swoole\Http\Server;
 
-// Listen to an additional TCP port, provide TCP service externally, and set a callback for the TCP server
-$tcp_server = $http_server->listen('127.0.0.1', 9999, SWOOLE_SOCK_TCP);
-// The newly listened port 9999 will inherit the settings of the main server by default, also using the HTTP protocol.
-// Need to call the set method to override the settings of the main server
-$tcp_server->set([]);
-$tcp_server->on('receive', function ($server, $fd, $threadId, $data) {
-    echo $data;
+$server = new Server('127.0.0.1', 9998, SWOOLE_BASE);
+$server->set(['worker_num' => 1]);
+$server->on('request', function (Request $request, Response $response) {
+    $response->end("Hello Swoole\n");
 });
-
-$http_server->start();
+$tcp = $server->listen('127.0.0.1', 9999, SWOOLE_SOCK_TCP);
+if ($tcp === false) {
+    throw new RuntimeException('listen failed');
+}
+$tcp->set([]);
+$tcp->on('receive', function (Server $server, int $fd, int $reactorId, string $data) {
+    $server->send($fd, $data);
+});
+$server->start();
 ```
 
-With this code, you can set up a server that provides HTTP services externally and also provides TCP services externally. More specific and elegant code combinations can be implemented by yourself.
-## Setting up TCP, HTTP, and WebSocket protocols on multiple ports
+## TCP, HTTP and WebSocket listeners
+
+Each of these snippets can replace `$tcp->set([])` in the [connection traversal example](/server/port?id=connection-traversal-under-multiple-ports). The first makes `9515` serve WebSocket messages using the main `message` callback. You can remove `$tcp->on('receive', ...)` in that case.
 
 ```php
-$port1 = $server->listen("127.0.0.1", 9501, SWOOLE_SOCK_TCP);
-$port1->set([
-    'open_websocket_protocol' => true, // Enable WebSocket protocol support for this port
-]);
+$tcp->set(['open_websocket_protocol' => true]);
 ```
+
+The second keeps the new listener on `9515` in raw TCP mode. Keep the `receive` callback.
 
 ```php
-$port1 = $server->listen("127.0.0.1", 9501, SWOOLE_SOCK_TCP);
-$port1->set([
-    'open_http_protocol' => false, // Disable HTTP protocol functionality for this port
-]);
+$tcp->set(['open_http_protocol' => false]);
 ```
 
-Similarly, there are parameters such as `open_http_protocol`, `open_http2_protocol`, `open_mqtt_protocol`, etc.
 ## Optional Parameters
 
-* If the listening port `port` does not call the `set` method to set protocol processing options, it will inherit the relevant configuration of the main server.
-* If the main server is an `HTTP/WebSocket` server and no protocol parameters are set, the listening port will still be set to `HTTP` or `WebSocket` protocol, and the [onReceive](/server/events?id=onreceive) callback set for the port will not be executed.
-* If the main server is an `HTTP/WebSocket` server and the listening port calls `set` to set configuration parameters, the protocol settings of the main server will be cleared. The listening port will become a `TCP` protocol. If you still want the listening port to use the `HTTP/WebSocket` protocol, you need to add `open_http_protocol => true` and `open_websocket_protocol => true` in the configuration.
+* At startup, an additional port that has never called `Port::set()` receives the server settings. An initial empty array skips inheritance. Later calls merge options, so an empty array does not clear an existing protocol
+* Enabling `open_websocket_protocol` or `open_http2_protocol` also enables HTTP parsing. Turning off `open_http_protocol` alone cannot override either enabled protocol
+* Configure sockets, framing, idle limits and TLS per port. See [Port::set()](/server/server_port?id=set)
 
-**Parameters that can be set through `set` for `port` include:**
-
-* Socket parameters such as `backlog`, `open_tcp_keepalive`, `open_tcp_nodelay`, `tcp_defer_accept`, etc.
-* Protocol-related settings such as `open_length_check`, `open_eof_check`, `package_length_type`, etc.
-* SSL certificate-related settings such as `ssl_cert_file`, `ssl_key_file`, etc.
-
-For more details, please refer to the [configuration section](/server/setting).
 ## Optional Callback
 
-Events without a port-specific handler use the main server's callback. All ports share the server's workers.
+Events without a local handler fall back to the primary port at dispatch. Register process lifecycle events with `Server::on()`.
 
-| Protocol | Events |
+| Protocol | Port events |
 | --- | --- |
 | TCP | `Connect`, `Receive`, `Close`, `BufferFull`, `BufferEmpty` |
 | UDP | `Packet` |
 | HTTP | `Request` |
 | WebSocket | `Open`, `Message`, `Handshake`, `BeforeHandshakeResponse`, `Disconnect` |
 
-See [Server events](/server/events) and [WebSocket server](/websocket_server).
-
 ## Connection traversal under multiple ports
+
+Connect to `ws://127.0.0.1:9514/` first, then send data to TCP port `9515`. Use `$server->ports[0]->connections` for the primary port only and `$server->connections` for the whole server. Check [isEstablished()](/websocket_server?id=isestablished) before pushing.
 
 ```php
 <?php
-$server = new Swoole\WebSocket\Server("127.0.0.1", 9514, SWOOLE_BASE);
+use Swoole\WebSocket\Frame;
+use Swoole\WebSocket\Server;
 
-$tcp = $server->listen("127.0.0.1", 9515, SWOOLE_SOCK_TCP);
+$server = new Server('127.0.0.1', 9514, SWOOLE_BASE);
+$server->set(['worker_num' => 1]);
+$tcp = $server->listen('127.0.0.1', 9515, SWOOLE_SOCK_TCP);
+if ($tcp === false) {
+    throw new RuntimeException('listen failed');
+}
 $tcp->set([]);
-
-$server->on("open", function ($serv, $req) {
-    echo "new WebSocket Client, fd={$req->fd}\n";
+$server->on('message', function (Server $server, Frame $frame) {
+    $server->push($frame->fd, 'message received');
 });
-
-$server->on("message", function ($serv, $frame) {
-    echo "receive from {$frame->fd}:{$frame->data},opcode:{$frame->opcode},fin:{$frame->finish}\n";
-    $serv->push($frame->fd, "this is server OnMessage");
-});
-
-$tcp->on('receive', function ($server, $fd, $reactor_id, $data) {
-    // Traverse connections only on port 9514, as we are using $server, not $tcp
-    $websocket = $server->ports[0];
-    foreach ($websocket->connections as $_fd) {
-        var_dump($_fd);
-        if ($server->exist($_fd)) {
-            $server->push($_fd, "this is server onReceive");
+$tcp->on('receive', function (Server $server, int $fd, int $reactorId, string $data) {
+    foreach ($server->ports[0]->connections as $id) {
+        if ($server->isEstablished($id)) {
+            $server->push($id, $data, WEBSOCKET_OPCODE_BINARY);
         }
     }
     $server->send($fd, 'receive: ' . $data);
 });
-
 $server->start();
 ```

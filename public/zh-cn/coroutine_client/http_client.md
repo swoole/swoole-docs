@@ -146,7 +146,7 @@ $client->set(['keep_alive' => false]);
 
 #### websocket_compression
 
-默认 `false`。自 `v4.4.12` 起，在编译了 zlib 支持时可协商压缩。握手成功后，发送时还须设置 [SWOOLE_WEBSOCKET_FLAG_COMPRESS](/websocket_server?id=frame-compression)。
+默认 `false`。自 `v4.4.12` 起，编译了 zlib 支持时可启用此选项，在 `upgrade()` 时协商 `permessage-deflate`。6.3.3 协商成功后，`push()` 以单帧发送非空文本或二进制消息时会自动压缩，无需手动设置 `SWOOLE_WEBSOCKET_FLAG_COMPRESS`。参见[压缩示例](/websocket_server?id=frame-compression)。
 
 ```php
 $client->set(['websocket_mask' => true, 'websocket_compression' => true]);

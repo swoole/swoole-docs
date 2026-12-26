@@ -834,30 +834,10 @@ $server->set(array(
 
 ### open_websocket_close_frame
 
-?> **启用websocket协议中关闭帧。**【默认值：`false`】
-
-?> （`opcode`为`0x08`的帧）在`onMessage`回调中接收
-
-?> 开启后，可在`WebSocketServer`中的`onMessage`回调中接收到客户端或服务端发送的关闭帧，开发者可自行对其进行处理。
+默认 `false`。启用后，WebSocket 服务器的 `message` 回调可接收对端发来的 `CloseFrame`，读取 `code` 和 `reason`。参见[关闭帧示例](/websocket_server?id=open_websocket_close_frame)。
 
 ```php
-$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
-
-$server->set(array("open_websocket_close_frame" => true));
-
-$server->on('open', function (Swoole\WebSocket\Server $server, $request) {});
-
-$server->on('message', function (Swoole\WebSocket\Server $server, $frame) {
-    if ($frame->opcode == 0x08) {
-        echo "Close frame received: Code {$frame->code} Reason {$frame->reason}\n";
-    } else {
-        echo "Message received: {$frame->data}\n";
-    }
-});
-
-$server->on('close', function ($server, $fd) {});
-
-$server->start();
+$server->set(['open_websocket_close_frame' => true]);
 ```
 
 ### open_tcp_nodelay

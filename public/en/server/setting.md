@@ -791,31 +791,12 @@ $server->set(array(
 By setting the `open_websocket_protocol` option to `true`, the `open_http_protocol` will also be automatically set to `true`.
 ### open_websocket_close_frame
 
-Enable closing frames in the websocket protocol. (Default value: `false`)
-
-Receiving frames with `opcode` `0x08` in the `onMessage` callback.
-
-After enabling this option, you can receive closing frames sent by clients or servers in the `onMessage` callback of `WebSocketServer`, and developers can handle them as needed.
+Defaults to `false`. Enable this option to receive a peer’s `CloseFrame` in the WebSocket server’s `message` handler and read `code` and `reason`. See the [Close frame example](/websocket_server?id=open_websocket_close_frame).
 
 ```php
-$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
-
-$server->set(array("open_websocket_close_frame" => true));
-
-$server->on('open', function (Swoole\WebSocket\Server $server, $request) {});
-
-$server->on('message', function (Swoole\WebSocket\Server $server, $frame) {
-    if ($frame->opcode == 0x08) {
-        echo "Close frame received: Code {$frame->code} Reason {$frame->reason}\n";
-    } else {
-        echo "Message received: {$frame->data}\n";
-    }
-});
-
-$server->on('close', function ($server, $fd) {});
-
-$server->start();
+$server->set(['open_websocket_close_frame' => true]);
 ```
+
 ### open_tcp_nodelay
 
 ?> **Enable `open_tcp_nodelay`.**【default value: `false`】

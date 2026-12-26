@@ -1,147 +1,148 @@
-# WebSocket Server
+# Coroutine WebSocket server
 
-?> A fully coroutine-based WebSocket server implementation, inheriting from [Coroutine\Http\Server](/coroutine/http_server). It provides underlying support for the `WebSocket` protocol, without going into details here, just highlighting the differences.
+Since `v4.4.13`, a [Coroutine\Http\Server](/coroutine/http_server) handler can upgrade a connection through `Http\Response` and exchange messages in the current coroutine. For event callbacks see [WebSocket\Server](/websocket_server).
 
-!> This section is available after v4.4.13.
 ## Complete Example
 
+Open `http://127.0.0.1:9502/` after starting the server. The page connects to `/websocket`, sends `hello` and displays two replies. Sending the text `close` asks the server to send a Close frame.
+
 ```php
+<?php
+use Swoole\Coroutine\Http\Server;
 use Swoole\Http\Request;
 use Swoole\Http\Response;
-use Swoole\WebSocket\CloseFrame;
-use Swoole\Coroutine\Http\Server;
+use Swoole\WebSocket\Frame;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $server = new Server('127.0.0.1', 9502, false);
+    $server = new Server('127.0.0.1', 9502);
     $server->handle('/websocket', function (Request $request, Response $ws) {
-        $ws->upgrade();
-        while (true) {
-            $frame = $ws->recv();
-            if ($frame === '') {
+        if (!$ws->upgrade()) {
+            return;
+        }
+        while (($frame = $ws->recv(60.0)) instanceof Frame) {
+            if ($frame->opcode !== WEBSOCKET_OPCODE_TEXT) {
+                $ws->disconnect(1003, 'text only');
+                return;
+            }
+            if ($frame->data === 'close') {
+                $ws->disconnect(1000, 'bye');
+                return;
+            }
+            if (!$ws->push("Hello {$frame->data}!") || !$ws->push("How are you, {$frame->data}?")) {
                 $ws->close();
-                break;
-            } else if ($frame === false) {
-                echo 'errorCode: ' . swoole_last_error() . "\n";
-                $ws->close();
-                break;
-            } else {
-                if ($frame->data == 'close' || get_class($frame) === CloseFrame::class) {
-                    $ws->close();
-                    break;
-                }
-                $ws->push("Hello {$frame->data}!");
-                $ws->push("How are you, {$frame->data}?");
+                return;
             }
         }
+        if ($frame === false) {
+            $ws->close();
+        }
     });
-
     $server->handle('/', function (Request $request, Response $response) {
-        $response->end(<<<HTML
-    <h1>Swoole WebSocket Server</h1>
-    <script>
-var wsServer = 'ws://127.0.0.1:9502/websocket';
-var websocket = new WebSocket(wsServer);
-websocket.onopen = function (evt) {
-    console.log("Connected to WebSocket server.");
-    websocket.send('hello');
-};
-
-websocket.onclose = function (evt) {
-    console.log("Disconnected");
-};
-
-websocket.onmessage = function (evt) {
-    console.log('Retrieved data from server: ' + evt.data);
-};
-
-websocket.onerror = function (evt, e) {
-    console.log('Error occured: ' + evt.data);
+        $response->header('Content-Type', 'text/html; charset=utf-8');
+        $response->end(<<<'HTML'
+<!doctype html>
+<title>Swoole WebSocket</title>
+<pre id="output"></pre>
+<script>
+const ws = new WebSocket('ws://' + location.host + '/websocket');
+ws.onopen = () => ws.send('hello');
+ws.onmessage = event => {
+    document.getElementById('output').textContent += event.data + '\n';
 };
 </script>
 HTML
         );
     });
-
     $server->start();
 });
 ```
+
 ### Batch Send Example
 
+Stop the previous server and connect two clients to `ws://127.0.0.1:9502/websocket`. A text message from either client reaches both. Closures share the connections for this server and each handler removes its entry in `finally`.
+
 ```php
+<?php
+use Swoole\Coroutine\Http\Server;
 use Swoole\Http\Request;
 use Swoole\Http\Response;
-use Swoole\WebSocket\CloseFrame;
-use Swoole\Coroutine\Http\Server;
+use Swoole\WebSocket\Frame;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $server = new Server('127.0.0.1', 9502, false);
-    $server->handle('/websocket', function (Request $request, Response $ws) {
-        $ws->upgrade();
-        global $wsObjects;
-        $objectId = spl_object_id($ws);
-        $wsObjects[$objectId] = $ws;
-        while (true) {
-            $frame = $ws->recv();
-            if ($frame === '') {
-                unset($wsObjects[$objectId]);
-                $ws->close();
-                break;
-            } else if ($frame === false) {
-                unset($wsObjects[$objectId]);
-                echo 'errorCode: ' . swoole_last_error() . "\n";
-                $ws->close();
-                break;
-            } else {
-                if ($frame->data == 'close' || get_class($frame) === CloseFrame::class) {
-                    unset($wsObjects[$objectId]);
-                    $ws->close();
-                    break;
+    $server = new Server('127.0.0.1', 9502);
+    $clients = [];
+    $server->handle('/websocket', function (Request $request, Response $ws) use (&$clients) {
+        if (!$ws->upgrade()) {
+            return;
+        }
+        $id = spl_object_id($ws);
+        $clients[$id] = $ws;
+        try {
+            while (($frame = $ws->recv(60.0)) instanceof Frame) {
+                if ($frame->opcode !== WEBSOCKET_OPCODE_TEXT) {
+                    $ws->disconnect(1003, 'text only');
+                    return;
                 }
-                foreach ($wsObjects as $obj) {
-                    $obj->push("Server: {$frame->data}");
+                foreach ($clients as $key => $peer) {
+                    if (!$peer->push('Server: ' . $frame->data)) {
+                        unset($clients[$key]);
+                    }
                 }
             }
+            if ($frame === false) {
+                $ws->close();
+            }
+        } finally {
+            unset($clients[$id]);
         }
     });
     $server->start();
 });
 ```
+
 ## Processing Flow
 
-* `$ws->upgrade()`: Send a WebSocket handshake message to the client
-* Use a `while(true)` loop to handle message receiving and sending
-* `$ws->recv()`: Receive WebSocket message frames
-* `$ws->push()`: Send data frames to the peer
-* `$ws->close()`: Close the connection
+Configure frame handling with `set()` before `start()`. The running accept loop keeps its startup settings. Changes inside a request handler do not reconfigure that loop. The following options default to `false`.
 
-!> `$ws` is an object of type `Swoole\Http\Response`. Refer to the following section for specific usage methods of each function.
+| Option | Default behavior | When enabled |
+| --- | --- | --- |
+| `open_websocket_ping_frame` | Replies with the same payload in a Pong and continues reading | `recv()` returns the Ping for the application to answer |
+| `open_websocket_pong_frame` | Skips Pong | `recv()` returns the Pong |
+| `open_websocket_close_frame` | Replies to Close, closes the connection and returns `''` from `recv()` | `recv()` returns a `CloseFrame` and the application finishes closing |
+| `websocket_compression` | No compression negotiation | Negotiates message compression when zlib is available |
+
 ## Methods
+
 ### upgrade()
-
-Sends a successful `WebSocket` handshake message.
-
-!> Do not use this method in servers that follow an [asynchronous style](/http_server).
 
 ```php
 Swoole\Http\Response->upgrade(): bool
 ```
+
+Performs the handshake in a coroutine HTTP request handler. Returns `true` on success or `false` on failure. Return from the handler if it fails. For event-driven servers use the [built-in or custom handshake](/websocket_server?id=onhandshake).
+
 ### recv()
 
 ```php
 Swoole\Http\Response->recv(float $timeout = 0): Swoole\WebSocket\Frame|false|string
 ```
 
-Receive a frame after a successful `upgrade()`. `$timeout` is in seconds. A message returns a `Frame`, a peer closing the connection can return an empty string, and read failure returns `false`. Check the type before reading `data`.
+The timeout is in seconds. Zero keeps the socket read timeout. An empty message returns a `Frame` with empty `data`. A return value of `''` means EOF. A timeout or read failure returns `false`. A protocol error closes the connection. Check the return type before accessing frame properties.
+
+Replace the logic after a successful `upgrade()` in the first example with this snippet. It uses the default control frame settings and echoes text or binary messages with the original opcode.
 
 ```php
-while (($frame = $response->recv(30.0)) instanceof Swoole\WebSocket\Frame) {
-    if (!$response->push($frame->data, $frame->opcode)) {
-        break;
+while (($frame = $ws->recv(30.0)) instanceof Swoole\WebSocket\Frame) {
+    if (!$ws->push($frame->data, $frame->opcode)) {
+        $ws->close();
+        return;
     }
 }
-$response->close();
+if ($frame === false) {
+    $ws->close();
+}
 ```
 
 ### push()
@@ -150,7 +151,7 @@ $response->close();
 Swoole\Http\Response->push(Swoole\WebSocket\Frame|string $data, int $opcode = SWOOLE_WEBSOCKET_OPCODE_TEXT, int $flags = SWOOLE_WEBSOCKET_FLAG_FIN): bool
 ```
 
-Send a frame after the handshake. `$flags` is a bitmask with `SWOOLE_WEBSOCKET_FLAG_FIN` set by default. Returns `true` on success or `false` on failure. See [WebSocket Server](/websocket_server?id=push) for frame types.
+Sends a string or [Frame](/websocket_server?id=swoolewebsocketframe). Returns `true` on success or `false` on failure. The `$flags` bitmask defaults to `SWOOLE_WEBSOCKET_FLAG_FIN`.
 
 ### ping()
 
@@ -158,7 +159,7 @@ Send a frame after the handshake. `$flags` is a bitmask with `SWOOLE_WEBSOCKET_F
 Swoole\Http\Response->ping(string $data = ''): bool
 ```
 
-Send a Ping frame after the handshake. Returns `true` on success or `false` if the connection is closed or sending fails.
+Sends a Ping with up to `125` bytes and returns whether it succeeded. Enable `open_websocket_pong_frame` before startup to inspect the reply in `recv()`.
 
 ### disconnect()
 
@@ -166,14 +167,20 @@ Send a Ping frame after the handshake. Returns `true` on success or `false` if t
 Swoole\Http\Response->disconnect(int $code = SWOOLE_WEBSOCKET_CLOSE_NORMAL, string $reason = ""): bool
 ```
 
-Send a Close frame and disconnect the WebSocket. The default `$code` is `1000`. Supply an optional `$reason`. Returns `true` on success or `false` on failure.
+Sends a Close frame and closes the connection. The default code is `1000`. The UTF-8 reason can occupy up to `123` bytes. Returns whether sending succeeded. If packing fails, the method returns `false` and you can call `close()` to release the connection.
 
 ### close()
 
-Close the `WebSocket` connection.
-
-!> Do not use this method in servers with an [asynchronous style](/http_server). In versions before v4.4.15, there may be a `Warning`, which can be ignored.
-
 ```php
 Swoole\Http\Response->close(): bool
+```
+
+Closes the underlying connection without sending a Close frame. Prefer `disconnect()` to notify the peer. You can also build a Close frame explicitly after upgrading, then close the transport.
+
+```php
+$frame = new Swoole\WebSocket\CloseFrame();
+$frame->code = 1000;
+$frame->reason = 'bye';
+$ws->push($frame);
+$ws->close();
 ```

@@ -1,109 +1,130 @@
 # Swoole\Server\Port
 
-这里是对`Swoole\Server\Port`的详细介绍。
+通过 [Server::listen()](/server/methods?id=listen) 或 `$server->ports` 取得监听端口对象，不能直接 `new`。主端口通常为 `$server->ports[0]`。完整示例见[多端口监听](/server/port)。
 
 ## 属性
 
 ### $host
-返回监听的主机地址，该属性是一个`string`类型的字符串。
 
 ```php
 Swoole\Server\Port->host
 ```
 
+监听地址或 Unix 域套接字路径。
+
 ### $port
-返回监听的主机端口，该属性是一个`int`类型的整数。
 
 ```php
 Swoole\Server\Port->port
 ```
 
+实际监听端口号。使用端口 `0` 时可从这里读取系统分配的端口。
+
 ### $type
-返回这组`server`类型。该属性是一个枚举，返回`SWOOLE_TCP`，`SWOOLE_TCP6`，`SWOOLE_UDP`，`SWOOLE_UDP6`，`SWOOLE_UNIX_DGRAM`，`SWOOLE_UNIX_STREAM`其中一个。
 
 ```php
 Swoole\Server\Port->type
 ```
 
+基础套接字类型，如 `SWOOLE_SOCK_TCP`、`SWOOLE_SOCK_TCP6`、`SWOOLE_SOCK_UDP`、`SWOOLE_SOCK_UDP6`、`SWOOLE_SOCK_UNIX_STREAM` 或 `SWOOLE_SOCK_UNIX_DGRAM`。TLS 状态单独查看 `$ssl`。
+
 ### $sock
-返回监听的套接字，该属性是一个`int`类型的整数。
 
 ```php
 Swoole\Server\Port->sock
 ```
 
+监听套接字的文件描述符，不能当作客户端连接 ID 使用。
+
 ### $ssl
-返回是否开启`ssl`加密，该属性是一个`bool`类型。
 
 ```php
 Swoole\Server\Port->ssl
 ```
 
+布尔值，表示此监听端口是否开启 SSL/TLS。
+
 ### $setting
-返回对该端口的设置，该属性是一个`array`的数组。
 
 ```php
 Swoole\Server\Port->setting
 ```
 
+保存已合并的配置数组，尚未配置的附加端口可为 `null`。这里保存传入值，底层应用时可能限制取值范围。
+
 ### $connections
-返回连接该端口的全部连接，该属性是一个迭代器。
 
 ```php
 Swoole\Server\Port->connections
 ```
 
+`Swoole\Connection\Iterator` 对象，只遍历本端口的连接。见[多端口下的连接遍历](/server/port?id=多端口下的连接遍历)。
+
 ## 方法
 
 ### set()
-
-在 [Server->start()](/server/methods?id=start) 前配置当前监听端口，成功返回 `true`。选项见 [Server 配置](/server/setting)。
 
 ```php
 Swoole\Server\Port->set(array $settings): bool
 ```
 
-`v6.3.1` 起，服务器启动后调用会抛出 `Swoole\Exception`（`SWOOLE_ERROR_INVALID_PARAMS`），原配置保持不变。线程模式的 Worker 是例外，可以注册本线程的 `package_length_func`。该分支返回 `false`，不会修改共享的端口配置。
+在 [start()](/server/methods?id=start) 前设置端口选项，成功返回 `true`。多次调用会合并设置，同名键以后一次为准。无效的协议或证书配置可能抛出 `Swoole\Exception`。
 
-### on() 
+| 选项 | 6.3.3 的处理方式 |
+| --- | --- |
+| `backlog`、`heartbeat_idle_time` | 限制在 `0–65535`。前者是队列长度，后者以秒为单位 |
+| `max_idle_time` | 以秒为单位，传入值最小按 `0.001` 处理 |
+| `buffer_high_watermark`、`buffer_low_watermark` | 发送缓冲区高低水位，以字节为单位 |
+| `socket_buffer_size` | 非正值按 `INT_MAX` 处理 |
 
-用于设置`Swoole\Server\Port`回调函数，使用方式与[Swoole\Server->on()](/server/methods?id=on)一样。
+自 `v6.3.1` 起，启动后调用抛出 `Swoole\Exception`（`SWOOLE_ERROR_INVALID_PARAMS`），原配置不变。线程模式的 Worker 可注册本线程的 `package_length_func`。此分支返回 `false`，不改动共享端口配置。其他选项见 [Server 配置](/server/setting)。
+
+### on()
 
 ```php
 Swoole\Server\Port->on(string $event_name, callable $callback): bool
 ```
 
-### getCallback() 
+事件名不区分大小写，重复注册同一事件会替换原回调。成功返回 `true`。未知事件或在普通进程模式下启动后注册，触发警告并返回 `false`。
 
-返回设置的回调函数。
+### getCallback()
 
 ```php
 Swoole\Server\Port->getCallback(string $event_name): \Closure|null
 ```
 
-  * **参数**
+只查询本端口注册的回调。即使分发事件时会使用主端口回调，查询仍可能返回 `null`。未知事件也返回 `null`。签名声明为 `Closure|null`，6.3.3 实际返回注册时传入的可调用值，函数名可能返回字符串。
 
-    * `string $event_name`
-
-      * 功能：回调事件名称
-      * 默认值：无
-      * 其它值：无
-
-  * **返回值**
-
-    * 返回回调函数表示操作成功，返回`null`表示不存在此回调函数。
-
-
-### getSocket() 
-
-将当前的套接字`fd`转化成php的`Socket`对象。
+### getSocket()
 
 ```php
 Swoole\Server\Port->getSocket(): \Socket|false
 ```
 
-  * **返回值**
+需要 PHP 的 `sockets` 扩展及 `--enable-sockets` 编译选项。成功返回监听套接字对应的 PHP `\Socket` 对象，失败返回 `false`。
 
-    * 返回`Socket`对象表示操作成功，返回`false`表示操作失败。
+下例在启动前核对监听端口、回调和配置，四项检查都输出 `bool(true)`。
 
-!> 注意，只有在编译`Swoole`的过程中开启了`--enable-sockets`，该函数才能使用。
+```php
+<?php
+use Swoole\Server;
+
+$server = new Server('127.0.0.1', 0, SWOOLE_BASE);
+$port = $server->listen('127.0.0.1', 0, SWOOLE_SOCK_TCP);
+if ($port === false) {
+    throw new RuntimeException('listen failed');
+}
+$echo = function (Server $server, int $fd, int $reactorId, string $data) {
+    $server->send($fd, $data);
+};
+$server->on('receive', $echo);
+var_dump($port->getCallback('receive') === null);
+$port->on('receive', $echo);
+var_dump($port->getCallback('Receive') === $echo);
+$port->set(['backlog' => 128]);
+$port->set(['open_tcp_nodelay' => true]);
+var_dump($port->setting['backlog'] === 128);
+$socket = $port->getSocket();
+var_dump($socket !== false && socket_getsockname($socket, $host, $number)
+    && $number === $port->port);
+```
