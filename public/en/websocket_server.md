@@ -21,30 +21,10 @@ $server->on('close', function ($server, $fd) {
 $server->start();
 ```
 
-* **Client**
+Connect with the browser's `WebSocket` API or the [coroutine HTTP client](/coroutine_client/http_client?id=upgrade). Use [onRequest](/websocket_server?id=onrequest) for ordinary HTTP requests.
 
-  * `Chrome/Firefox/` and other high versions of `IE/Safari` browsers come with a built-in `WebSocket` client in the `JS` language.
-  * `WebSocket` client built into the WeChat mini-program development framework.
-  * In [asynchronous IO](/learn?id=synchronous-ioasynchronous-io) `PHP` programs, [Swoole\Coroutine\Http](/coroutine_client/http_client) can be used as a `WebSocket` client.
-  * For `Apache/PHP-FPM` or other synchronous blocking `PHP` programs, you can use the [synchronized WebSocket client](https://github.com/matyhtf/framework/blob/master/libs/Swoole/Client/WebSocket.php) provided by `swoole/framework`.
-  * Non-WebSocket clients cannot communicate with the WebSocket server.
+Use [isEstablished()](/websocket_server?id=isestablished) to check whether a connection is ready for pushes. The `websocket_status` field in `getClientInfo()` can exist before the handshake completes, so checking `isset()` alone is insufficient.
 
-* **How to determine if a connection is a WebSocket client**
-
-To determine whether a connection is a WebSocket client or not, you can use the following example to get connection information and check the `websocket_status` field in the returned array.
-
-```php
-$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
-$server->on('message', function (Swoole\WebSocket\Server $server, $frame) {
-    $client = $server->getClientInfo($frame->fd);
-    // Alternatively, you can use $client = $server->connection_info($frame->fd);
-    if (isset($client['websocket_status'])) {
-        echo "It is a WebSocket connection";
-    } else {
-        echo "It is not a WebSocket connection";
-    }
-});
-```
 ## Events
 
 ?> Besides receiving callback functions from the [Swoole\Server](/server/methods) and [Swoole\Http\Server](/http_server) basic classes, the `WebSocket` server adds four additional callback function settings. Among them:
@@ -53,95 +33,79 @@ $server->on('message', function (Swoole\WebSocket\Server $server, $frame) {
 * The `onOpen`, `onHandShake`, and `onBeforeHandShakeResponse` (provided in Swoole 5) callback functions are optional.
 ### onBeforeHandshakeResponse
 
-!> Available only for Swoole version >= `v5.0.0`
+```php
+onBeforeHandshakeResponse(Swoole\WebSocket\Server $server, Swoole\Http\Request $request, Swoole\Http\Response $response);
+```
 
-?> **Occurs before the WebSocket connection is established. If you do not need to customize the handshake process but want to set some `http header` information in the response header, you can call this event.**
+Since `5.0.0`, the built-in handshake calls this handler before the server sends the response. Use `$response` to add headers or cookies. `isEstablished()` still returns `false` at this stage. Wait until [onOpen](/websocket_server?id=onopen) to send WebSocket frames.
+
+This server uses the built-in handshake and supports the [chat subprotocol](/websocket_server?id=websocket_subprotocol). It sends `ready` after the handshake and echoes text messages.
 
 ```php
-onBeforeHandshakeResponse(Swoole\Http\Request $request, Swoole\Http\Response $response);
-```
-### onHandShake
+<?php
+use Swoole\Http\Request;
+use Swoole\Http\Response;
+use Swoole\WebSocket\Frame;
+use Swoole\WebSocket\Server;
 
-?> **After the `WebSocket` connection is established, a handshake is performed. The `WebSocket` server will automatically perform the handshake process. If the user wants to handle the handshake process by themselves, they can set the `onHandShake` event callback function.**
+$server = new Server('127.0.0.1', 9502, SWOOLE_BASE);
+$server->set(['worker_num' => 1, 'websocket_subprotocol' => 'chat']);
+$server->on('beforeHandshakeResponse', function (Server $server, Request $request, Response $response) {
+    $response->header('X-Chat', 'enabled');
+});
+$server->on('open', function (Server $server, Request $request) {
+    $server->push($request->fd, 'ready');
+});
+$server->on('message', function (Server $server, Frame $frame) {
+    if ($frame->opcode === WEBSOCKET_OPCODE_TEXT) {
+        $server->push($frame->fd, $frame->data);
+    }
+});
+$server->start();
+```
+
+### onHandShake
 
 ```php
 onHandShake(Swoole\Http\Request $request, Swoole\Http\Response $response);
 ```
 
-* **Tips**
+Register this two-argument callback only to take over the entire handshake. It bypasses `onBeforeHandshakeResponse` and `onOpen`. To add response headers, use the [built-in handshake](/websocket_server?id=onbeforehandshakeresponse).
 
-  * The `onHandShake` event callback is optional.
-  * After setting the `onHandShake` callback function, the `onOpen` event will not be triggered. Application code needs to handle this separately, and you can use `$server->defer` to call the `onOpen` logic.
-  * In `onHandShake`, you must call [response->status()](/http_server?id=status) to set the status code to `101` and call [response->end()](/http_server?id=end) to respond. Otherwise, the handshake will fail.
-  * The built-in handshake protocol is `Sec-WebSocket-Version: 13`, lower version browsers need to implement the handshake themselves.
-
-* **Note**
-
-!> If you need to handle the handshake by yourself, set this callback function only then. If you don't need to customize the handshake process, then do not set this callback and use `Swoole`'s default handshake. Below are the requirements for a "custom" handshake event callback function:
+In the preceding example, keep the `message` handler and replace the `beforeHandshakeResponse` and `open` handlers with the code below. It accepts only the `/chat` path and does not negotiate a subprotocol. Send the `101` response before checking the connection and pushing a message.
 
 ```php
-$server->on('handshake', function (\Swoole\Http\Request $request, \Swoole\Http\Response $response) {
-    // print_r( $request->header );
-    // if (If certain custom requirements are not met, return end output, return false, handshake failed) {
-    //    $response->end();
-    //     return false;
-    // }
-
-    // WebSocket handshake connection algorithm verification
-    $secWebSocketKey = $request->header['sec-websocket-key'];
-    $pattern = '#^[+/0-9A-Za-z]{21}[AQgw]==$#';
-    if (0 === preg_match($pattern, $secWebSocketKey) || 16 !== strlen(base64_decode($secWebSocketKey))) {
+$server->on('handshake', function (Request $request, Response $response) use ($server) {
+    if ($request->server['request_uri'] !== '/chat') {
+        $response->status(404);
         $response->end();
         return false;
     }
-    echo $request->header['sec-websocket-key'];
-    $key = base64_encode(
-        sha1(
-            $request->header['sec-websocket-key'] . '258EAFA5-E914-47DA-95CA-C5AB0DC85B11',
-            true
-        )
-    );
-
-    $headers = [
-        'Upgrade' => 'websocket',
-        'Connection' => 'Upgrade',
-        'Sec-WebSocket-Accept' => $key,
-        'Sec-WebSocket-Version' => '13',
-    ];
-
-    // WebSocket connection to 'ws://127.0.0.1:9502/'
-    // failed: Error during WebSocket handshake:
-    // Response must not include 'Sec-WebSocket-Protocol' header if not present in request: websocket
-    if (isset($request->header['sec-websocket-protocol'])) {
-        $headers['Sec-WebSocket-Protocol'] = $request->header['sec-websocket-protocol'];
+    $key = $request->header['sec-websocket-key'] ?? null;
+    if (!is_string($key) || strlen((string) base64_decode($key, true)) !== 16
+        || ($request->header['sec-websocket-version'] ?? '') !== '13') {
+        $response->status(400);
+        $response->end();
+        return false;
     }
-
-    foreach ($headers as $key => $val) {
-        $response->header($key, $val);
-    }
-
+    $accept = base64_encode(sha1($key . '258EAFA5-E914-47DA-95CA-C5AB0DC85B11', true));
+    $response->header('Upgrade', 'websocket');
+    $response->header('Connection', 'Upgrade');
+    $response->header('Sec-WebSocket-Accept', $accept);
     $response->status(101);
-    $response->end();
-});
-```
-
-!> After setting the `onHandShake` callback function, the `onOpen` event will not be triggered. Application code needs to handle this separately, and you can use `$server->defer` to call the `onOpen` logic.
-
-```php
-$server->on('handshake', function (\Swoole\Http\Request $request, \Swoole\Http\Response $response) {
-    // Omitted handshake content
-    $response->status(101);
-    $response->end();
-
-    global $server;
     $fd = $request->fd;
-    Swoole\Event::defer(function () use ($fd, $server)
-    {
-      echo "Client connected\n";
-      $server->push($fd, "hello, welcome\n");
+    if (!$response->end()) {
+        return false;
+    }
+    Swoole\Event::defer(function () use ($server, $fd) {
+        if ($server->isEstablished($fd)) {
+            $server->push($fd, 'ready');
+        }
     });
+    return true;
 });
 ```
+
 ### onOpen
 
 ?> **This function will be called when the `WebSocket` client establishes a connection with the server and completes the handshake.**
@@ -299,6 +263,8 @@ Swoole\WebSocket\Server->exist(int $fd): bool
   * If the connection does not exist or the handshake has not been completed, it returns `false`.
 ### pack
 
+Check the returned string. An invalid opcode such as `-1` emits a warning and returns an empty string.
+
 Encode a WebSocket frame. Returns a binary string containing the frame header and payload without sending it.
 
 ```php
@@ -309,6 +275,8 @@ Swoole\WebSocket\Frame::pack(Swoole\WebSocket\Frame|string $data, int $opcode = 
 `$opcode` and `$flags` work as in [push()](/websocket_server?id=push). When building a client frame manually, include `SWOOLE_WEBSOCKET_FLAG_MASK` in `$flags`.
 
 ### unpack
+
+`Swoole\WebSocket\Frame::unpack(string $data): Swoole\WebSocket\Frame|false` shares the implementation below. Unpacking a masked frame leaves the input string unchanged.
 
 ```php
 Swoole\WebSocket\Server::unpack(string $data): Swoole\WebSocket\Frame|false
@@ -447,15 +415,12 @@ WEBSOCKET_CLOSE_TLS | 1015 | Reserved. Indicates that the connection closed beca
 ?> `Swoole\WebSocket\Server` is a subclass of `Server`, which can use the [Swoole\WebSocker\Server::set()](/server/methods?id=set) method to pass configuration options and set certain parameters.
 ### websocket_subprotocol
 
-?> **Set the `WebSocket` subprotocol.**
-
-?> After setting, the `HTTP` header of the handshake response will include `Sec-WebSocket-Protocol: {$websocket_subprotocol}`. For specific usage, please refer to the `WebSocket` protocol-related `RFC` documents.
+Specifies the subprotocol supported by the built-in handshake. The server includes it in the response only if the client's `Sec-WebSocket-Protocol` list offers it. When the list is absent or has no match, the server omits this header and the handshake can still succeed.
 
 ```php
-$server->set([
-    'websocket_subprotocol' => 'chat',
-]);
+$server->set(['websocket_subprotocol' => 'chat']);
 ```
+
 ### open_websocket_close_frame
 
 ?> **Enable the reception of close frames (frames with `opcode` of `0x08`) in the `onMessage` callback in the `WebSocket` protocol, default is `false`.**

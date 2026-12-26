@@ -80,13 +80,22 @@ function checkLanguage(language) {
     const ini = [...read('other/config.md').matchAll(/^\| `swoole\.\w+` \| `[^\n`]+` \| `PHP_INI_\w+`/gm)]
         .map(match => match[0])
     assert(ini.length, language + ' has no INI defaults')
-    return { routes, declarations, scripts, errors, ini }
+    const settings = new Map()
+    for (const file of ['server/setting.md', 'http_server.md', 'websocket_server.md']) {
+        const keys = [...read(file).matchAll(/^### ([a-z][a-z0-9]*_[a-z0-9_]+)\b/gm)]
+            .map(match => match[1]).sort()
+        assert(keys.length, language + '/' + file + ' has no setting headings')
+        assert.equal(new Set(keys).size, keys.length, language + '/' + file + ' repeats a setting heading')
+        settings.set(file, keys)
+    }
+    return { routes, declarations, scripts, errors, ini, settings }
 }
 
 const zh = checkLanguage('zh-cn')
 const en = checkLanguage('en')
 assert.deepEqual(en.errors, zh.errors, 'Swoole error groups or constants differ between languages')
 assert.deepEqual(en.ini, zh.ini, 'INI directives, defaults or modes differ between languages')
+assert.deepEqual(en.settings, zh.settings, 'Server setting headings differ between languages')
 assert.deepEqual(en.routes, zh.routes, 'The two sidebars must list the same pages in the same order')
 let count = 0
 let exampleCount = 0

@@ -195,32 +195,19 @@ $server->set([
 
 ### aio_max_idle_time
 
-?> 工作线程最大空闲时间，单位为秒。
+AIO 工作线程最大空闲时间，单位为秒。
 
 ### iouring_entries
 
-?> 设置`io_uring`的队列大小，默认为`8192`，如果传入的值不是`2的次方数`，内核会修改为最接近的，大于该值的`2的次方数`。
-
-!> 如果传入的值过大，内核会抛出异常并且终止程序。
-
-!> 当系统安装了`liburing`和编译`Swoole`开启了`--enable-iouring`之后才能使用。
+以下三项需要编译 [io_uring 支持](/coroutine/iouring)。未指定队列大小或设为 `0` 时使用 `8192`。正数向上取整到 `2` 的幂，最小为 `64`。例如 `100` 使用 `128` 个队列项。
 
 ### iouring_workers
 
-?> 设置`io_uring`的工作线程数，默认值是`CPU 核数 * 4`。
-
-!> 如果传入的值过大，内核会抛出异常并且终止程序。
-
-!> 当系统安装了`liburing`和编译`Swoole`开启了`--enable-iouring`之后才能使用。
+默认 `0`，保留内核的工作线程限制。正数会为 io_uring 的两类工作线程分别设置相同的上限，实际创建的线程数按需变化。
 
 ### iouring_flag
 
-?> 设置`io_uring`的工作模式，默认值为`SWOOLE_IOURING_DEFAULT`。
-
-- `SWOOLE_IOURING_DEFAULT`，中断驱动模式，可通过系统调用`io_uring_enter`提交`I/O`请求，然后直接检查完成队列状态判断是否完成。
-- `SWOOLE_IOURING_SQPOLL`，内核轮询模式，内核会创建内核线程用于提交和收割`I/O`请求，几乎完全消除用户态内核态上下文切换，性能较好。
-
-!> 如果传入的模式不正确，内核会统一使用`SWOOLE_IOURING_DEFAULT`中断驱动模式。
+默认 `SWOOLE_IOURING_DEFAULT`。只有值等于 `SWOOLE_IOURING_SQPOLL` 时才请求内核轮询提交队列，其他值使用默认模式。
 
 ### reactor_num
 
@@ -462,123 +449,58 @@ $server->start();
 
 ### dispatch_mode
 
-?> **数据包分发策略。**【默认值：`2`】
+设置 [SWOOLE_PROCESS](/learn?id=swoole_process) 模式下的 Worker 分配策略，默认为 `SWOOLE_DISPATCH_FDMOD`。`SWOOLE_BASE` 模式在接收数据的进程内处理连接，无需跨进程分发。
 
-模式值 | 模式 | 作用
----|---|---
-1 | 轮循模式 | 收到会轮循分配给每一个`Worker`进程
-2 | 固定模式 | 根据连接的文件描述符分配`Worker`。这样可以保证同一个连接发来的数据只会被同一个`Worker`处理
-3 | 抢占模式 | 主进程会根据`Worker`的忙闲状态选择投递，只会投递给处于闲置状态的`Worker`
-4 | IP分配 | 根据客户端`IP`进行取模`hash`，分配给一个固定的`Worker`进程。<br>可以保证同一个来源IP的连接数据总会被分配到同一个`Worker`进程。算法为 `inet_addr_mod(ClientIP, worker_num)`
-5 | UID分配 | 需要用户代码中调用 [Server->bind()](/server/methods?id=bind) 将一个连接绑定`1`个`uid`。然后底层根据`UID`的值分配到不同的`Worker`进程。<br>算法为 `UID % worker_num`，如果需要使用字符串作为`UID`，可以使用`crc32(UID_STRING)`
-7 | stream模式 | 空闲的`Worker`会`accept`连接，并接受[Reactor](/learn?id=reactor线程)的新请求
+| 值 | 常量 | 分配方式 |
+| --- | --- | --- |
+| `1` | `SWOOLE_DISPATCH_ROUND` | 轮流分配 |
+| `2` | `SWOOLE_DISPATCH_FDMOD` | 按文件描述符取模，同一连接固定分配 |
+| `3` | `SWOOLE_DISPATCH_IDLE_WORKER` | 优先选择空闲 Worker |
+| `4` | `SWOOLE_DISPATCH_IPMOD` | 按来源地址分配 |
+| `5` | `SWOOLE_DISPATCH_UIDMOD` | 按 [bind()](/server/methods?id=bind) 绑定的 UID 取模，绑定前按文件描述符分配 |
+| `8` | `SWOOLE_DISPATCH_CO_CONN_LB` | 首次选择协程数最少的 Worker，后续沿用该连接的选择 |
+| `9` | `SWOOLE_DISPATCH_CO_REQ_LB` | 每次分发选择协程数最少的 Worker |
+| `10` | `SWOOLE_DISPATCH_CONCURRENT_LB` | 每次分发选择当前并发数最少的 Worker |
 
-  * **提示**
-
-    * **使用建议**
-    
-      * 无状态`Server`可以使用`1`或`3`，同步阻塞`Server`使用`3`，异步非阻塞`Server`使用`1`
-      * 有状态使用`2`、`4`、`5`
-      
-    * **UDP协议**
-
-      * `dispatch_mode=2/4/5`时为固定分配，底层使用客户端`IP`取模散列到不同的`Worker`进程
-      * `dispatch_mode=1/3`时随机分配到不同的`Worker`进程
-      * `inet_addr_mod`函数
-
-```
-    function inet_addr_mod($ip, $worker_num) {
-        $ip_parts = explode('.', $ip);
-        if (count($ip_parts) != 4) {
-            return false;
-        }
-        $ip_parts = array_reverse($ip_parts);
-    
-        $ip_long = 0;
-        foreach ($ip_parts as $part) {
-            $ip_long <<= 8;
-            $ip_long |= (int) $part;
-        }
-    
-        return $ip_long % $worker_num;
-    }
-```
-  * **Base模式**
-    * `dispatch_mode`配置在 [SWOOLE_BASE](/learn?id=swoole_base) 模式是无效的，因为`BASE`不存在投递任务，当收到客户端发来的数据后会立即在当前线程/进程回调[onReceive](/server/events?id=onreceive)，不需要投递`Worker`进程。
-
-  * **注意**
-
-    !> -`dispatch_mode=1/3`时，底层会屏蔽`onConnect/onClose`事件，原因是这2种模式下无法保证`onConnect/onClose/onReceive`的顺序；  
-    -非请求响应式的服务器程序，请不要使用模式`1`或`3`。例如：http服务就是响应式的，可以使用`1`或`3`，有TCP长连接状态的就不能使用`1`或`3`。
+* 需要在 Worker 内保存连接状态时，选择能保持连接分配的策略。模式 `1` 和 `3` 不保证连接事件顺序，默认不触发 `onConnect` 和 `onClose`。
+* 数据报只直接使用模式 `1`、`3` 和 `4`。其他模式对该数据报使用模式 `2`，同一服务器上的流式连接仍遵循原设置。
+* `SWOOLE_DISPATCH_USERFUNC`（`6`）和 `SWOOLE_DISPATCH_STREAM`（`7`）是兼容常量。自定义分发请使用 [dispatch_func](/server/setting?id=dispatch_func)。
 
 ### dispatch_func
 
-?> 设置`dispatch`函数，`Swoole`底层内置了`6`种[dispatch_mode](/server/setting?id=dispatch_mode)，如果仍然无法满足需求。可以使用编写`C++`函数或`PHP`函数，实现`dispatch`逻辑。
+仅支持 `SWOOLE_PROCESS`。使用其他模式或传入不可调用的值时，`set()` 抛出 `Swoole\Exception`，错误码为 `SWOOLE_ERROR_INVALID_PARAMS`。设置回调会启用 `single_thread`，避免在回调中执行阻塞操作。
 
-  * **使用方法**
+回调接收服务器、连接标识和事件类型。第四个参数仅在有事件数据且回调声明了此参数时传入。数据可能截断到 `SW_IPC_BUFFER_SIZE` 字节，请勿假定它是完整消息。
+
+| 返回值 | 行为 |
+| --- | --- |
+| `0` 至 `worker_num - 1` | 投递给指定 Worker |
+| `SWOOLE_DISPATCH_RESULT_USERFUNC_FALLBACK` (`-3`) | 按 `dispatch_mode` 分发 |
+| `SWOOLE_DISPATCH_RESULT_DISCARD_PACKET` (`-1`) | 丢弃当前数据包 |
+| `SWOOLE_DISPATCH_RESULT_CLOSE_CONNECTION` (`-2`) | 请求关闭连接 |
+
+连接生命周期事件不会被 `-1` 或 `-2` 吞掉，会回退到内置策略。返回大于或等于 `worker_num` 的编号会发出警告并按 `-1` 处理。
 
 ```php
-$server->set(array(
-  'dispatch_func' => 'my_dispatch_function',
-));
+<?php
+use Swoole\Server;
+
+$server = new Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$server->set([
+    'worker_num' => 2,
+    'dispatch_mode' => SWOOLE_DISPATCH_FDMOD,
+    'dispatch_func' => static function (Server $server, int $fd, int $type, string $data = ''): int {
+        if (str_starts_with($data, 'priority:')) {
+            return 0;
+        }
+        return SWOOLE_DISPATCH_RESULT_USERFUNC_FALLBACK;
+    },
+]);
+$server->on('receive', function (Server $server, int $fd, int $reactorId, string $data) {
+    $server->send($fd, "worker={$server->worker_id}\n");
+});
+$server->start();
 ```
-
-  * **提示**
-
-    * 设置`dispatch_func`后底层会自动忽略`dispatch_mode`配置
-    * `dispatch_func`对应的函数不存在，底层将抛出致命错误
-    * 如果需要`dispatch`一个超过8K的包，`dispatch_func`只能获取到 `0-8180` 字节的内容
-
-  * **编写PHP函数**
-
-    ?> 由于`ZendVM`无法支持多线程环境，即使设置了多个[Reactor](/learn?id=reactor线程)线程，同一时间只能执行一个`dispatch_func`。因此底层在执行此PHP函数时会进行加锁操作，可能会存在锁的争抢问题。请勿在`dispatch_func`中执行任何阻塞操作，否则会导致`Reactor`线程组停止工作。
-
-    ```php
-    $server->set(array(
-        'dispatch_func' => function ($server, $fd, $type, $data) {
-            var_dump($fd, $type, $data);
-            return intval($data[0]);
-        },
-    ));
-    ```
-
-    * `$fd`为客户端连接的唯一标识符，可使用`Server::getClientInfo`获取连接信息
-    * `$type`数据的类型，`0`表示来自客户端的数据发送，`4`表示客户端连接建立，`3`表示客户端连接关闭
-    * `$data`数据内容，需要注意：如果启用了`HTTP`、`EOF`、`Length`等协议处理参数后，底层会进行包的拼接。但在`dispatch_func`函数中只能传入数据包的前8K内容，不能得到完整的包内容。
-    * **必须**返回一个`0 - (server->worker_num - 1)`的数字，表示数据包投递的目标工作进程`ID`
-    * 小于`0`或大于等于`server->worker_num`为异常目标`ID`，`dispatch`的数据将会被丢弃
-
-  * **编写C++函数**
-
-    **在其他PHP扩展中，使用swoole_add_function注册长度函数到Swoole引擎中。**
-
-    ?> C++函数调用时底层不会加锁，需要调用方自行保证线程安全性
-
-    ```c++
-    int dispatch_function(swServer *serv, swConnection *conn, swEventData *data);
-
-    int dispatch_function(swServer *serv, swConnection *conn, swEventData *data)
-    {
-        printf("cpp, type=%d, size=%d\n", data->info.type, data->info.len);
-        return data->info.len % serv->worker_num;
-    }
-
-    int register_dispatch_function(swModule *module)
-    {
-        swoole_add_function("my_dispatch_function", (void *) dispatch_function);
-    }
-    ```
-
-    * `dispatch`函数必须返回投递的目标`worker`进程`id`
-    * 返回的`worker_id`不得超过`server->worker_num`，否则底层会抛出段错误
-    * 返回负数`（return -1）`表示丢弃此数据包
-    * `data`可以读取到事件的类型和长度
-    * `conn`是连接的信息，如果是`UDP`数据包，`conn`为`NULL`
-
-  * **注意**
-
-    !> -`dispatch_func`仅在[SWOOLE_PROCESS](/learn?id=swoole_process)模式下有效，[UDP/TCP/UnixSocket](/server/methods?id=__construct)类型的服务器均有效  
-    -返回的`worker_id`不得超过`server->worker_num`，否则底层会抛出段错误
 
 ### message_queue_key
 
@@ -1126,17 +1048,7 @@ $server->set(array(
 
 ### ssl_method
 
-!> 此参数已在 [v4.5.4](/version/bc?id=v454) 版本移除，请使用`ssl_protocols`
-
-?> **设置OpenSSL隧道加密的算法。**【默认值：`SWOOLE_SSLv23_METHOD`】，支持的类型请参考[SSL 加密方法](/consts?id=ssl-加密方法)
-
-?> `Server`与`Client`使用的算法必须一致，否则`SSL/TLS`握手会失败，连接会被切断
-
-```php
-$server->set(array(
-    'ssl_method' => SWOOLE_SSLv3_CLIENT_METHOD,
-));
-```
+`v4.5.4` 起已移除此选项。请使用 [ssl_protocols](/server/setting?id=ssl_protocols)。
 
 ### ssl_protocols
 
@@ -1354,10 +1266,7 @@ $server->set(['socket_buffer_size' => 16 * 1024 * 1024]);
 
 ### enable_unsafe_event
 
-?> **启用`onConnect/onClose`事件。**【默认值：`false`】
-
-?> `Swoole`在配置 [dispatch_mode](/server/setting?id=dispatch_mode)=1 或`3`后，因为系统无法保证`onConnect/onReceive/onClose`的顺序，默认关闭了`onConnect/onClose`事件；  
-如果应用程序需要`onConnect/onClose`事件，并且能接受顺序问题可能带来的安全风险，可以通过设置`enable_unsafe_event`为`true`，启用`onConnect/onClose`事件。
+默认 `false`。在 `SWOOLE_PROCESS` 模式下，分发策略 `2`、`4`、`8` 支持连接和缓冲区事件。其他策略默认禁用 `onConnect`、`onClose`、`onBufferFull` 和 `onBufferEmpty`。设为 `true` 可保留这些回调，但不能保证同一连接的事件在同一个 Worker 中按顺序执行。
 
 ### discard_timeout_request
 
@@ -1543,75 +1452,33 @@ $server->set([
 
 ### send_yield
 
-?> **当发送数据时缓冲区内存不足时，直接在当前协程内[yield](/coroutine?id=协程调度)，等待数据发送完成，缓存区清空时，自动[resume](/coroutine?id=协程调度)当前协程，继续`send`数据。**【默认值：在[dispatch_mod](/server/setting?id=dispatch_mode) 2/4时候可用，并默认开启】
+在协程中调用 [Server->send()](/server/methods?id=send) 时，如果连接的输出缓冲区已满，允许当前协程等待可写空间并重试。等待期间连接可能关闭、协程可能被取消，仍需检查返回值。此选项也影响服务端的 [Response->write()](/http_server?id=write) 和 [WebSocket 推送](/websocket_server?id=push)。
 
-* `Server/Client->send`返回`false`并且错误码为`SW_ERROR_OUTPUT_BUFFER_OVERFLOW`时，不返回`false`到`PHP`层，而是[yield](/coroutine?id=协程调度)挂起当前协程
-* `Server/Client`监听缓冲区是否清空的事件，在该事件触发后，缓存区内的数据已被发送完毕，这时[resume](/coroutine?id=协程调度)对应的协程
-* 协程恢复后，继续调用`Server/Client->send`向缓存区内写入数据，这时因为缓存区已空，发送必然是成功的
-
-改进前
+* 省略时跟随 `enable_coroutine`。`SWOOLE_PROCESS` 在启动时只为 [dispatch_mode](/server/setting?id=dispatch_mode) 为 `2`、`4` 或 `8` 的服务器保留该行为。
+* `6.3.3` 的显式配置检查更严格。只有模式 `2` 或 `4` 允许传入 `true`。其他模式（包括 `8`）会抛出 `Swoole\Exception`，错误码为 `SWOOLE_ERROR_INVALID_PARAMS`。
 
 ```php
-for ($i = 0; $i < 100; $i++) {
-    //在缓存区塞满时会直接返回 false，并报错 output buffer overflow
-    $server->send($fd, $data_2m);
-}
+$server->set(['send_yield' => false]);
 ```
-
-改进后
-
-```php
-for ($i = 0; $i < 100; $i++) {
-    //在缓存区塞满时会 yield 当前协程，发送完成后 resume 继续向下执行
-    $server->send($fd, $data_2m);
-}
-```
-
-!> 此项特性会改变底层的默认行为，可以手动关闭
-
-```php
-$server->set([
-    'send_yield' => false,
-]);
-```
-
-  * __影响范围__
-
-    * [Swoole\Server::send](/server/methods?id=send)
-    * [Swoole\Http\Response::write](/http_server?id=write)
-    * [Swoole\WebSocket\Server::push](/websocket_server?id=push)
-    * [Swoole\Coroutine\Client::send](/coroutine_client/client?id=send)
-    * [Swoole\Coroutine\Http\Client::push](/coroutine_client/http_client?id=push)
 
 ### send_timeout
 
-设置发送超时，与`send_yield`配合使用，当在规定的时间内，数据未能发送到缓存区，底层返回`false`，并设置错误码为`ETIMEDOUT`，可以使用 [getLastError()](/server/methods?id=getlasterror) 方法获取错误码。
+限制启用 `send_yield` 后每次等待发送缓冲区可用的时间，单位为秒，支持小数。默认为 `0`，不设置等待定时器。该选项无法保证客户端在指定时间内读完数据。
 
-> 类型为浮点型，单位为秒，最小粒度为毫秒
+等待超时时，`send()` 返回 `false`，`swoole_last_error()` 为 `SWOOLE_ERROR_CO_TIMEDOUT`。等待被取消时错误码为 `SWOOLE_ERROR_CO_CANCELED`。失败后应立即保存错误码。
 
 ```php
 $server->set([
+    'dispatch_mode' => SWOOLE_DISPATCH_FDMOD,
     'send_yield' => true,
-    'send_timeout' => 1.5, // 1.5秒
+    'send_timeout' => 1.5,
 ]);
-
-for ($i = 0; $i < 100; $i++) {
-    if ($server->send($fd, $data_2m) === false and $server->getLastError() == SOCKET_ETIMEDOUT) {
-      echo "发送超时\n";
+$server->on('receive', function (Swoole\Server $server, int $fd, int $reactorId, string $data) {
+    if (!$server->send($fd, $data)) {
+        $error = swoole_last_error();
+        echo swoole_strerror($error), PHP_EOL;
     }
-}
-```
-
-### hook_flags
-
-?> **设置`一键协程化`Hook的函数范围。**【默认值：不hook】
-
-!> Swoole版本为 `v4.5+` 或 [4.4LTS](https://github.com/swoole/swoole-src/tree/v4.4.x) 可用，详情参考[一键协程化](/runtime)
-
-```php
-$server->set([
-    'hook_flags' => SWOOLE_HOOK_SLEEP,
-]);
+});
 ```
 
 ### buffer_high_watermark
@@ -1716,33 +1583,24 @@ $server->set([
 
 ### bootstrap
 
-?> **多线程模式下的程序入口文件，默认是当前执行的脚本文件名。**
+指定 `SWOOLE_THREAD` 模式下 Worker 加载的 PHP 入口文件，默认为当前执行的脚本。需要 PHP ZTS 和 `--enable-swoole-thread`。
 
-!> Swoole版本 >= `v6.0` ， `PHP`为`ZTS`模式，编译`Swoole`时开启了`--enable-swoole-thread`可用
+### init_arguments
+
+线程服务器启动时在创建者线程中调用此无参数回调。返回一个数组，Worker 通过 [Thread::getArguments()](/thread/info?id=getarguments) 读取其中的元素。只返回一个 `Thread\Map` 对象不会传入线程参数，请将它放进数组中。
 
 ```php
 $server->set([
     'bootstrap' => __FILE__,
+    'init_arguments' => static fn () => [new Swoole\Thread\Map()],
 ]);
-```
-
-### init_arguments
-
-?> **设置多线程的数据共享数据，该配置需要一个回调函数，服务器启动时会自动执行该函数**
-
-!> Swoole内置了许多线程安全容器，[并发Map](/thread/map)，[并发List](/thread/arraylist)，[并发队列](/thread/queue)，不要在函数中返回不安全的变量。
-
-!> Swoole版本 >= `v6.0` ， `PHP`为`ZTS`模式，编译`Swoole`时开启了`--enable-swoole-thread`可用
-
-```php
-$server->set([
-    'init_arguments' => function() { return new Swoole\Thread\Map(); },
-]);
-
-$server->on('request', function($request, $response) {
-    $map = Swoole\Thread::getArguments();
+$server->on('workerStart', function (Swoole\Server $server, int $workerId) {
+    [$map] = Swoole\Thread::getArguments();
+    $map[$workerId] = 'ready';
 });
 ```
+
+传入非 `null` 且不可调用的值会抛出 `Swoole\Exception`。回调内部抛出的异常会从 `start()` 传出。参见[完整线程服务器示例](/thread/thread?id=thread-server)和[线程数据传递](/thread/transfer)。
 
 ### service_name
 

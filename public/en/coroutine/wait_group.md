@@ -15,7 +15,8 @@ Swoole\Coroutine\WaitGroup->wait(float $timeout = -1): bool
 * Set the initial count in the constructor or call `add()` before starting each coroutine. `count()` returns the number of outstanding tasks
 * Call `done()` once per task. Use `finally` to decrement the counter even on an early return or exception
 * `wait()` returns `true` when the count reaches zero. `$timeout` is in seconds and defaults to `-1` for an indefinite wait. A timeout returns `false` and leaves tasks running
-* Do not call `add()` or start another `wait()` during a wait. Reuse the group after its previous tasks finish and `wait()` returns
+* Calling `add()` or starting a second `wait()` during a wait throws `BadMethodCallException`. A timeout leaves the count unchanged, so you can wait again for the same tasks. With a positive count, `wait(0)` waits indefinitely.
+* A negative initial count or an `add()` that makes the count negative throws `InvalidArgumentException`. Calling `done()` when the count is zero throws `BadMethodCallException`.
 
 ## Usage example
 

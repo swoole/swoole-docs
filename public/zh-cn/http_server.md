@@ -86,17 +86,20 @@ Swoole\Http\Server->start(): bool
 
 ### header
 
-?> **`HTTP`请求的头部信息。类型为数组，所有`key`均为小写。**
-
 ```php
 Swoole\Http\Request->header: array
 ```
 
-* **示例**
+请求头名称转为小写。重复的同名头可能表示为数组，读取时应处理缺失、单值和多值情况。带数字的键遵循 PHP 数组的转换规则，例如 `'123'` 会成为整数 `123`，`'0123'` 仍是字符串。
 
 ```php
-echo $request->header['host'];
-echo $request->header['accept-language'];
+<?php
+$request = Swoole\Http\Request::create();
+$request->parse("GET / HTTP/1.1\r\nHost: localhost\r\n"
+    . "X-Tag: one\r\nX-Tag: two\r\n\r\n");
+foreach ((array) ($request->header['x-tag'] ?? []) as $tag) {
+    echo $tag, PHP_EOL;
+}
 ```
 
 ### server
@@ -244,107 +247,60 @@ Swoole\Http\Request->getData(): string|false
 
 ### create()
 
-?> **创建一个`Swoole\Http\Request`对象。**
-
-!> Swoole版本 >= `v4.6.0` 可用
-
 ```php
 Swoole\Http\Request::create(array $options = []): Swoole\Http\Request
 ```
 
-  * **参数**
+从 `4.6.0` 起可以独立解析 HTTP/1 请求。每个对象只解析一个请求。以下选项属于 `Request::create()`，名称与服务器的 `set()` 选项有所不同。
 
-    * **`array $options`**
-      * **功能**：可选参数，用于设置 `Request` 对象的配置
-
-| 参数                                              | 默认值 | 说明                                                                |
-| ------------------------------------------------- | ------ | ----------------------------------------------------------------- |
-| [parse_cookie](/http_server?id=http_parse_cookie) | true   | 设置是否解析`Cookie`                                                |
-| [parse_body](/http_server?id=http_parse_post)      | true   | 设置是否解析`Http Body`                                             |
-| [parse_files](/http_server?id=http_parse_files)   | true   | 设置上传文件解析开关                                                 |
-| enable_compression                                | true，如果服务器不支持压缩报文，默认值为false   | 设置是否启用压缩                                                    |
-| compression_level                                 | 1      | 设置压缩级别，范围是 1-9，等级越高压缩后的尺寸越小，但 CPU 消耗更多        |
-| upload_tmp_dir                                 | /tmp      | 临时文件存储位置，文件上传用        |
-
-  * **返回值**
-
-    * 返回一个`Swoole\Http\Request`对象
-
-* **示例**
-```php
-Swoole\Http\Request::create([
-    'parse_cookie' => true,
-    'parse_body' => true,
-    'parse_files' => true,
-    'enable_compression' => true,
-    'compression_level' => 1,
-    'upload_tmp_dir' => '/tmp',
-]);
-```
+| 选项 | 默认值 | 作用 |
+| --- | --- | --- |
+| `parse_cookie` | `true` | 将 Cookie 解析到 `$request->cookie` |
+| `parse_body` | `true` | 解析表单数据，关闭后仍可用 `getContent()` 读取正文 |
+| `parse_files` | `true` | 解析上传文件 |
+| `upload_tmp_dir` | `sys_get_temp_dir()` | 保存上传临时文件的目录 |
+| `enable_compression` | 取决于编译选项 | 编译了压缩支持时默认启用 |
+| `compression_level` | `1` | 压缩级别，负值按 `0` 处理 |
+| `websocket_compression` | `false` | WebSocket 压缩协商，需要 zlib |
 
 ### parse()
-
-?> **解析`HTTP`请求数据包，会返回成功解析的数据包长度。**
-
-!> Swoole版本 >= `v4.6.0` 可用
 
 ```php
 Swoole\Http\Request->parse(string $data): int|false
 ```
 
-  * **参数**
+返回本次从 `$data` 消费的字节数。没有有效请求上下文或请求已完成时返回 `false`。请用 `=== false` 判断失败，用 [isCompleted()](/http_server?id=iscompleted) 判断请求是否完整。
 
-    * **`string $data`**
-      * 要解析的报文
-
-  * **返回值**
-
-    * 解析成功返回解析的报文长度，连接上下文不存在或者上下文已经结束返回`false`
+一次读取可能包含下一条请求。保留未消费的字节，交给新建的请求对象。`getData()` 只包含当前请求的原始报文，`getContent()` 返回正文。
 
 ### isCompleted()
-
-?> **获取当前的`HTTP`请求数据包是否已到达结尾。**
-
-!> Swoole版本 >= `v4.6.0` 可用
 
 ```php
 Swoole\Http\Request->isCompleted(): bool
 ```
 
-  * **返回值**
-
-    * `true`表示已经是结尾，`false`表示连接上下文已经结束或者未到结尾
-
-* **示例**
+解析完整请求后返回 `true`。数据不完整或请求上下文不可用时返回 `false`。下例分两次传入第一个请求，第二次传入的数据还包含一个完整的 GET 请求。
 
 ```php
+<?php
 use Swoole\Http\Request;
 
-$data = "GET /index.html?hello=world&test=2123 HTTP/1.1\r\n";
-$data .= "Host: 127.0.0.1\r\n";
-$data .= "Connection: keep-alive\r\n";
-$data .= "Pragma: no-cache\r\n";
-$data .= "Cache-Control: no-cache\r\n";
-$data .= "Upgrade-Insecure-Requests: \r\n";
-$data .= "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.75 Safari/537.36\r\n";
-$data .= "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9\r\n";
-$data .= "Accept-Encoding: gzip, deflate, br\r\n";
-$data .= "Accept-Language: zh-CN,zh;q=0.9,en;q=0.8,zh-TW;q=0.7,ja;q=0.6\r\n";
-$data .= "Cookie: env=pretest; phpsessid=fcccs2af8673a2f343a61a96551c8523d79ea; username=hantianfeng\r\n";
+$request = Request::create(['parse_cookie' => false]);
+$head = "POST /first HTTP/1.1\r\nHost: localhost\r\n"
+    . "Cookie: theme=dark\r\nContent-Length: 5\r\n\r\n";
+$request->parse($head . 'hel');
+var_dump($request->isCompleted()); // bool(false)
 
-/** @var Request $req */
-$req = Request::create(['parse_cookie' => false]);
-var_dump($req);
+$data = "loGET /next HTTP/1.1\r\nHost: localhost\r\n\r\n";
+$used = $request->parse($data);
+if ($used === false || !$request->isCompleted()) {
+    throw new RuntimeException('Incomplete request');
+}
+var_dump($used, $request->getContent(), $request->cookie); // 2, "hello", NULL
 
-var_dump($req->isCompleted());
-var_dump($req->parse($data));
-
-var_dump($req->parse("\r\n"));
-var_dump($req->isCompleted());
-
-var_dump($req);
-// 关闭了解析cookie，所以会是null
-var_dump($req->cookie);
+$next = Request::create();
+$next->parse(substr($data, $used));
+echo $next->server['request_uri'], PHP_EOL; // /next
 ```
 
 ### getMethod()
@@ -490,6 +446,18 @@ Swoole\Http\Cookie->reset(): void
 ```
 
 `$encode` 控制是否对值进行 URL 编码。`with*()` 方法支持链式调用。`toArray()` 读取各属性，`toString()` 生成响应头中的值，失败时返回 `false`。`reset()` 清空已设置的属性。
+
+`toString()` 校验名称、值、路径、域名和过期时间。校验失败时会发出警告并返回 `false`，已设置的属性仍保留，修正后可以重试。`reset()` 同时恢复默认的 URL 编码行为，即使构造时传入了 `false`。重复调用构造方法会抛出 `Error`。
+
+```php
+<?php
+$cookie = new Swoole\Http\Cookie(false);
+$cookie->withName('tag')->withValue('a+b');
+echo $cookie->toString(), PHP_EOL; // tag=a+b
+$cookie->reset();
+$cookie->withName('tag')->withValue('a+b');
+echo $cookie->toString(), PHP_EOL; // tag=a%2Bb
+```
 
 ### status()
 

@@ -5,9 +5,8 @@
 Channel is used for communication between coroutines, supporting multiple producer coroutines and multiple consumer coroutines. The underlying system automatically handles coroutine switching and scheduling.
 ## Implementation Principle
 
-- Channels are similar to the `Array` class in `PHP`, occupying only memory without any additional resource allocation. All operations are memory operations with no I/O overhead.
-- The underlying implementation uses PHP reference counting, avoiding memory copies. Even passing huge strings or arrays does not result in extra performance overhead.
-- Channels are zero-copy based on reference counting.
+A channel stores PHP values in process memory. Producers and consumers can access the same object instance. PHP copy-on-write rules still apply when modifying arrays or strings. The `capacity` limit counts elements, regardless of their size in bytes.
+
 ## Usage Example
 
 ```php
@@ -40,99 +39,32 @@ run(function(){
 ## Methods
 ### __construct()
 
-Channel constructor method.
-
 ```php
 Swoole\Coroutine\Channel->__construct(int $size = 1)
 ```
 
-  * **Parameters** 
+`$size` is the number of elements the channel buffers. It defaults to `1`. Zero and negative values also produce a capacity of `1`. Memory use depends on the buffered values. A channel is shared by coroutines in the same process.
 
-    * **`int $size`**
-      * **Functionality**: set the capacity [must be an integer greater than or equal to `1`]
-      * **Default value**: `1`
-      * **Other values**: N/A
-
-!> The underlying uses PHP reference counting to save variables, the cache area only needs to occupy `$size * sizeof(zval)` bytes of memory, where `zval` is `16` bytes in PHP7. For example, when `$size = 1024`, `Channel` will occupy a maximum of `16K` memory.
-
-!> It must be created after [onWorkerStart](/server/events?id=onworkerstart) when used in `Server`.
 ### push()
-
-Write data to the channel.
 
 ```php
 Swoole\Coroutine\Channel->push(mixed $data, float $timeout = -1): bool
 ```
 
-  * **Parameters**
+Returns `true` on success. If the channel is full, the coroutine waits for space. A timeout, closure or cancellation returns `false`. Writes fail after closure.
 
-    * **`mixed $data`**
-      * **Function**: push data 【Can be any type of PHP variable, including anonymous functions and resources】
-      * **Default**: None
-      * **Other values**: None
+For both `push()` and `pop()`, `$timeout` is in seconds and accepts fractions. Only positive values set a timeout. Both the default `-1` and `0` can wait indefinitely.
 
-      !> To avoid ambiguity, do not write empty data to the channel, such as `0`, `false`, `empty string`, `null`
-
-    * **`float $timeout`**
-      * **Function**: set timeout
-      * **Unit**: seconds 【Supports floating point numbers, e.g., `1.5` represents `1s`+`500ms`】
-      * **Default**: `-1`
-      * **Other values**: None
-      * **Version Impact**: Swoole version >= v4.2.12
-
-      !> When the channel is full, `push` will suspend the current coroutine. If there are no consumers to consume the data within the specified time, a timeout will occur. The underlying system will resume the current coroutine, and the `push` call will immediately return `false`, indicating a write failure.
-
-  * **Return Value**
-
-    * Returns `true` on success
-    * Returns `false` on failure when the channel is closed. You can use `$channel->errCode` to get the error code.
-
-  * **Extensions**
-
-    * **Channel Full**
-
-      * Automatically `yield` the current coroutine. Once other consumer coroutines `pop` data, space becomes available for writing, and the current coroutine is `resume`-d.
-      * When multiple producer coroutines `push` simultaneously, the underlying system automatically queues them and `resume`s them in order.
-
-    * **Channel Empty**
-
-      * Automatically wakes up one of the consumer coroutines.
-      * When multiple consumer coroutines `pop` simultaneously, the underlying system queues them and `resume`s them in order.
-
-!> `Coroutine\Channel` uses local memory, and memory is isolated between different processes. You can only perform `push` and `pop` operations within different coroutines of the same process.
 ### pop()
-
-Reads data from the channel.
 
 ```php
 Swoole\Coroutine\Channel->pop(float $timeout = -1): mixed
 ```
 
-  * **Parameters** 
+Reads values in insertion order. An empty channel waits for a producer. Returns `false` on timeout, cancellation or when a closed channel has no values left. Coroutines waiting for the same operation wake in queue order.
 
-    * **`float $timeout`**
-      * **Function**：Set the timeout
-      * **Unit**：Seconds【Supports floating point numbers, such as `1.5` which represents `1s`+`500ms`】
-      * **Default**：`-1`【Indicates no timeout】
-      * **Other values**：None
-      * **Version Impact**：Swoole version >= v4.0.3
+If the payload can be `false`, wrap it in an array so that `=== false` identifies a failed operation.
 
-  * **Return Values**
-
-    * The return value can be of any PHP variable types, including anonymous functions and resources.
-    * When the channel is closed, failure to execute returns `false`.
-
-  * **Extensions**
-
-    * **Channel is Full**
-
-      * After consuming data with `pop`, it will automatically wake up one of the producer coroutines to write new data.
-      * When multiple producer coroutines `push` data concurrently, the underlying system automatically queues them and resumes these producer coroutines in order.
-
-    * **Channel is Empty**
-
-      * Automatically `yield` the current coroutine. When other producer coroutines `push` data to produce, the channel becomes readable, and it will resume the current coroutine again.
-      * When multiple consumer coroutines `pop` concurrently, the underlying system automatically queues them and resumes them in order.
 ### stats()
 
 Get the status of the channel.
@@ -158,13 +90,29 @@ array(
 ```
 ### close()
 
-Close the channel and wake up all coroutines waiting for read and write operations.
-
 ```php
 Swoole\Coroutine\Channel->close(): bool
 ```
 
-!> Wake up all producer coroutines, causing `push` method to return `false`; wake up all consumer coroutines, causing `pop` method to return `false`
+The first call returns `true` and subsequent calls return `false`. Closing wakes waiting coroutines. Buffered items remain readable until the channel is empty.
+
+```php
+<?php
+use Swoole\Coroutine;
+use Swoole\Coroutine\Channel;
+
+Coroutine\run(function () {
+    $queue = new Channel(1);
+    $queue->push(['value' => false]);
+    $queue->close();
+    while (($item = $queue->pop()) !== false) {
+        var_dump($item['value']); // bool(false)
+    }
+    var_dump($queue->errCode === SWOOLE_CHANNEL_CLOSED); // bool(true)
+    var_dump($queue->close()); // bool(false)
+});
+```
+
 ### length()
 
 Get the number of elements in the channel.
@@ -198,16 +146,34 @@ Swoole\Coroutine\Channel->capacity: int
 ```
 ### errCode
 
-Get the error code.
-
 ```php
 Swoole\Coroutine\Channel->errCode: int
 ```
 
-  * **Return Values**
+Read this property immediately after a failed `push()` or `pop()`. In `6.3.3` successful operations leave a previous error code unchanged. A failure in another coroutine can overwrite it.
 
-Value | Corresponding Constant | Description
----|---|---
-0 | SWOOLE_CHANNEL_OK | Default success
--1 | SWOOLE_CHANNEL_TIMEOUT | Pop failed due to timeout
--2 | SWOOLE_CHANNEL_CLOSED | The channel is closed, continuing to operate on the channel
+| Value | Constant | Meaning |
+| --- | --- | --- |
+| `0` | `SWOOLE_CHANNEL_OK` | Initial value |
+| `-1` | `SWOOLE_CHANNEL_TIMEOUT` | Read or write timed out |
+| `-2` | `SWOOLE_CHANNEL_CLOSED` | Write to a closed channel or read from a closed, empty channel |
+| `-3` | `SWOOLE_CHANNEL_CANCELED` | The wait was [canceled](/coroutine/coroutine?id=cancel) |
+
+```php
+<?php
+use Swoole\Coroutine;
+use Swoole\Coroutine\Channel;
+
+Coroutine\run(function () {
+    $queue = new Channel();
+    if ($queue->pop(0.01) === false) {
+        var_dump($queue->errCode === SWOOLE_CHANNEL_TIMEOUT); // bool(true)
+    }
+    $id = Coroutine::create(function () use ($queue) {
+        if ($queue->pop() === false) {
+            var_dump($queue->errCode === SWOOLE_CHANNEL_CANCELED); // bool(true)
+        }
+    });
+    Coroutine::cancel($id);
+});
+```

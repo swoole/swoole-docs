@@ -899,105 +899,42 @@ while (true) {
 
 ## bind()
 
-将连接绑定一个用户定义的`UID`，可以设置[dispatch_mode](/server/setting?id=dispatch_mode)=5设置以此值进行`hash`固定分配。可以保证某一个`UID`的连接全部会分配到同一个`Worker`进程。
-
 ```php
 Swoole\Server->bind(int $fd, int $uid): bool
 ```
 
-  * **参数**
+为当前连接设置用户标识。成功返回 `true`，连接无效或已绑定非零 UID 时返回 `false`。在 [dispatch_mode](/server/setting?id=dispatch_mode) 为 `SWOOLE_DISPATCH_UIDMOD`（`5`）时，后续数据按 `uid % worker_num` 路由。绑定前已投递的数据不会重新分配。
 
-    * `int $fd`
+* `6.3.3` 接受 `-2147483648` 到 `4294967295` 范围内的整数。超出范围会发出警告并返回 `false`。负数以无符号 32 位整数保存，例如 `-10` 读回为 `4294967286`（64 位 PHP）。
+* `0` 表示未绑定。对未绑定连接调用 `bind($fd, 0)` 虽然返回 `true`，但仍可再次绑定。建议使用正整数。更换非零 UID 需要重新建立连接。
 
-      * 功能：指定连接的 `fd`
-      * 默认值：无
-      * 其它值：无
-
-    * `int $uid`
-
-      * 功能：要绑定的`UID`，必须为非`0`的数字
-      * 默认值：无
-      * 其它值：`UID`最大不能超过`4294967295`，最小不能小于`-2147483648`
-
-  * **返回值**
-
-    * 返回`true`表示操作成功，返回`false`表示操作失败
-
-  * **提示**
-
-    * 可以使用`$serv->getClientInfo($fd)` 查看连接所绑定`UID`的值
-    * 在默认的[dispatch_mode](/server/setting?id=dispatch_mode)=2设置下，`Server`会按照`socket fd`来分配连接数据到不同的`Worker`进程。因为`fd`是不稳定的，一个客户端断开后重新连接，`fd`会发生改变。这样这个客户端的数据就会被分配到别的`Worker`。使用`bind`之后就可以按照用户定义的`UID`进行分配。即使断线重连，相同`UID`的`TCP`连接数据会被分配相同的`Worker`进程。
-
-    * 时序问题
-
-      * 客户端连接服务器后，连续发送多个包，可能会存在时序问题。在`bind`操作时，后续的包可能已经`dispatch`，这些数据包仍然会按照`fd`取模分配到当前进程。只有在`bind`之后新收到的数据包才会按照`UID`取模分配。
-      * 因此如果要使用`bind`机制，网络通信协议需要设计握手步骤。客户端连接成功后，先发一个握手请求，之后客户端不要发任何包。在服务器`bind`完后，并回应之后。客户端再发送新的请求。
-
-    * 重新绑定
-
-      * 某些情况下，业务逻辑需要用户连接重新绑定`UID`。这时可以切断连接，重新建立`TCP`连接并握手，绑定到新的`UID`。
-
-    * 绑定负数`UID`
-
-      * 如果绑定的`UID`为负数，会被底层转换为`32位无符号整数`，PHP层需要转为`32位有符号整数`，可使用：
-      
-  ```php
-  $uid = -10;
-  $server->bind($fd, $uid);
-  $bindUid = $server->connection_info($fd)['uid'];
-  $bindUid = $bindUid >> 31 ? (~($bindUid - 1) & 0xFFFFFFFF) * -1 : $bindUid;
-  var_dump($bindUid === $uid);
-  ```
-
-  * **注意**
-
-!> -仅在设置`dispatch_mode=5`时有效  
--未绑定`UID`时默认使用`fd`取模进行分配  
--同一个连接只能被`bind`一次，如果已经绑定了`UID`，再次调用`bind`会返回`false`
-
-  * **示例**
+下例固定使用 UID `42`。客户端发送 `bind` 并收到 `bound` 后，再发送 `who` 查询绑定结果。实际应用应在完成用户身份验证后绑定。
 
 ```php
-$serv = new Swoole\Server('127.0.0.1', 9501);
+<?php
+use Swoole\Server;
 
-$fdList = [];
-
-$serv->set([
-    'worker_num' => 4,
-    'dispatch_mode' => 5,   //uid dispatch
+$server = new Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$server->set([
+    'worker_num' => 2,
+    'dispatch_mode' => SWOOLE_DISPATCH_UIDMOD,
+    'open_eof_split' => true,
+    'package_eof' => "\n",
 ]);
-
-$serv->on('connect', function ($serv, $fd, $reactor_id) {
-    echo "{$fd} connect, worker:" . $serv->worker_id . PHP_EOL;
-});
-
-$serv->on('receive', function (Swoole\Server $serv, $fd, $reactor_id, $data) use (&$fdList) {
-    $conn = $serv->getClientInfo($fd);
-    print_r($conn);
-    echo "worker_id: " . $serv->worker_id . PHP_EOL;
-    if (empty($conn['uid'])) {
-        $uid = $fd + 1;
-        if ($serv->bind($fd, $uid)) {
-            $serv->send($fd, "bind {$uid} success");
-        }
-    } else {
-        if (!isset($fdList[$fd])) {
-            $fdList[$fd] = $conn['uid'];
-        }
-        print_r($fdList);
-        foreach ($fdList as $_fd => $uid) {
-            $serv->send($_fd, "{$fd} say:" . $data);
-        }
+$server->on('receive', function (Server $server, int $fd, int $reactorId, string $data) {
+    if (trim($data) === 'bind') {
+        $server->send($fd, $server->bind($fd, 42) ? "bound\n" : "bind failed\n");
+        return;
+    }
+    $info = $server->getClientInfo($fd);
+    if ($info !== false) {
+        $server->send($fd, ($info['uid'] ?? 0) . "\n");
     }
 });
-
-$serv->on('close', function ($serv, $fd, $reactor_id) use (&$fdList) {
-    echo "{$fd} Close". PHP_EOL;
-    unset($fdList[$fd]);
-});
-
-$serv->start();
+$server->start();
 ```
+
+每条命令以换行符结束。
 
 ## stats()
 

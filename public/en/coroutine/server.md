@@ -14,46 +14,14 @@ You can use the short name `Co\Server`.
 ## Methods
 ### __construct()
 
-?> **Constructor method.**
-
 ```php
-Swoole\Coroutine\Server::__construct(string $host, int $port = 0, bool $ssl = false, bool $reuse_port = false);
+Swoole\Coroutine\Server->__construct(string $host, int $port = 0, bool $ssl = false, bool $reuse_port = false)
 ```
 
-  * **Parameters**
+Construction binds the address and starts listening. Supported addresses include IPv4 (`127.0.0.1`), IPv6 (`::1`) and Unix domain sockets (`unix:/tmp/test.sock`). When the TCP port is `0`, read the assigned port immediately from `$server->port`. A failed `bind()` or `listen()` throws `Swoole\Exception` with the socket error code.
 
-    * **`string $host`**
-      * **Functionality**: The address to listen on.
-      * **Default value**: None
-      * **Other values**: None
+With `$ssl = true`, configure a certificate and private key before starting the server. The `$reuse_port` argument is available since `4.4.4`. Set it to `true` to enable `SO_REUSEPORT` on supported platforms.
 
-    * **`int $port`**
-      * **Functionality**: The port to listen on. If set to 0, the system will assign a random port.
-      * **Default value**: `0`
-      * **Other values**: None
-
-    * **`bool $ssl`**
-      * **Functionality**: Whether to enable SSL encryption.
-      * **Default value**: `false`
-      * **Other values**: `true`
-
-    * **`bool $reuse_port`**
-      * **Functionality**: Whether to enable port reuse, the effect is the same as the configuration in [this section](/server/setting?id=enable_reuse_port).
-      * **Default value**: `false`
-      * **Other values**: `true`
-      * **Version impact**: Swoole version >= v4.4.4
-
-  * **Tips**
-
-    * **The $host parameter supports 3 formats**
-
-      * `0.0.0.0/127.0.0.1`: IPv4 address
-      * `::/::1`: IPv6 address
-      * `unix:/tmp/test.sock`: [UnixSocket](/learn?id=what-is-ipc) address
-
-    * **Exceptions**
-
-      * `Swoole\Exception` exception will be thrown in case of parameter errors, failed binding of address and port, and failed `listen`.  
 ### set()
 
 ?> **Set protocol processing parameters.**
@@ -91,78 +59,100 @@ Swoole\Coroutine\Server->set(array $setting): void
     ```
 ### handle()
 
-?> **Set the connection handler function.**
-
-!> Must set the handler function before [start()](/coroutine/server?id=start).
-
 ```php
 Swoole\Coroutine\Server->handle(callable $fn): void
 ```
 
-  * **Parameters** 
+Register the connection handler before `start()`. The server creates a coroutine for each new connection and passes a [Connection](/coroutine/server?id=coroutineserverconnection) to the handler. With TLS enabled, the handler runs only after a successful handshake.
 
-    * **`callable $fn`**
-      * **Description**: Set the connection handler function
-      * **Default**: None
-      * **Other values**: None
-      
-  * **Examples** 
+This example uses an ephemeral port and echoes one newline-terminated message. The client and server run in the same process.
 
-    ```php
-    $server->handle(function (Swoole\Coroutine\Server\Connection $conn) {
-        while (true) {
-            $data = $conn->recv();
+```php
+<?php
+use Swoole\Coroutine;
+use Swoole\Coroutine\Server;
+use Swoole\Coroutine\Server\Connection;
+
+Coroutine\run(function () {
+    $server = new Server('127.0.0.1', 0);
+    $server->set(['open_eof_split' => true, 'package_eof' => "\n"]);
+    $server->handle(function (Connection $conn) use ($server) {
+        try {
+            $data = $conn->recv(2.0);
+            if ($data === false) {
+                echo $conn->exportSocket()->errMsg, PHP_EOL;
+            } elseif ($data !== '' && $conn->send($data) !== strlen($data)) {
+                echo "Incomplete send\n";
+            }
+        } finally {
+            $conn->close();
+            $server->shutdown();
         }
     });
-    ```
 
-    !> -After successful `Accept` (connection establishment), the server will automatically create a [coroutine](/coroutine?id=coroutine-scheduling) and execute `$fn`;  
-    -`$fn` is executed in a new child coroutine space, so there is no need to create a coroutine within the function again;  
-    -`$fn` takes one parameter of type [Swoole\Coroutine\Server\Connection](/coroutine/server?id=coroutineserverconnection) object;  
-    -You can use [exportSocket()](/coroutine/server?id=exportsocket) to get the current connection's Socket object.
+    Coroutine::create(function () use ($server) {
+        $client = new Coroutine\Client(SWOOLE_SOCK_TCP);
+        try {
+            if (!$client->connect('127.0.0.1', $server->port, 2.0)) {
+                $server->shutdown();
+                throw new RuntimeException($client->errMsg, $client->errCode);
+            }
+            $client->send("hello\n");
+            echo $client->recv(2.0);
+        } finally {
+            $client->close();
+        }
+    });
+
+    var_dump($server->start()); // bool(true)
+    var_dump($server->start()); // bool(false)
+});
+```
+
 ### shutdown()
-
-?> **Terminate the server.** 
-
-?> Supports multiple calls to `start` and `shutdown` at the lower level.
 
 ```php
 Swoole\Coroutine\Server->shutdown(): bool
 ```
-### start()
 
-?> **Start the server.**
+Stops accepting new connections and returns the listening socket's `cancel()` result. It does not wait for existing handlers to finish. The instance is marked as stopped even if no pending `accept()` can be canceled. To listen again, release the old instance and create a new server.
+
+### start()
 
 ```php
 Swoole\Coroutine\Server->start(): bool
 ```
 
-  * **Return Value**
-    * If the start fails, it will return `false` and set the `errCode` attribute.
-    * Upon successful start, it will enter a loop to `Accept` connections.
-    * After an `Accept` (connection establishment), a new coroutine will be created, and the function specified in the `handle` method will be called within that coroutine.
+Applies the protocol settings stored by [set()](/coroutine/server?id=set) and enters the accept loop. Returns `true` after a normal shutdown. Configuration validation can also throw `Swoole\Exception`.
 
-  * **Error Handling**
-    * When encountering a `Too many open file` error during `Accept` or when unable to create a child coroutine, there will be a one-second pause before continuing to `Accept`.
-    * In the event of an error, the `start()` method will return, and the error message will be reported as a `Warning`.
+| Condition | Return value | `$server->errCode` |
+| --- | --- | --- |
+| No handler registered | `false` | `SOCKET_EINVAL` |
+| Already running | `false` | `SOCKET_EALREADY` |
+| Instance already stopped | `false` | `SOCKET_EINVAL` |
+
+If file descriptors run out or a handler coroutine cannot be created, the server waits `1` second before retrying. An `accept()` timeout resumes the loop. An unrecoverable accept error emits a warning, sets `errCode` and returns `false`.
+
 ## Objects
 ### Coroutine\Server\Connection
 
 The `Swoole\Coroutine\Server\Connection` object provides four methods:
 #### recv()
 
-Receive data, if protocol processing is set up, will return a complete package each time
-
 ```php
 function recv(float $timeout = 0)
 ```
-#### send()
 
-Sending data
+Calls `Socket->recvPacket()` with the timeout in seconds. With framing enabled, it returns one complete packet. An empty string means the peer closed the connection. On error or timeout it returns `false`. Inspect `exportSocket()->errCode` for the cause. Exit the read loop or handle these conditions explicitly before reading again.
+
+#### send()
 
 ```php
 function send(string $data)
 ```
+
+Calls `Socket->sendAll()` and returns the number of bytes sent, or `false` on failure. Compare the result strictly with `strlen($data)` to confirm a complete send.
+
 #### close()
 
 Close the connection
@@ -179,46 +169,41 @@ function exportSocket(): Swoole\Coroutine\Socket
 ```
 ## Complete Example
 
+This multiprocess example requires `SO_REUSEPORT`. Both processes listen on the same port and echo incoming data. A normal peer shutdown ends the handler. A read failure reports the error from the connection's socket.
+
 ```php
-use Swoole\Process;
-use Swoole\Coroutine;
+<?php
+use Swoole\Coroutine\Server;
 use Swoole\Coroutine\Server\Connection;
+use Swoole\Process;
 
-// Multi-process management module
 $pool = new Process\Pool(2);
-// Automatically create a coroutine for each OnWorkerStart callback
 $pool->set(['enable_coroutine' => true]);
-$pool->on('workerStart', function ($pool, $id) {
-    // Each process listens on port 9501
-    $server = new Swoole\Coroutine\Server('127.0.0.1', 9501, false, true);
-
-    // Shutdown service when receiving signal 15
+$pool->on('WorkerStart', function () {
+    $server = new Server('127.0.0.1', 9501, false, true);
     Process::signal(SIGTERM, function () use ($server) {
         $server->shutdown();
     });
-
-    // Receive new connection requests and automatically create a coroutine
     $server->handle(function (Connection $conn) {
-        while (true) {
-            // Receive data
-            $data = $conn->recv(1);
-
-            if ($data === '' || $data === false) {
-                $errCode = swoole_last_error();
-                $errMsg = socket_strerror($errCode);
-                echo "errCode: {$errCode}, errMsg: {$errMsg}\n";
-                $conn->close();
-                break;
+        try {
+            while (true) {
+                $data = $conn->recv(5.0);
+                if ($data === '') {
+                    break;
+                }
+                if ($data === false) {
+                    $socket = $conn->exportSocket();
+                    echo $socket->errCode, ' ', $socket->errMsg, PHP_EOL;
+                    break;
+                }
+                if ($conn->send($data) !== strlen($data)) {
+                    break;
+                }
             }
-
-            // Send data
-            $conn->send('hello');
-
-            Coroutine::sleep(1);
+        } finally {
+            $conn->close();
         }
     });
-
-    // Start listening on the port
     $server->start();
 });
 $pool->start();

@@ -81,18 +81,22 @@ Swoole\Http\Server->start(): bool
 !> Do not use the `&` symbol to reference the `Http\Request` object
 ### header
 
-?> **Header information of the HTTP request. It's an array, and all keys are lowercase.**
-
 ```php
 Swoole\Http\Request->header: array
 ```
 
-* **Example**
+Header names are lowercased. Repeated fields may be arrays. Handle missing, single and multiple values when reading a header. Numeric keys follow PHP array rules. For example, `'123'` becomes the integer `123` while `'0123'` remains a string.
 
 ```php
-echo $request->header['host'];
-echo $request->header['accept-language'];
+<?php
+$request = Swoole\Http\Request::create();
+$request->parse("GET / HTTP/1.1\r\nHost: localhost\r\n"
+    . "X-Tag: one\r\nX-Tag: two\r\n\r\n");
+foreach ((array) ($request->header['x-tag'] ?? []) as $tag) {
+    echo $tag, PHP_EOL;
+}
 ```
+
 ### server
 
 ?> **Server information related to `HTTP` requests.**
@@ -231,106 +235,62 @@ Swoole\Http\Request->getData(): string|false
     * Returns the message if successful. Returns `false` if the context connection does not exist or operating in `Http2` mode.
 ### create()
 
-?> **Create a `Swoole\Http\Request` object.**
-
-!> Available in Swoole version >= `v4.6.0`
-
 ```php
 Swoole\Http\Request::create(array $options = []): Swoole\Http\Request
 ```
 
-  * **Parameters**
+Since `4.6.0` you can parse HTTP/1 requests independently of a server. Each object parses one request. These options belong to `Request::create()` and some names differ from those accepted by the server's `set()` method.
 
-    * **`array $options`**
-      * **Function**: Optional parameter used to configure the `Request` object
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `parse_cookie` | `true` | Populate `$request->cookie` |
+| `parse_body` | `true` | Parse form data. The body remains readable with `getContent()` when disabled |
+| `parse_files` | `true` | Parse uploaded files |
+| `upload_tmp_dir` | `sys_get_temp_dir()` | Directory for temporary uploads |
+| `enable_compression` | Build dependent | Enabled when compiled with compression support |
+| `compression_level` | `1` | Compression level. Negative values become `0` |
+| `websocket_compression` | `false` | WebSocket compression negotiation. Requires zlib |
 
-| Parameter                                          | Default Value | Description                                                     |
-| --------------------------------------------------- | ------------- | --------------------------------------------------------------- |
-| [parse_cookie](/http_server?id=http_parse_cookie)   | true          | Set whether to parse `Cookie`                                   |
-| [parse_body](/http_server?id=http_parse_post)       | true          | Set whether to parse `Http Body`                                 |
-| [parse_files](/http_server?id=http_parse_files)     | true          | Set the switch for parsing uploaded files                        |
-| enable_compression                                 | true          | Set whether to enable compression, default to false if server does not support compressed messages |
-| compression_level                                  | 1             | Set compression level, range is 1-9, higher level compresses more but consumes more CPU |
-| upload_tmp_dir                                     | /tmp          | Temp file storage location for file uploads                      |
-
-  * **Return Value**
-
-    * Returns a `Swoole\Http\Request` object
-
-* **Example**
-```php
-Swoole\Http\Request::create([
-    'parse_cookie' => true,
-    'parse_body' => true,
-    'parse_files' => true,
-    'enable_compression' => true,
-    'compression_level' => 1,
-    'upload_tmp_dir' => '/tmp',
-]);
-```
 ### parse()
-
-?> **Parses the HTTP request data package and returns the length of the successfully parsed data package.**
-
-!> Available in Swoole version >= `v4.6.0`
 
 ```php
 Swoole\Http\Request->parse(string $data): int|false
 ```
 
-  * **Parameters**
+Returns the number of bytes consumed from this call's `$data`. Returns `false` if the request context is unavailable or the request has already completed. Test for failure with `=== false` and check [isCompleted()](/http_server?id=iscompleted) for completion.
 
-    * **`string $data`**
-      * The message to be parsed
+One read can include bytes from the next request. Pass the unconsumed suffix to a new request object. `getData()` contains only the current raw request and `getContent()` returns its body.
 
-  * **Return Value**
-
-    * Returns the length of the successfully parsed data on success, `false` if the connection context does not exist or if the context has already ended.
 ### isCompleted()
-
-?> **Check if the current `HTTP` request data packet has reached the end.**
-
-!> Available since Swoole version >= `v4.6.0`
 
 ```php
 Swoole\Http\Request->isCompleted(): bool
 ```
 
-  * **Return value**
-
-    * `true` means it is the end, `false` means the connection context has ended or has not reached the end
-
-* **Example**
+Returns `true` once a complete request has been parsed, or `false` for incomplete data or an unavailable context. The first request below arrives in two parts. The second part also contains a complete GET request.
 
 ```php
+<?php
 use Swoole\Http\Request;
 
-$data = "GET /index.html?hello=world&test=2123 HTTP/1.1\r\n";
-$data .= "Host: 127.0.0.1\r\n";
-$data .= "Connection: keep-alive\r\n";
-$data .= "Pragma: no-cache\r\n";
-$data .= "Cache-Control: no-cache\r\n";
-$data .= "Upgrade-Insecure-Requests: \r\n";
-$data .= "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.75 Safari/537.36\r\n";
-$data .= "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.9\r\n";
-$data .= "Accept-Encoding: gzip, deflate, br\r\n";
-$data .= "Accept-Language: zh-CN,zh;q=0.9,en;q=0.8,zh-TW;q=0.7,ja;q=0.6\r\n";
-$data .= "Cookie: env=pretest; phpsessid=fcccs2af8673a2f343a61a96551c8523d79ea; username=hantianfeng\r\n";
+$request = Request::create(['parse_cookie' => false]);
+$head = "POST /first HTTP/1.1\r\nHost: localhost\r\n"
+    . "Cookie: theme=dark\r\nContent-Length: 5\r\n\r\n";
+$request->parse($head . 'hel');
+var_dump($request->isCompleted()); // bool(false)
 
-/** @var Request $req */
-$req = Request::create(['parse_cookie' => false]);
-var_dump($req);
+$data = "loGET /next HTTP/1.1\r\nHost: localhost\r\n\r\n";
+$used = $request->parse($data);
+if ($used === false || !$request->isCompleted()) {
+    throw new RuntimeException('Incomplete request');
+}
+var_dump($used, $request->getContent(), $request->cookie); // 2, "hello", NULL
 
-var_dump($req->isCompleted());
-var_dump($req->parse($data));
-
-var_dump($req->parse("\r\n"));
-var_dump($req->isCompleted());
-
-var_dump($req);
-// Cookie parsing is disabled, so it will be null
-var_dump($req->cookie);
+$next = Request::create();
+$next->parse(substr($data, $used));
+echo $next->server['request_uri'], PHP_EOL; // /next
 ```
+
 ### getMethod()
 
 ?> **Get the current `HTTP` request method.**
@@ -472,6 +432,18 @@ Swoole\Http\Cookie->reset(): void
 ```
 
 `$encode` controls URL encoding of the value. Chain `with*()` calls to configure attributes. Use `toArray()` to inspect them and `toString()` to serialize the header value. Serialization can return `false`. Call `reset()` to clear the attributes.
+
+`toString()` validates the name, value, path, domain and expiry time. A validation failure emits a warning and returns `false`. The attributes remain available for correction and retry. `reset()` also restores URL encoding even when the constructor received `false`. Calling the constructor twice throws `Error`.
+
+```php
+<?php
+$cookie = new Swoole\Http\Cookie(false);
+$cookie->withName('tag')->withValue('a+b');
+echo $cookie->toString(), PHP_EOL; // tag=a+b
+$cookie->reset();
+$cookie->withName('tag')->withValue('a+b');
+echo $cookie->toString(), PHP_EOL; // tag=a%2Bb
+```
 
 ### status()
 

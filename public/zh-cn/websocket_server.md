@@ -21,30 +21,9 @@ $server->on('close', function ($server, $fd) {
 $server->start();
 ```
 
-* **客户端**
+使用浏览器的 `WebSocket` 或 [协程 HTTP 客户端](/coroutine_client/http_client?id=upgrade) 连接。普通 HTTP 请求可由 [onRequest](/websocket_server?id=onrequest) 处理。
 
-  * `Chrome/Firefox/`高版本`IE/Safari`等浏览器内置了`JS`语言的`WebSocket`客户端
-  * 微信小程序开发框架内置的`WebSocket`客户端
-  * [异步IO](/learn?id=同步io异步io) 的`PHP`程序中可以使用 [Swoole\Coroutine\Http](/coroutine_client/http_client) 作为`WebSocket`客户端
-  * `Apache/PHP-FPM`或其他同步阻塞的`PHP`程序中可以使用`swoole/framework`提供的[同步WebSocket客户端](https://github.com/matyhtf/framework/blob/master/libs/Swoole/Client/WebSocket.php)
-  * 非`WebSocket`客户端不能与`WebSocket`服务器通信
-
-* **如何判断连接是否为WebSocket客户端**
-
-?> 通过使用 [下面的示例](/server/methods?id=getclientinfo) 获取连接信息，返回的数组中有一项为 [websocket_status](/websocket_server?id=连接状态)，根据此状态可以判断是否为`WebSocket`客户端。
-```php
-$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
-$server->on('message', function (Swoole\WebSocket\Server $server, $frame) {
-    $client = $server->getClientInfo($frame->fd);
-    // 或者 $client = $server->connection_info($frame->fd);
-    if (isset($client['websocket_status'])) {
-        echo "是websocket 连接";
-    } else {
-        echo "不是websocket 连接";
-    }
-});
-```
-
+判断是否可以推送消息时，使用 [isEstablished()](/websocket_server?id=isestablished)。`getClientInfo()` 返回的 `websocket_status` 字段可能在握手完成前就存在，不能只用 `isset()` 判断。
 
 ## 事件
 
@@ -55,94 +34,76 @@ $server->on('message', function (Swoole\WebSocket\Server $server, $frame) {
 
 ### onBeforeHandshakeResponse
 
-!> Swoole 版本 >= `v5.0.0` 可用
+```php
+onBeforeHandshakeResponse(Swoole\WebSocket\Server $server, Swoole\Http\Request $request, Swoole\Http\Response $response);
+```
 
-?> **`WebSocket`建立连接前发生。如果你不需要自定义握手处理过程，但是又想设置一些`http header`信息到响应头，那么就可以调用这个事件。**
+从 `5.0.0` 起，使用内置握手时，服务器在发出握手响应前调用此函数。可通过 `$response` 添加响应头或 Cookie。此时 `isEstablished()` 仍返回 `false`。等到 [onOpen](/websocket_server?id=onopen) 再发送 WebSocket 帧。
+
+下面的服务器使用内置握手，支持 [chat 子协议](/websocket_server?id=websocket_subprotocol)。握手完成后先发送 `ready`，再回显文本消息。
 
 ```php
-onBeforeHandshakeResponse(Swoole\Http\Request $request, Swoole\Http\Response $response);
+<?php
+use Swoole\Http\Request;
+use Swoole\Http\Response;
+use Swoole\WebSocket\Frame;
+use Swoole\WebSocket\Server;
+
+$server = new Server('127.0.0.1', 9502, SWOOLE_BASE);
+$server->set(['worker_num' => 1, 'websocket_subprotocol' => 'chat']);
+$server->on('beforeHandshakeResponse', function (Server $server, Request $request, Response $response) {
+    $response->header('X-Chat', 'enabled');
+});
+$server->on('open', function (Server $server, Request $request) {
+    $server->push($request->fd, 'ready');
+});
+$server->on('message', function (Server $server, Frame $frame) {
+    if ($frame->opcode === WEBSOCKET_OPCODE_TEXT) {
+        $server->push($frame->fd, $frame->data);
+    }
+});
+$server->start();
 ```
 
 ### onHandShake
-
-?> **`WebSocket`建立连接后进行握手。`WebSocket`服务器会自动进行`handshake`握手的过程，如果用户希望自己进行握手处理，可以设置`onHandShake`事件回调函数。**
 
 ```php
 onHandShake(Swoole\Http\Request $request, Swoole\Http\Response $response);
 ```
 
-* **提示**
+仅在需要接管整个握手过程时注册此回调。它接收两个参数。自定义握手不会触发 `onBeforeHandshakeResponse` 或 `onOpen`。只需添加响应头时，请使用[内置握手](/websocket_server?id=onbeforehandshakeresponse)。
 
-  * `onHandShake`事件回调是可选的
-  * 设置`onHandShake`回调函数后不会再触发`onOpen`事件，需要应用代码自行处理，可以使用`$server->defer`调用`onOpen`逻辑
-  * `onHandShake`中必须调用 [response->status()](/http_server?id=status) 设置状态码为`101`并调用[response->end()](/http_server?id=end)响应, 否则会握手失败.
-  * 内置的握手协议为`Sec-WebSocket-Version: 13`，低版本浏览器需要自行实现握手
-
-* **注意**
-
-!>  如果需要自行处理`handshake`的时候，再设置这个回调函数。如果不需要“自定义”握手过程，那么不要设置该回调，使用`Swoole`默认的握手即可。下面是“自定义”`handshake`事件回调函数中必须要具备的：
+在上例中，保留 `message` 回调，用以下代码替换 `beforeHandshakeResponse` 和 `open` 回调。示例只接受 `/chat` 路径，不协商子协议。发送 `101` 响应后再检查连接状态并推送消息。
 
 ```php
-$server->on('handshake', function (\Swoole\Http\Request $request, \Swoole\Http\Response $response) {
-    // print_r( $request->header );
-    // if (如果不满足我某些自定义的需求条件，那么返回end输出，返回false，握手失败) {
-    //    $response->end();
-    //     return false;
-    // }
-
-    // websocket握手连接算法验证
-    $secWebSocketKey = $request->header['sec-websocket-key'];
-    $patten = '#^[+/0-9A-Za-z]{21}[AQgw]==$#';
-    if (0 === preg_match($patten, $secWebSocketKey) || 16 !== strlen(base64_decode($secWebSocketKey))) {
+$server->on('handshake', function (Request $request, Response $response) use ($server) {
+    if ($request->server['request_uri'] !== '/chat') {
+        $response->status(404);
         $response->end();
         return false;
     }
-    echo $request->header['sec-websocket-key'];
-    $key = base64_encode(
-        sha1(
-            $request->header['sec-websocket-key'] . '258EAFA5-E914-47DA-95CA-C5AB0DC85B11',
-            true
-        )
-    );
-
-    $headers = [
-        'Upgrade' => 'websocket',
-        'Connection' => 'Upgrade',
-        'Sec-WebSocket-Accept' => $key,
-        'Sec-WebSocket-Version' => '13',
-    ];
-
-    // WebSocket connection to 'ws://127.0.0.1:9502/'
-    // failed: Error during WebSocket handshake:
-    // Response must not include 'Sec-WebSocket-Protocol' header if not present in request: websocket
-    if (isset($request->header['sec-websocket-protocol'])) {
-        $headers['Sec-WebSocket-Protocol'] = $request->header['sec-websocket-protocol'];
+    $key = $request->header['sec-websocket-key'] ?? null;
+    if (!is_string($key) || strlen((string) base64_decode($key, true)) !== 16
+        || ($request->header['sec-websocket-version'] ?? '') !== '13') {
+        $response->status(400);
+        $response->end();
+        return false;
     }
-
-    foreach ($headers as $key => $val) {
-        $response->header($key, $val);
-    }
-
+    $accept = base64_encode(sha1($key . '258EAFA5-E914-47DA-95CA-C5AB0DC85B11', true));
+    $response->header('Upgrade', 'websocket');
+    $response->header('Connection', 'Upgrade');
+    $response->header('Sec-WebSocket-Accept', $accept);
     $response->status(101);
-    $response->end();
-});
-```
-
-!> 设置`onHandShake`回调函数后不会再触发`onOpen`事件，需要应用代码自行处理，可以使用`$server->defer`调用`onOpen`逻辑
-
-```php
-$server->on('handshake', function (\Swoole\Http\Request $request, \Swoole\Http\Response $response) {
-    // 省略了握手内容
-    $response->status(101);
-    $response->end();
-
-    global $server;
     $fd = $request->fd;
-    Swoole\Event::defer(function () use ($fd, $server)
-    {
-      echo "Client connected\n";
-      $server->push($fd, "hello, welcome\n");
+    if (!$response->end()) {
+        return false;
+    }
+    Swoole\Event::defer(function () use ($server, $fd) {
+        if ($server->isEstablished($fd)) {
+            $server->push($fd, 'ready');
+        }
     });
+    return true;
 });
 ```
 
@@ -312,6 +273,8 @@ Swoole\WebSocket\Server->exist(int $fd): bool
 
 ### pack
 
+请检查返回的字符串。传入无效的操作码（例如 `-1`）会产生警告并返回空字符串。
+
 将数据编码为 WebSocket 帧，返回包含帧头和负载的二进制字符串。该方法不发送数据。
 
 ```php
@@ -322,6 +285,8 @@ Swoole\WebSocket\Frame::pack(Swoole\WebSocket\Frame|string $data, int $opcode = 
 `$opcode` 和 `$flags` 与 [push()](/websocket_server?id=push) 相同。手动构造客户端发送的帧时，应在 `$flags` 中加入 `SWOOLE_WEBSOCKET_FLAG_MASK`。
 
 ### unpack
+
+`Swoole\WebSocket\Frame::unpack(string $data): Swoole\WebSocket\Frame|false` 与下面的静态方法使用相同的实现。传入带掩码的帧时，解包不会修改原字符串。
 
 ```php
 Swoole\WebSocket\Server::unpack(string $data): Swoole\WebSocket\Frame|false
@@ -470,14 +435,10 @@ WEBSOCKET_CLOSE_TLS | 1015 | 保留。 表示连接由于无法完成 TLS 握手
 
 ### websocket_subprotocol
 
-?> **设置`WebSocket`子协议。**
-
-?> 设置后握手响应的`HTTP`头会增加`Sec-WebSocket-Protocol: {$websocket_subprotocol}`。具体使用方法请参考`WebSocket`协议相关`RFC`文档。
+指定内置握手支持的子协议。仅当客户端的 `Sec-WebSocket-Protocol` 列表包含该协议时，服务器才将其写入握手响应。客户端未提供或没有匹配的子协议时，响应会省略此头，握手仍可成功。
 
 ```php
-$server->set([
-    'websocket_subprotocol' => 'chat',
-]);
+$server->set(['websocket_subprotocol' => 'chat']);
 ```
 
 ### open_websocket_close_frame

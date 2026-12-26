@@ -151,16 +151,6 @@ $server->set([
   'enable_deadlock_check' => true
 ]);
 ```
-### hook_flags
-
-Configure [runtime hooks](/runtime) before starting the server. Combine flags with bitwise OR. `SWOOLE_HOOK_ALL` excludes `SWOOLE_HOOK_MONGODB`. The two cURL hooks are mutually exclusive.
-
-```php
-$server->set([
-    'hook_flags' => SWOOLE_HOOK_SLEEP | SWOOLE_HOOK_NET_FUNCTION,
-]);
-```
-
 ### enable_preemptive_scheduler
 
 ?> Enable preemptive scheduling of coroutines to prevent starvation of other coroutines when one coroutine takes too long to execute. The maximum execution time for a coroutine is `10ms`.
@@ -184,7 +174,20 @@ $server->set([
 ?> Maximum time for worker thread to wait for a task, in seconds.
 ### aio_max_idle_time
 
-?> Maximum idle time of the worker thread, in seconds.
+Maximum idle time of an AIO worker thread, in seconds.
+
+### iouring_entries
+
+The next three options require [io_uring support](/coroutine/iouring). The queue size defaults to `8192` when omitted or set to `0`. Positive values round up to a power of two with a minimum of `64`. For example, `100` selects `128` entries.
+
+### iouring_workers
+
+Defaults to `0`, leaving the kernel's worker limits unchanged. A positive value sets the same upper bound for both bounded and unbounded io_uring workers. The actual thread count varies with demand.
+
+### iouring_flag
+
+Defaults to `SWOOLE_IOURING_DEFAULT`. Only `SWOOLE_IOURING_SQPOLL` requests kernel polling of the submission queue. Other values select the default mode.
+
 ### reactor_num
 
 ?> **Set the number of [Reactor](/learn?id=reactor-thread) threads to start.**【Default value: `CPU` cores】
@@ -418,124 +421,59 @@ $server->start();
 ```
 ### dispatch_mode
 
-?> **Packet distribution strategy.** 【Default value: `2`】
+Selects how [SWOOLE_PROCESS](/learn?id=swoole_process) assigns work to workers. Defaults to `SWOOLE_DISPATCH_FDMOD`. In `SWOOLE_BASE` the receiving process handles the connection directly.
 
-Mode | Mode | Function
----|---|---
-1 | Round robin mode | Each `Worker` process will be allocated sequentially for every received connection
-2 | Fixed mode | Allocate `Worker` based on the connection's file descriptor. This ensures that data from the same connection will be processed by the same `Worker` only
-3 | Preemptive mode | The main process will choose delivery based on the workload status of the `Worker`, delivering only to idle `Workers`
-4 | IP hash | Allocate based on client `IP` using modulo `hash`, assigning to a specific `Worker` process.<br>This ensures that data from the same source IP connection will always be assigned to the same `Worker` process. Algorithm: `inet_addr_mod(ClientIP, worker_num)`
-5 | UID hash | Requires binding a connection to a unique `uid` by calling [Server->bind()](/server/methods?id=bind) in the user code. Then, the underlying system allocates to different `Worker` processes based on the value of `UID`.<br>Algorithm: `UID % worker_num`. To use strings as `UID`, you can use `crc32(UID_STRING)`
-7 | Stream mode | Idle `Workers` will `accept` connections and handle new requests from the [Reactor](/learn?id=reactor-thread)
+| Value | Constant | Routing |
+| --- | --- | --- |
+| `1` | `SWOOLE_DISPATCH_ROUND` | Round robin |
+| `2` | `SWOOLE_DISPATCH_FDMOD` | Use the file descriptor modulo the worker count to keep a connection on one worker |
+| `3` | `SWOOLE_DISPATCH_IDLE_WORKER` | Prefer an idle worker |
+| `4` | `SWOOLE_DISPATCH_IPMOD` | Route by source address |
+| `5` | `SWOOLE_DISPATCH_UIDMOD` | Use the UID set by [bind()](/server/methods?id=bind), falling back to the file descriptor before binding |
+| `8` | `SWOOLE_DISPATCH_CO_CONN_LB` | Assign the connection to a worker with the fewest coroutines and retain that choice |
+| `9` | `SWOOLE_DISPATCH_CO_REQ_LB` | Choose a worker with the fewest coroutines on each dispatch |
+| `10` | `SWOOLE_DISPATCH_CONCURRENT_LB` | Choose a worker with the lowest concurrency on each dispatch |
 
-  * **Tips**
+* Use connection affinity for state held in a worker. Modes `1` and `3` do not guarantee event ordering and suppress `onConnect` and `onClose` by default.
+* Datagrams use modes `1`, `3` and `4` directly. Other modes fall back to mode `2` for that datagram only. Stream connections retain their configured policy.
+* `SWOOLE_DISPATCH_USERFUNC` (`6`) and `SWOOLE_DISPATCH_STREAM` (`7`) are compatibility constants. For custom routing, set [dispatch_func](/server/setting?id=dispatch_func).
 
-    * **Recommendations**
-    
-      * Stateless servers can use `1` or `3`, synchronous blocking servers use `3`, and asynchronous non-blocking servers use `1`
-      * Stateful servers use `2`, `4`, `5`
-      
-    * **UDP Protocol**
-
-      * For `dispatch_mode=2/4/5`, fixed allocation is employed, hashing client `IP` to different `Worker` processes
-      * For `dispatch_mode=1/3`, random allocation to different `Worker` processes
-      * `inet_addr_mod` function
-
-```
-    function inet_addr_mod($ip, $worker_num) {
-        $ip_parts = explode('.', $ip);
-        if (count($ip_parts) != 4) {
-            return false;
-        }
-        $ip_parts = array_reverse($ip_parts);
-    
-        $ip_long = 0;
-        foreach ($ip_parts as $part) {
-            $ip_long <<= 8;
-            $ip_long |= (int) $part;
-        }
-    
-        return $ip_long % $worker_num;
-    }
-```
-
-    * **BASE Mode**
-
-      * The `dispatch_mode` configuration is ineffective in [SWOOLE_BASE](/learn?id=swoole_base) mode because `BASE` does not involve task dispatching. Upon receiving data from a client, it immediately triggers the [onReceive](/server/events?id=onreceive) callback in the current thread/process without the need to dispatch to a `Worker` process.
-
-  * **Note**
-
-    !> - When `dispatch_mode=1/3`, the `onConnect/onClose` events will be disabled at the underlying level, as these modes do not guarantee the order of `onConnect/onClose/onReceive`.
-    - For non-request-response server programs, do not use modes `1` or `3`. For example, for an HTTP service (request-response), you can use `1` or `3`, but for TCP persistent connections, `1` or `3` should not be used.
 ### dispatch_func
 
-?> Set the `dispatch` function. `Swoole` has built-in `6` types of [dispatch_mode](/server/setting?id=dispatch_mode). If they cannot meet your needs, you can write a `C++` function or `PHP` function to implement the `dispatch` logic.
+Requires `SWOOLE_PROCESS`. In other modes or with a non-callable value, `set()` throws `Swoole\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`. Setting this callback enables `single_thread`. Keep the callback free of blocking operations.
 
-  * **Usage**
+The callback receives the server, connection identifier and event type. The fourth argument is supplied only when event data is available and the callback accepts it. Data may be truncated to `SW_IPC_BUFFER_SIZE` bytes. Do not assume it contains a complete message.
+
+| Return value | Behavior |
+| --- | --- |
+| `0` through `worker_num - 1` | Route to that worker |
+| `SWOOLE_DISPATCH_RESULT_USERFUNC_FALLBACK` (`-3`) | Apply `dispatch_mode` |
+| `SWOOLE_DISPATCH_RESULT_DISCARD_PACKET` (`-1`) | Drop the current packet |
+| `SWOOLE_DISPATCH_RESULT_CLOSE_CONNECTION` (`-2`) | Request connection closure |
+
+Lifecycle events fall back to the built-in policy when the callback returns `-1` or `-2`. A worker ID greater than or equal to `worker_num` emits a warning and is treated as `-1`.
 
 ```php
-$server->set(array(
-  'dispatch_func' => 'my_dispatch_function',
-));
+<?php
+use Swoole\Server;
+
+$server = new Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$server->set([
+    'worker_num' => 2,
+    'dispatch_mode' => SWOOLE_DISPATCH_FDMOD,
+    'dispatch_func' => static function (Server $server, int $fd, int $type, string $data = ''): int {
+        if (str_starts_with($data, 'priority:')) {
+            return 0;
+        }
+        return SWOOLE_DISPATCH_RESULT_USERFUNC_FALLBACK;
+    },
+]);
+$server->on('receive', function (Server $server, int $fd, int $reactorId, string $data) {
+    $server->send($fd, "worker={$server->worker_id}\n");
+});
+$server->start();
 ```
 
-  * **Tips**
-
-    * After setting `dispatch_func`, the underlying layer will automatically ignore the `dispatch_mode` configuration.
-    * If the function corresponding to `dispatch_func` does not exist, a fatal error will be thrown by the underlying layer.
-    * If you need to dispatch a package larger than 8K, `dispatch_func` can only get content from `0-8180` bytes.
-
-  * **Write PHP Function**
-
-    ?> Since `ZendVM` does not support a multi-threaded environment, even if multiple [Reactor](/learn?id=reactor-thread) threads are set up, only one `dispatch_func` can be executed at any given time. Therefore, the underlying layer will lock when executing this PHP function, which may lead to contention issues with the lock. Do not perform any blocking operations in `dispatch_func`, as it may cause the `Reactor` thread group to stop working.
-
-    ```php
-    $server->set(array(
-        'dispatch_func' => function ($server, $fd, $type, $data) {
-            var_dump($fd, $type, $data);
-            return intval($data[0]);
-        },
-    ));
-    ```
-
-    * `$fd` is a unique identifier for the client connection and can use `Server::getClientInfo` to retrieve connection information.
-    * `$type` indicates the type of data. `0` for data sent from the client, `4` for a client connection establishment, and `3` for a client connection closure.
-    * `$data` is the data content. Note that if protocols such as `HTTP`, `EOF`, `Length`, are enabled, the underlying layer will concatenate packets. However, only the first 8K content of the packet is passed to the `dispatch_func` function, not the complete packet content.
-    * **Must** return a number from `0` to `(server->worker_num - 1)` to indicate the target working process `ID` for the data packet delivery.
-    * An `ID` less than `0` or greater than or equal to `server->worker_num` is considered an exception, and the `dispatched` data will be discarded.
-
-  * **Write C++ Function**
-
-    **In other PHP extensions, use swoole_add_function to register the length function to the Swoole engine.**
-
-    ?> When a C++ function is called, the underlying layer does not lock. The caller needs to ensure thread safety.
-
-    ```c++
-    int dispatch_function(swServer *serv, swConnection *conn, swEventData *data);
-
-    int dispatch_function(swServer *serv, swConnection *conn, swEventData *data)
-    {
-        printf("cpp, type=%d, size=%d\n", data->info.type, data->info.len);
-        return data->info.len % serv->worker_num;
-    }
-
-    int register_dispatch_function(swModule *module)
-    {
-        swoole_add_function("my_dispatch_function", (void *) dispatch_function);
-    }
-    ```
-
-    * The `dispatch` function must return the target `worker` process `id` for delivery.
-    * The returned `worker_id` must not exceed `server->worker_num`, otherwise the underlying layer will throw a segmentation fault.
-    * Returning a negative number `(return -1)` indicates discarding this data packet.
-    * `data` can read the event type and length.
-    * `conn` contains connection information. If it is a `UDP` packet, `conn` will be `NULL`.
-
-  * **Note**
-
-    !> - `dispatch_func` is only effective in [SWOOLE_PROCESS](/learn?id=swoole_process) mode, applicable to servers of type [UDP/TCP/UnixSocket](/server/methods?id=__construct).  
-    - The returned `worker_id` must not exceed `server->worker_num`, otherwise the underlying layer will throw a segmentation fault.
 ### message_queue_key
 
 ?> **Set the `KEY` of the message queue.**【Default value: `ftok($php_script_file, 1)`】
@@ -1049,17 +987,8 @@ $server->set(array(
     ```
 ### ssl_method
 
-!> This parameter has been removed in [v4.5.4](/version/bc?id=v454), please use `ssl_protocols` instead.
+Removed in `v4.5.4`. Use [ssl_protocols](/server/setting?id=ssl_protocols).
 
-?> **Set the encryption method for OpenSSL tunnels.** 【Default value: `SWOOLE_SSLv23_METHOD`】, refer to [SSL encryption methods](/consts?id=ssl-encryption-methods) for supported types.
-
-?> The algorithms used by `Server` and `Client` must be consistent, otherwise the `SSL/TLS` handshake will fail and the connection will be terminated.
-
-```php
-$server->set(array(
-    'ssl_method' => SWOOLE_SSLv3_CLIENT_METHOD,
-));
-```
 ### ssl_protocols
 
 ?> **Set the protocol for OpenSSL tunnel encryption.** [Default value: `0`, which supports all protocols], supported types refer to [SSL Protocol](/consts?id=ssl-protocols)
@@ -1259,10 +1188,8 @@ Slow readers cause pending output to accumulate in server memory. When the buffe
 
 ### enable_unsafe_event
 
-?> **Enable `onConnect/onClose` events.** [Default: `false`]
+Defaults to `false`. In `SWOOLE_PROCESS`, policies `2`, `4` and `8` support connection and buffer events. Other policies disable `onConnect`, `onClose`, `onBufferFull` and `onBufferEmpty` by default. Setting this option to `true` keeps those handlers, but events for one connection may run out of order or on different workers.
 
-?> After `dispatch_mode` is set to 1 or 3 in the configuration, `Swoole` cannot guarantee the order of `onConnect/onReceive/onClose` events, so by default, `onConnect/onClose` events are disabled;  
-If the application requires `onConnect/onClose` events and can accept the security risks that may come with order issues, you can set `enable_unsafe_event` to `true` to enable `onConnect/onClose` events.
 ### discard_timeout_request
 
 ?> **Discard data requests for closed connections.** [Default Value: `true`]
@@ -1427,76 +1354,47 @@ $server->on("request", function ($request, $response) {
 
 $server->start();
 ```
-### send_yield
-
-When the memory in the buffer is insufficient during data transmission, directly [yield](/coroutine?id=coroutine-scheduling) in the current coroutine, wait for the data to be sent, and automatically [resume](/coroutine?id=coroutine-scheduling) the current coroutine when the buffer is cleared, and continue sending data. **[Default value: available when [dispatch_mod](/server/setting?id=dispatch_mode) is 2/4 and enabled by default]**
-
-- When `Server/Client->send` returns `false` with error code `SW_ERROR_OUTPUT_BUFFER_OVERFLOW`, it does not return `false` to the `PHP` layer, but suspends the current coroutine with [yield](/coroutine?id=coroutine-scheduling).
-- The `Server/Client` listens to the event of buffer clearance. After this event is triggered, the data in the buffer has been sent out, then [resume](/coroutine?id=coroutine-scheduling) the corresponding coroutine.
-- After the coroutine is resumed, continue to call `Server/Client->send` to write data into the buffer. At this time, because the buffer is empty, the sending process is bound to succeed.
-
-Before improvement
-
-```php
-for ($i = 0; $i < 100; $i++) {
-    // When the buffer is full, it will return false directly and report output buffer overflow error
-    $server->send($fd, $data_2m);
-}
-```
-
-After improvement
-
-```php
-for ($i = 0; $i < 100; $i++) {
-    // When the buffer is full, it will yield the current coroutine, and resume to continue execution after sending is completed
-    $server->send($fd, $data_2m);
-}
-```
-
-!> This feature will change the default behavior of the underlying system and can be manually turned off.
-
-```php
-$server->set([
-    'send_yield' => false,
-]);
-```
-
-  * __Affected Scope__
-
-    * [Swoole\Server::send](/server/methods?id=send)
-    * [Swoole\Http\Response::write](/http_server?id=write)
-    * [Swoole\WebSocket\Server::push](/websocket_server?id=push)
-    * [Swoole\Coroutine\Client::send](/coroutine_client/client?id=send)
-    * [Swoole\Coroutine\Http\Client::push](/coroutine_client/http_client?id=push)
-### send_timeout
-
-Set the send timeout, used in conjunction with `send_yield`. When data cannot be sent to the cache within the specified time, the underlying function returns `false` and sets the error code to `ETIMEDOUT`, which can be retrieved using the [getLastError()](/server/methods?id=getlasterror) method.
-
-> The type is float, the unit is seconds, and the minimum granularity is milliseconds
-
-```php
-$server->set([
-    'send_yield' => true,
-    'send_timeout' => 1.5, // 1.5 seconds
-]);
-
-for ($i = 0; $i < 100; $i++) {
-    if ($server->send($fd, $data_2m) === false and $server->getLastError() == SOCKET_ETIMEDOUT) {
-      echo "Send timed out\n";
-    }
-}
-```
 ### hook_flags
 
-?> **Set the function scope for `one-click coroutine` Hook.** [Default value: no hook]
-
-!> Available for Swoole version `v4.5+` or [4.4LTS](https://github.com/swoole/swoole-src/tree/v4.4.x), see details [one-click coroutine](/runtime)
+Configure [runtime hooks](/runtime) before starting the server. Combine flags with bitwise OR. `SWOOLE_HOOK_ALL` excludes `SWOOLE_HOOK_MONGODB`. The two cURL hooks are mutually exclusive.
 
 ```php
 $server->set([
-    'hook_flags' => SWOOLE_HOOK_SLEEP,
+    'hook_flags' => SWOOLE_HOOK_SLEEP | SWOOLE_HOOK_NET_FUNCTION,
 ]);
 ```
+
+### send_yield
+
+When a coroutine calls [Server->send()](/server/methods?id=send) and the connection's output buffer is full, this option lets it wait for space and retry. Check the return value because the connection may close or the coroutine may be canceled while waiting. The option also affects [Response->write()](/http_server?id=write) and server-side [WebSocket pushes](/websocket_server?id=push).
+
+* When omitted, the setting follows `enable_coroutine`. In `SWOOLE_PROCESS`, startup retains this behavior only for [dispatch_mode](/server/setting?id=dispatch_mode) `2`, `4` or `8`.
+* Explicit configuration is stricter in `6.3.3`. Only modes `2` and `4` accept an explicit `true`. Other modes, including `8`, throw `Swoole\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`.
+
+```php
+$server->set(['send_yield' => false]);
+```
+
+### send_timeout
+
+Limits each wait for output buffer space when `send_yield` is enabled. The timeout is in seconds and accepts fractions. The default `0` sets no wait timer. It does not guarantee that the client reads the data within this interval.
+
+If the wait expires, `send()` returns `false` and `swoole_last_error()` reports `SWOOLE_ERROR_CO_TIMEDOUT`. Cancellation reports `SWOOLE_ERROR_CO_CANCELED`. Capture the error code immediately on failure.
+
+```php
+$server->set([
+    'dispatch_mode' => SWOOLE_DISPATCH_FDMOD,
+    'send_yield' => true,
+    'send_timeout' => 1.5,
+]);
+$server->on('receive', function (Swoole\Server $server, int $fd, int $reactorId, string $data) {
+    if (!$server->send($fd, $data)) {
+        $error = swoole_last_error();
+        echo swoole_strerror($error), PHP_EOL;
+    }
+});
+```
+
 ### buffer_high_watermark
 
 High watermark in bytes per listening port. Zero selects 80% of `socket_buffer_size`, rounded down to at least one byte. Reaching it triggers [onBufferFull](/server/events?id=onbufferfull). Remaining file bytes in a queued file transfer do not count.
@@ -1593,11 +1491,24 @@ $server->set([
 
 ### bootstrap
 
-In `SWOOLE_THREAD` mode, choose the PHP script each worker loads. Defaults to the current script. Build with PHP ZTS and `--enable-swoole-thread`.
+Selects the PHP entry script that workers load in `SWOOLE_THREAD` mode. Defaults to the current script. Requires PHP ZTS and `--enable-swoole-thread`.
 
 ### init_arguments
 
-Provide a callback to create arguments for worker threads. Return thread-safe values such as a [Thread\Map](/thread/map). See [data transfer](/thread/transfer).
+The threaded server calls this zero-argument callback in the creating thread at startup. Return an array. Workers read its elements through [Thread::getArguments()](/thread/info?id=getarguments). A `Thread\Map` returned on its own does not populate the thread arguments. Wrap it in an array.
+
+```php
+$server->set([
+    'bootstrap' => __FILE__,
+    'init_arguments' => static fn () => [new Swoole\Thread\Map()],
+]);
+$server->on('workerStart', function (Swoole\Server $server, int $workerId) {
+    [$map] = Swoole\Thread::getArguments();
+    $map[$workerId] = 'ready';
+});
+```
+
+A non-null value that is not callable throws `Swoole\Exception`. Exceptions from the callback propagate through `start()`. See the [complete threaded server example](/thread/thread?id=thread-server) and [thread data transfer](/thread/transfer).
 
 ### service_name
 

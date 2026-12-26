@@ -877,105 +877,43 @@ while (true) {
 ```
 ## bind()
 
-Binds the connection with a user-defined `UID`. Setting [dispatch_mode](/server/setting?id=dispatch_mode) to 5 will make the `hash` fixed allocation based on this value. It ensures that all connections of a certain `UID` will be assigned to the same `Worker` process.
-
 ```php
 Swoole\Server->bind(int $fd, int $uid): bool
 ```
 
-  * **Parameters**
+Assigns a user ID to the current connection. Returns `true` on success or `false` for an invalid connection or a connection with a nonzero UID. With [dispatch_mode](/server/setting?id=dispatch_mode) set to `SWOOLE_DISPATCH_UIDMOD` (`5`), subsequent data is routed by `uid % worker_num`. Data already dispatched stays on its original worker.
 
-    * `int $fd`
+* `6.3.3` accepts integers from `-2147483648` through `4294967295`. Out-of-range values emit a warning and return `false`. Negative values are stored as unsigned 32-bit integers. For example, `-10` reads back as `4294967286` on 64-bit PHP.
+* Zero means unbound. On an unbound connection, `bind($fd, 0)` returns `true` and still permits another bind. Prefer positive IDs. Changing a nonzero UID requires a new connection.
 
-      * Function: specifies the connection `fd`
-      * Default: none
-      * Other values: none
-
-    * `int $uid`
-
-      * Function: the `UID` to bind, must be a non-zero number
-      * Default: none
-      * Other values: `UID` cannot exceed a maximum of `4294967295` and a minimum of `-2147483648`
-
-  * **Return Value**
-
-    * Returns `true` if successful, `false` if failed
-
-  * **Tips**
-
-    * You can use `$serv->getClientInfo($fd)` to check the value of the `UID` bound to the connection.
-    * Under the default [dispatch_mode](/server/setting?id=dispatch_mode)=2 settings, the `Server` will distribute connection data to different `Worker` processes based on the `socket fd`. Since `fd` is unstable and changes when a client reconnects after disconnecting, the data of this client will be assigned to another `Worker`. By using `bind`, you can distribute based on the user-defined `UID`. Even in the case of disconnection and reconnection, the TCP connection data with the same `UID` will be allocated to the same `Worker` process.
-
-    * Timing Issue
-
-      * When a client connects to the server and sends multiple packets continuously, there may be a timing issue. In the `bind` operation, subsequent packets may have already been dispatched, and these data packets will still be allocated to the current process based on `fd` modulo. Only the data packets received after the `bind` will be allocated based on `UID` modulo.
-      * Therefore, if you want to use the `bind` mechanism, the network communication protocol needs to design a handshake step. After the client successfully connects, it should first send a handshake request and then not send any packets. After the server has finished binding and responded, the client can then send new requests.
-
-    * Rebinding
-
-      * In certain cases, the business logic may require a user connection to be rebound with a new `UID`. In this case, you can disconnect the connection, establish a new TCP connection and handshake, and bind it to the new `UID`.
-
-    * Binding a negative `UID`
-
-      * If a negative `UID` is bound, it will be converted to a `32-bit unsigned integer` at the lower level. In the PHP layer, it needs to be converted to a `32-bit signed integer`. You can use:
-      
-  ```php
-  $uid = -10;
-  $server->bind($fd, $uid);
-  $bindUid = $server->connection_info($fd)['uid'];
-  $bindUid = $bindUid >> 31 ? (~($bindUid - 1) & 0xFFFFFFFF) * -1 : $bindUid;
-  var_dump($bindUid === $uid);
-  ```
-
-  * **Note**
-
-!> -Effective only when setting `dispatch_mode=5`  
--When `UID` is not bound, allocation is performed based on `fd` modulo by default  
--A connection can only be `bind` once; if a `UID` is already bound, calling `bind` again will return `false`
-
-  * **Example**
+This example uses a fixed UID of `42`. Send `bind`, wait for `bound`, then send `who` to read the UID. In an application, bind the connection after authenticating the user.
 
 ```php
-$serv = new Swoole\Server('127.0.0.1', 9501);
+<?php
+use Swoole\Server;
 
-$fdList = [];
-
-$serv->set([
-    'worker_num' => 4,
-    'dispatch_mode' => 5,   //uid dispatch
+$server = new Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$server->set([
+    'worker_num' => 2,
+    'dispatch_mode' => SWOOLE_DISPATCH_UIDMOD,
+    'open_eof_split' => true,
+    'package_eof' => "\n",
 ]);
-
-$serv->on('connect', function ($serv, $fd, $reactor_id) {
-    echo "{$fd} connect, worker:" . $serv->worker_id . PHP_EOL;
-});
-
-$serv->on('receive', function (Swoole\Server $serv, $fd, $reactor_id, $data) use (&$fdList) {
-    $conn = $serv->getClientInfo($fd);
-    print_r($conn);
-    echo "worker_id: " . $serv->worker_id . PHP_EOL;
-    if (empty($conn['uid'])) {
-        $uid = $fd + 1;
-        if ($serv->bind($fd, $uid)) {
-            $serv->send($fd, "bind {$uid} success");
-        }
-    } else {
-        if (!isset($fdList[$fd])) {
-            $fdList[$fd] = $conn['uid'];
-        }
-        print_r($fdList);
-        foreach ($fdList as $_fd => $uid) {
-            $serv->send($_fd, "{$fd} say:" . $data);
-        }
+$server->on('receive', function (Server $server, int $fd, int $reactorId, string $data) {
+    if (trim($data) === 'bind') {
+        $server->send($fd, $server->bind($fd, 42) ? "bound\n" : "bind failed\n");
+        return;
+    }
+    $info = $server->getClientInfo($fd);
+    if ($info !== false) {
+        $server->send($fd, ($info['uid'] ?? 0) . "\n");
     }
 });
-
-$serv->on('close', function ($serv, $fd, $reactor_id) use (&$fdList) {
-    echo "{$fd} Close". PHP_EOL;
-    unset($fdList[$fd]);
-});
-
-$serv->start();
+$server->start();
 ```
+
+End each command with a newline.
+
 ## stats()
 
 Get information such as the number of active TCP connections, start time of the `Server`, total number of `accept`/`close` operations (connection establishment/closure), and more.
