@@ -146,74 +146,42 @@ Swoole\Server->listen(string $host, int $port, int $sock_type): false|Swoole\Ser
 
 ## addProcess()
 
-添加一个用户自定义的工作进程。此函数通常用于创建一个特殊的工作进程，用于监控、上报或者其他特殊的任务。
+在 `Server->start()` 之前注册[用户进程](/process/process)。成功返回分配的 Worker ID，失败返回 `false`。服务器负责启动进程，无需调用 `$process->start()`。进程启动后从 `$process->pid` 读取系统 PID。
 
 ```php
 Swoole\Server->addProcess(Swoole\Process $process): int|false
 ```
 
-!> 不需要执行`start`。在`Server`启动时会自动创建进程，并执行指定的子进程函数
+* 在 `SWOOLE_PROCESS` 模式下，Manager 管理用户进程。用户进程退出后通常会重启。需要持续运行时，使用消息循环或定时器。
+* [reload()](/server/methods?id=reload) 不重载用户进程。服务器关闭时会发送 `SIGTERM`。用户进程不触发 `onWorkerStop`。
+* Worker 和 Task Worker 可以通过进程管道与用户进程通信。用户进程可以调用 `sendMessage()`，不能调用 `task()` 或 `taskwait()`。
 
-  * **参数**
-  
-    * [Swoole\Process](/process/process)
+以下示例显式选择 `SWOOLE_PROCESS`，由用户进程向所有 TCP 连接广播消息。在默认的 `SWOOLE_BASE` 模式下，连接由各 Worker 持有，用户进程即使能遍历连接编号，也不能依靠这些编号直接向所有客户端发送数据。
 
-      * 功能：`Swoole\Process` 对象
-      * 默认值：无
-      * 其它值：无
+```php
+<?php
+use Swoole\Process;
+use Swoole\Server;
 
-  * **返回值**
-
-    * 成功返回分配的 Worker ID，失败返回 `false`。进程启动后从 `$process->pid` 读取系统 PID
-
-  * **注意**
-
-    !> -创建的子进程可以调用`$server`对象提供的各个方法，如`getClientList/getClientInfo/stats`。                                   
-    -在`Worker/Task`进程中可以调用`$process`提供的方法与子进程进行通信。        
-    -在用户自定义进程中可以调用`$server->sendMessage`与`Worker/Task`进程通信。      
-    -用户进程内不能使用`Server->task/taskwait`接口。              
-    -用户进程内可以使用`Server->send/close`等接口。         
-    -用户进程内应当进行`while(true)`(如下边的示例)或[EventLoop](/learn?id=什么是eventloop)循环(例如创建个定时器)，否则用户进程会不停地退出重启。         
-    -必须在`Server->start()`执行之前使用`addProcess`，否则用户进程不会启动。    
-
-  * **生命周期**
-
-    ?> -用户进程的生存周期与`Master`和 [Manager](/learn?id=manager进程) 是相同的，不会受到 [reload](/server/methods?id=reload) 影响。     
-    -用户进程不受`reload`指令控制，`reload`时不会向用户进程发送任何信息。        
-    -在`shutdown`关闭服务器时，会向用户进程发送`SIGTERM`信号，关闭用户进程。            
-    -自定义进程会托管到`Manager`进程，如果发生致命错误，`Manager`进程会重新创建一个。         
-    -自定义进程也不会触发`onWorkerStop`等事件。 
-
-  * **示例**
-
-    ```php
-    $server = new Swoole\Server('127.0.0.1', 9501);
-    
-    /**
-     * 用户进程实现了广播功能，循环接收unixSocket的消息，并发给服务器的所有连接
-     */
-    $process = new Swoole\Process(function ($process) use ($server) {
-        $socket = $process->exportSocket();
-        while (true) {
-            $msg = $socket->recv();
-            foreach ($server->connections as $conn) {
-                $server->send($conn, $msg);
-            }
+$server = new Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$server->set(['worker_num' => 2]);
+$process = new Process(function (Process $process) use ($server) {
+    $pipe = $process->exportSocket();
+    while (($message = $pipe->recv()) !== false && $message !== '') {
+        foreach ($server->connections as $fd) {
+            $server->send($fd, $message);
         }
-    }, false, 2, 1);
-    
-    $server->addProcess($process);
-    
-    $server->on('receive', function ($serv, $fd, $reactor_id, $data) use ($process) {
-        //群发收到的消息
-        $socket = $process->exportSocket();
-        $socket->send($data);
-    });
-    
-    $server->start();
-    ```
+    }
+}, false, SOCK_DGRAM, true);
 
-    参考[Process进程间通讯章节](/process/process?id=exportsocket)。
+$server->addProcess($process);
+$server->on('receive', function (Server $server, int $fd, int $reactorId, string $data) use ($process) {
+    $process->write($data);
+});
+$server->start();
+```
+
+用两个终端分别运行 `nc 127.0.0.1 9501`。连接建立后，从一个终端发送一行短消息，两个客户端都能收到。
 
 ## start()
 
@@ -1109,6 +1077,7 @@ Swoole\Server->task(mixed $data, int $taskWorkerIndex = -1, ?callable $finishCal
   * **示例**
 
 ```php
+<?php
 $server = new Swoole\Server("127.0.0.1", 9501, SWOOLE_BASE);
 
 $server->set(array(
@@ -1117,18 +1086,17 @@ $server->set(array(
 ));
 
 $server->on('Receive', function (Swoole\Server $server, $fd, $reactor_id, $data) {
-    echo "接收数据" . $data . "\n";
+    echo "Received " . $data . "\n";
     $data    = trim($data);
     $server->task($data, -1, function (Swoole\Server $server, $task_id, $data) {
         echo "Task Callback: ";
         var_dump($task_id, $data);
     });
     $task_id = $server->task($data, 0);
-    $server->send($fd, "分发任务，任务id为$task_id\n");
+    $server->send($fd, "task_id=$task_id\n");
 });
 
 $server->on('Task', function (Swoole\Server $server, $task_id, $reactor_id, $data) {
-    echo "Tasker进程接收到数据";
     echo "#{$server->worker_id}\tonTask: [PID={$server->worker_pid}]: task_id=$task_id, data_len=" . strlen($data) . "." . PHP_EOL;
     $server->finish($data);
 });
@@ -1443,21 +1411,22 @@ Swoole\Server->confirm(int $fd): bool
   * **示例**
     
 ```php
+<?php
 //创建Server对象，监听 127.0.0.1:9501端口
-$serv = new Swoole\Server("127.0.0.1", 9501); 
+$serv = new Swoole\Server("127.0.0.1", 9501);
 $serv->set([
     'enable_delay_receive' => true,
 ]);
 
 //监听连接进入事件
-$serv->on('Connect', function ($serv, $fd) {  
+$serv->on('Connect', function ($serv, $fd) {
     //在这里检测这个$fd，没问题再confirm
     $serv->confirm($fd);
 });
 
 //监听数据接收事件
 $serv->on('Receive', function ($serv, $fd, $reactor_id, $data) {
-    $serv->send($fd, "Server: ".$data);
+    $serv->send($fd, "Server: " . $data);
 });
 
 //监听连接关闭事件
@@ -1466,7 +1435,7 @@ $serv->on('Close', function ($serv, $fd) {
 });
 
 //启动服务器
-$serv->start(); 
+$serv->start();
 ```
 
 ## getWorkerId()

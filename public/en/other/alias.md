@@ -4,62 +4,72 @@
 
 ## Coroutine Short Name
 
-Simplify the writing of coroutine related APIs. You can modify the `php.ini` setting `swoole.use_shortname=On/Off` to enable/disable short names, with the default being enabled.
+`swoole.use_shortname` defaults to `On`. Disable it in `php.ini` or with the CLI `-d` option. The names on the left require short names to be enabled. The functions on the right work with either setting.
 
-All class names prefixed with `Swoole\Coroutine` are mapped to `Co`. In addition, there are some other mappings as follows:
+| Short name | Fully qualified function |
+| --- | --- |
+| `Co\run()` | `Swoole\Coroutine\run()` |
+| `go()`, `Co\go()` | `Swoole\Coroutine\go()` |
+| `defer()`, `Co\defer()` | `Swoole\Coroutine\defer()` |
 
 ### Create Coroutine
 
+In a CLI script, start a coroutine container with `Co\run()` and create a child inside it with `go()`.
+
 ```php
-// Swoole\Coroutine::create is equivalent to the go function
-go(function () {
-    Co::sleep(0.5);
-    echo 'hello';
+<?php
+Co\run(function () {
+    go(function () {
+        Co::sleep(0.01);
+        echo "hello\n";
+    });
 });
-go('test');
-go([$object, 'method']);
 ```
 
 ### Channel Operations
 
+Both `chan` and `Co\Channel` refer to [Swoole\Coroutine\Channel](/coroutine/channel).
+
 ```php
-// Coroutine\Channel can be abbreviated to chan
-$c = new chan(1);
-$c->push($data);
-$c->pop();
+<?php
+Co\run(function () {
+    $channel = new chan(1);
+    go(fn () => $channel->push('ready'));
+    echo $channel->pop(), PHP_EOL;
+});
 ```
 
 ### Deferred Execution
 
+A callback registered with `defer()` runs when the current coroutine exits. This prints `work` followed by `done`.
+
 ```php
-// Swoole\Coroutine::defer can be directly used as defer
-defer(function () use ($db) {
-    $db->close();
+<?php
+Co\run(function () {
+    defer(function () {
+        echo "done\n";
+    });
+    echo "work\n";
 });
 ```
 
 ## Short Name Methods
 
-!> In this way, `go` and `defer` are available starting from Swoole version >= `v4.6.3`
+Since `v4.6.3`, you can import the namespaced `go` and `defer` with `use function`. This works even with global short names disabled.
 
 ```php
+<?php
+use function Swoole\Coroutine\defer;
 use function Swoole\Coroutine\go;
 use function Swoole\Coroutine\run;
-use function Swoole\Coroutine\defer;
 
 run(function () {
-    defer(function () {
-        echo "co1 end\n";
-    });
-    sleep(1);
     go(function () {
-        usleep(100000);
         defer(function () {
-            echo "co2 end\n";
+            echo "done\n";
         });
-        echo "co2\n";
+        echo "work\n";
     });
-    echo "co1\n";
 });
 ```
 
@@ -72,37 +82,19 @@ In version `4.4.4`, coroutine APIs related to system operations have been moved 
 
 ## Class Short Alias Mapping
 
-!> It is recommended to use namespace style.
+These are common coroutine class aliases. `swoole.use_shortname` does not register legacy names such as `swoole_server` or `swoole_client`. Use `Swoole\Server` and `Swoole\Client` in 6.3.3.
 
-| Underline Class Naming Style | Namespace Style             |
-| ---------------------------  | --------------------------- |
-| swoole_server                | Swoole\Server               |
-| swoole_client                | Swoole\Client               |
-| swoole_process               | Swoole\Process              |
-| swoole_timer                 | Swoole\Timer                |
-| swoole_table                 | Swoole\Table                |
-| swoole_lock                  | Swoole\Lock                 |
-| swoole_atomic                | Swoole\Atomic               |
-| swoole_atomic_long           | Swoole\Atomic\Long          |
-| swoole_buffer                | Swoole\Buffer               |
-| swoole_redis                 | Swoole\Redis                |
-| swoole_error                 | Swoole\Error                |
-| swoole_event                 | Swoole\Event                |
-| swoole_http_server           | Swoole\Http\Server          |
-| swoole_http_client           | Swoole\Http\Client          |
-| swoole_http_request          | Swoole\Http\Request         |
-| swoole_http_response         | Swoole\Http\Response        |
-| swoole_websocket_server      | Swoole\WebSocket\Server     |
-| swoole_connection_iterator   | Swoole\Connection\Iterator  |
-| swoole_exception             | Swoole\Exception            |
-| swoole_http2_request         | Swoole\Http2\Request        |
-| swoole_http2_response        | Swoole\Http2\Response       |
-| swoole_process_pool          | Swoole\Process\Pool         |
-| swoole_redis_server          | Swoole\Redis\Server         |
-| swoole_runtime               | Swoole\Runtime              |
-| swoole_server_port           | Swoole\Server\Port          |
-| swoole_server_task           | Swoole\Server\Task          |
-| swoole_table_row             | Swoole\Table\Row            |
-| swoole_timer_iterator        | Swoole\Timer\Iterator       |
-| swoole_websocket_closeframe  | Swoole\Websocket\Closeframe |
-| swoole_websocket_frame       | Swoole\Websocket\Frame      |
+| Short name | Fully qualified class |
+| --- | --- |
+| `Co` | `Swoole\Coroutine` |
+| `Co\System` | `Swoole\Coroutine\System` |
+| `Co\Scheduler` | `Swoole\Coroutine\Scheduler` |
+| `chan`, `Co\Channel` | `Swoole\Coroutine\Channel` |
+| `Co\WaitGroup` | `Swoole\Coroutine\WaitGroup` |
+| `Co\Socket` | `Swoole\Coroutine\Socket` |
+| `Co\Client` | `Swoole\Coroutine\Client` |
+| `Co\Http\Client` | `Swoole\Coroutine\Http\Client` |
+| `Co\Http2\Client` | `Swoole\Coroutine\Http2\Client` |
+| `Co\Http\Server` | `Swoole\Coroutine\Http\Server` |
+| `Co\Server` | `Swoole\Coroutine\Server` |
+| `Co\Server\Connection` | `Swoole\Coroutine\Server\Connection` |

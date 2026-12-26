@@ -427,7 +427,7 @@ Selects how [SWOOLE_PROCESS](/learn?id=swoole_process) assigns work to workers. 
 | --- | --- | --- |
 | `1` | `SWOOLE_DISPATCH_ROUND` | Round robin |
 | `2` | `SWOOLE_DISPATCH_FDMOD` | Use the file descriptor modulo the worker count to keep a connection on one worker |
-| `3` | `SWOOLE_DISPATCH_IDLE_WORKER` | Scan workers in round-robin order for an idle worker. If none is found, dispatch to the last worker checked |
+| `3` | `SWOOLE_DISPATCH_IDLE_WORKER` | Scan workers in round-robin order for an idle worker. If none is found, dispatch to the last worker checked. A slow worker can receive new requests once idle again. The distribution depends on arrival rate and processing time |
 | `4` | `SWOOLE_DISPATCH_IPMOD` | Route by source address |
 | `5` | `SWOOLE_DISPATCH_UIDMOD` | Use the UID set by [bind()](/server/methods?id=bind), falling back to the file descriptor before binding |
 | `8` | `SWOOLE_DISPATCH_CO_CONN_LB` | Assign the connection to a worker with the fewest coroutines and retain that choice |

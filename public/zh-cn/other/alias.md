@@ -4,62 +4,72 @@
 
 ## 协程短名称
 
-简化协程相关`API`的名称书写。可修改`php.ini`设置`swoole.use_shortname=On/Off`来开启/关闭短名，默认为开启。
+`swoole.use_shortname` 默认为 `On`。可在 `php.ini` 或 CLI 的 `-d` 选项中关闭。下表左侧的名称仅在开启时存在，右侧的函数始终可用。
 
-所有的 `Swoole\Coroutine` 前缀的类名映射为`Co`。此外还有下面的一些映射：
+| 短名称 | 完整函数名 |
+| --- | --- |
+| `Co\run()` | `Swoole\Coroutine\run()` |
+| `go()`, `Co\go()` | `Swoole\Coroutine\go()` |
+| `defer()`, `Co\defer()` | `Swoole\Coroutine\defer()` |
 
 ### 创建协程
 
+在 CLI 脚本中使用 `Co\run()` 启动协程容器，在容器内用 `go()` 创建子协程。
+
 ```php
-//Swoole\Coroutine::create等价于go函数
-go(function () {
-	Co::sleep(0.5);
-	echo 'hello';
+<?php
+Co\run(function () {
+    go(function () {
+        Co::sleep(0.01);
+        echo "hello\n";
+    });
 });
-go('test');
-go([$object, 'method']);
 ```
 
 ### 通道操作
 
+`chan` 和 `Co\Channel` 都指向 [Swoole\Coroutine\Channel](/coroutine/channel)。
+
 ```php
-//Coroutine\Channel可以简写为chan
-$c = new chan(1);
-$c->push($data);
-$c->pop();
+<?php
+Co\run(function () {
+    $channel = new chan(1);
+    go(fn () => $channel->push('ready'));
+    echo $channel->pop(), PHP_EOL;
+});
 ```
 
 ### 延迟执行
 
+`defer()` 注册的回调在当前协程退出时执行。下例先输出 `work`，再输出 `done`。
+
 ```php
-//Swoole\Coroutine::defer可以直接用defer
-defer(function () use ($db) {
-    $db->close();
+<?php
+Co\run(function () {
+    defer(function () {
+        echo "done\n";
+    });
+    echo "work\n";
 });
 ```
 
 ## 短名称方法
 
-!> 以下这种方式中`go`和`defer`，Swoole 版本 >= `v4.6.3` 可用
+从 `v4.6.3` 起，可以用 `use function` 导入命名空间中的 `go` 和 `defer`。即使关闭全局短名称，下例也可以直接运行。
 
 ```php
+<?php
+use function Swoole\Coroutine\defer;
 use function Swoole\Coroutine\go;
 use function Swoole\Coroutine\run;
-use function Swoole\Coroutine\defer;
 
 run(function () {
-    defer(function () {
-        echo "co1 end\n";
-    });
-    sleep(1);
     go(function () {
-        usleep(100000);
         defer(function () {
-            echo "co2 end\n";
+            echo "done\n";
         });
-        echo "co2\n";
+        echo "work\n";
     });
-    echo "co1\n";
 });
 ```
 
@@ -72,37 +82,19 @@ run(function () {
 
 ## 类短别名映射关系
 
-!> 推荐使用命名空间风格。
+以下是常用的协程类别名。`swoole.use_shortname` 不会注册 `swoole_server` 或 `swoole_client` 等旧式类名。在 6.3.3 中请使用 `Swoole\Server` 和 `Swoole\Client`。
 
-| 下划线类名风格                | 命名空间风格                  |
-| --------------------------- | --------------------------- |
-| swoole_server               | Swoole\Server               |
-| swoole_client               | Swoole\Client               |
-| swoole_process              | Swoole\Process              |
-| swoole_timer                | Swoole\Timer                |
-| swoole_table                | Swoole\Table                |
-| swoole_lock                 | Swoole\Lock                 |
-| swoole_atomic               | Swoole\Atomic               |
-| swoole_atomic_long          | Swoole\Atomic\Long          |
-| swoole_buffer               | Swoole\Buffer               |
-| swoole_redis                | Swoole\Redis                |
-| swoole_error                | Swoole\Error                |
-| swoole_event                | Swoole\Event                |
-| swoole_http_server          | Swoole\Http\Server          |
-| swoole_http_client          | Swoole\Http\Client          |
-| swoole_http_request         | Swoole\Http\Request         |
-| swoole_http_response        | Swoole\Http\Response        |
-| swoole_websocket_server     | Swoole\WebSocket\Server     |
-| swoole_connection_iterator  | Swoole\Connection\Iterator  |
-| swoole_exception            | Swoole\Exception            |
-| swoole_http2_request        | Swoole\Http2\Request        |
-| swoole_http2_response       | Swoole\Http2\Response       |
-| swoole_process_pool         | Swoole\Process\Pool         |
-| swoole_redis_server         | Swoole\Redis\Server         |
-| swoole_runtime              | Swoole\Runtime              |
-| swoole_server_port          | Swoole\Server\Port          |
-| swoole_server_task          | Swoole\Server\Task          |
-| swoole_table_row            | Swoole\Table\Row            |
-| swoole_timer_iterator       | Swoole\Timer\Iterator       |
-| swoole_websocket_closeframe | Swoole\Websocket\Closeframe |
-| swoole_websocket_frame      | Swoole\Websocket\Frame      |
+| 短名称 | 完整类名 |
+| --- | --- |
+| `Co` | `Swoole\Coroutine` |
+| `Co\System` | `Swoole\Coroutine\System` |
+| `Co\Scheduler` | `Swoole\Coroutine\Scheduler` |
+| `chan`, `Co\Channel` | `Swoole\Coroutine\Channel` |
+| `Co\WaitGroup` | `Swoole\Coroutine\WaitGroup` |
+| `Co\Socket` | `Swoole\Coroutine\Socket` |
+| `Co\Client` | `Swoole\Coroutine\Client` |
+| `Co\Http\Client` | `Swoole\Coroutine\Http\Client` |
+| `Co\Http2\Client` | `Swoole\Coroutine\Http2\Client` |
+| `Co\Http\Server` | `Swoole\Coroutine\Http\Server` |
+| `Co\Server` | `Swoole\Coroutine\Server` |
+| `Co\Server\Connection` | `Swoole\Coroutine\Server\Connection` |

@@ -273,39 +273,38 @@ Swoole\Client->sendto(string $ip, int $port, string $data): bool
 
 ### enableSSL()
 
-动态开启SSL隧道加密。
+在已建立的明文 TCP 连接上进行 TLS 握手。服务端必须同时切换到 TLS。连接从一开始就使用 TLS 时，在构造客户端时指定 `SWOOLE_SSL`。
 
 ```php
 Swoole\Client->enableSSL(?callable $onSslReady = null): bool
 ```
 
-客户端在建立连接时使用明文通信，中途希望改为`SSL`隧道加密通信，可以使用`enableSSL`方法来实现。如果一开始就是SSL的请参考参考[SSL配置](/client?id=ssl相关)。使用`enableSSL`动态开启`SSL`隧道加密，需要满足两个条件：
+同步客户端会阻塞等待握手完成。成功返回 `true`，失败返回 `false`。在 6.3.3 中必须省略参数。显式传入回调或 `null` 都会抛出 `Swoole\Exception`，错误码为 `SWOOLE_ERROR_INVALID_PARAMS`。
 
-  * 客户端创建时类型必须为非`SSL`
-  * 客户端已与服务器建立了连接
-
-调用`enableSSL`会阻塞等待`SSL`握手完成。
-
-* **示例**
+示例要求本地服务回显第一行明文后立即进入 TLS 握手，服务端证书由 `ca/ca-cert.pem` 中的 CA 签发且适用于 `localhost`。
 
 ```php
+<?php
 $client = new Swoole\Client(SWOOLE_SOCK_TCP);
-if (!$client->connect('127.0.0.1', 9501, -1))
-{
-    exit("connect failed. Error: {$client->errCode}\n");
+$client->set([
+    'ssl_host_name' => 'localhost',
+    'ssl_verify_peer' => true,
+    'ssl_cafile' => __DIR__ . '/ca/ca-cert.pem',
+]);
+if (!$client->connect('127.0.0.1', 9501, 2.0)) {
+    throw new RuntimeException("connect failed: {$client->errCode}");
 }
-$client->send("hello world\n");
-echo $client->recv();
-//启用SSL隧道加密
-if ($client->enableSSL())
-{
-    //握手完成，此时发送和接收的数据是加密的
+try {
+    $client->send("hello world\n");
+    if ($client->recv(12, Swoole\Client::MSG_WAITALL) !== "hello world\n" || !$client->enableSSL()) {
+        throw new RuntimeException('TLS upgrade failed');
+    }
     $client->send("hello world\n");
     echo $client->recv();
+} finally {
+    $client->close();
 }
-$client->close();
 ```
-
 
 ### getPeerCert()
 
@@ -432,58 +431,71 @@ if (!socket_set_option($socket, SOL_SOCKET, SO_REUSEADDR, 1)) {
 
 ### swoole_client_select
 
-别名为 `swoole_select()`。
-
-Swoole\Client的并行处理中用了select系统调用来做[IO事件循环](/learn?id=什么是eventloop)，不是epoll_wait，与[Event模块](/event)不同的是，此函数是用在同步IO环境中的(如果在Swoole的Worker进程中调用，会导致Swoole自己的 epoll [IO事件循环](/learn?id=什么是eventloop)没有机会执行)。
-
-函数原型：
+同步等待一组描述符就绪，别名为 `swoole_select()`。等待会阻塞当前线程。
 
 ```php
 function swoole_client_select(?array &$read, ?array &$write, ?array &$except, ?float $timeout = 0.5): false|int
 ```
 
-* `swoole_client_select`接受4个参数，`$read`, `$write`, `$except` 分别是可读/可写/错误的文件描述符。
-* 这3个参数必须是数组变量的引用。数组的元素必须`为swoole_client`对象。
-* 此方法基于`select`系统调用，最大支持`1024`个`socket`
-* `$timeout`参数是`select`系统调用的超时时间，单位为秒，接受浮点数
-* 功能与PHP原生的`stream_select()`类似，不同的是stream_select只支持PHP的stream变量类型，而且性能差。
+* `$read`、`$write` 和 `$except` 分别检查可读、可写和挂断事件。传入数组变量，不关注的集合可用值为 `null` 的变量。支持已连接的 `Swoole\Client` 和套接字流。
+* `$timeout` 单位为秒，默认 `0.5`，传入 `0` 立即检查。超时返回 `0`。没有有效描述符或系统调用失败时，发出警告并返回 `false`。
+* 调用成功后，每个数组只保留对应事件已就绪的元素，键不变。返回值是就绪描述符的数量。同一个描述符出现在多个位置也只计一次。下一轮等待前请重新构造输入数组。
 
-调用成功后，会返回事件的数量，并修改`$read`/`$write`/`$except`数组。使用foreach遍历数组，然后执行`$item->recv`/`$item->send`来收发数据。或者调用`$item->close()`或`unset($item)`来关闭`socket`。
+6.3.3 在 Linux 上使用 `poll()`，不受 `select()` 的 `FD_SETSIZE` 限制。可用描述符数量仍受系统及进程资源限制。
 
-`swoole_client_select`返回`0`表示在规定的时间内，没有任何IO可用，`select`调用已超时。
-
-!> 此函数可以用于`Apache/PHP-FPM`环境    
+以下示例创建一对本地套接字。读取端在数组中出现两次，函数返回 `1`，两个键都保留。
 
 ```php
-$clients = array();
-
-for($i=0; $i< 20; $i++)
-{
-    $client = new Swoole\Client(SWOOLE_SOCK_TCP, SWOOLE_SOCK_SYNC); //同步阻塞
-    $ret = $client->connect('127.0.0.1', 9501, 0.5, 0);
-    if(!$ret)
-    {
-        echo "Connect Server fail.errCode=".$client->errCode;
-    }
-    else
-    {
-    	$client->send("HELLO WORLD\n");
-    	$clients[$client->sock] = $client;
-    }
+<?php
+[$reader, $writer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+fwrite($writer, 'hello');
+$read = ['first' => $reader, 'second' => $reader];
+$write = $except = null;
+$count = swoole_client_select($read, $write, $except, 1.0);
+var_dump($count, array_keys($read));
+if ($count > 0) {
+    echo fread($read['first'], 5), PHP_EOL;
 }
+fclose($reader);
+fclose($writer);
+```
 
-while (!empty($clients))
-{
-    $write = $error = array();
-    $read = array_values($clients);
-    $n = swoole_client_select($read, $write, $error, 0.6);
-    if ($n > 0)
-    {
-        foreach ($read as $index => $c)
-        {
-            echo "Recv #{$c->sock}: " . $c->recv() . "\n";
-            unset($clients[$c->sock]);
+以下示例连接本机的 TCP 回显服务。每轮从未读到响应的连接中选取就绪项，超时或失败时退出等待并关闭剩余连接。
+
+```php
+<?php
+$clients = [];
+try {
+    for ($i = 0; $i < 20; $i++) {
+        $client = new Swoole\Client(SWOOLE_SOCK_TCP);
+        if (!$client->connect('127.0.0.1', 9501, 2.0)) {
+            throw new RuntimeException("connect failed: {$client->errCode}");
         }
+        $clients[$i] = $client;
+        if ($client->send("HELLO WORLD\n") === false) {
+            throw new RuntimeException("send failed: {$client->errCode}");
+        }
+    }
+    while ($clients) {
+        $read = $clients;
+        $write = $except = null;
+        $count = swoole_client_select($read, $write, $except, 2.0);
+        if ($count === false || !$read) {
+            throw new RuntimeException('select failed or timed out');
+        }
+        foreach ($read as $key => $client) {
+            $data = $client->recv();
+            if ($data === false || $data === '') {
+                throw new RuntimeException('receive failed or connection closed');
+            }
+            echo $data;
+            $client->close();
+            unset($clients[$key]);
+        }
+    }
+} finally {
+    foreach ($clients as $client) {
+        $client->close();
     }
 }
 ```
@@ -758,59 +770,62 @@ $client->set([
 
 * **示例**
 
-```php
-$client = new Swoole\Client(SWOOLE_SOCK_TCP | SWOOLE_SSL);
+本例连接要求双向 TLS 的本地回显服务。将客户端证书、私钥和签发服务端证书的 CA 文件放入脚本旁的 `ca` 目录。服务端证书应适用于 `localhost`。
 
-$client->set(array(
-    'ssl_cert_file' => __DIR__.'/ca/client-cert.pem',
-    'ssl_key_file' => __DIR__.'/ca/client-key.pem',
-    'ssl_allow_self_signed' => true,
+```php
+<?php
+$client = new Swoole\Client(SWOOLE_SOCK_TCP | SWOOLE_SSL);
+$client->set([
+    'ssl_cert_file' => __DIR__ . '/ca/client-cert.pem',
+    'ssl_key_file' => __DIR__ . '/ca/client-key.pem',
     'ssl_verify_peer' => true,
-    'ssl_cafile' => __DIR__.'/ca/ca-cert.pem',
-));
-if (!$client->connect('127.0.0.1', 9501, -1))
-{
-    exit("connect failed. Error: {$client->errCode}\n");
+    'ssl_host_name' => 'localhost',
+    'ssl_cafile' => __DIR__ . '/ca/ca-cert.pem',
+]);
+if (!$client->connect('127.0.0.1', 9501, 2.0)) {
+    throw new RuntimeException("connect failed: {$client->errCode}");
 }
-echo "connect ok\n";
-$client->send("hello world-" . str_repeat('A', $i) . "\n");
-echo $client->recv();
+try {
+    $client->send("hello world\n");
+    echo $client->recv();
+} finally {
+    $client->close();
+}
 ```
 
 ### package_length_func
 
-设置长度计算函数，与`Swoole\Server`的[package_length_func](/server/setting?id=package_length_func)使用方法完全一致。与[open_length_check](/server/setting?id=open_length_check)配合使用。长度函数必须返回一个整数。
+与 [open_length_check](/server/setting?id=open_length_check) 一起使用。回调接收当前缓冲区中的数据，返回包含包头的完整包长。数据不足以解析包头时返回 `0`，格式无效时返回 `-1`。`recv()` 成功时返回包含包头的数据包。
 
-* 返回`0`，数据不足，需要接收更多数据
-* 返回`-1`，数据错误，底层会自动关闭连接
-* 返回包的总长度值（包括包头和包体的总长度），底层会自动将包拼好后返回给回调函数
-
-默认底层最大会读取`8K`的数据，如果包头的长度较小可能会存在内存复制的消耗。可设置`package_body_offset`参数，底层只读取包头进行长度解析。
-
-* **示例**
+本例请求本机 TCP 服务返回 `00000005hello`。前 8 字节是十进制正文长度。即使服务端分多次写入，客户端也能读到整包并输出 `hello`。
 
 ```php
+<?php
 $client = new Swoole\Client(SWOOLE_SOCK_TCP);
-$client->set(array(
+$client->set([
     'open_length_check' => true,
-    'package_length_func' => function ($data) {
+    'package_max_length' => 65536,
+    'package_length_func' => static function (string $data): int {
         if (strlen($data) < 8) {
             return 0;
         }
-        $length = intval(trim(substr($data, 0, 8)));
-        if ($length <= 0) {
-            return -1;
-        }
-        return $length + 8;
+        $header = substr($data, 0, 8);
+        return preg_match('/^[0-9]{8}$/D', $header) ? 8 + (int) $header : -1;
     },
-));
-if (!$client->connect('127.0.0.1', 9501, -1))
-{
-    exit("connect failed. Error: {$client->errCode}\n");
+]);
+if (!$client->connect('127.0.0.1', 9501, 2.0)) {
+    throw new RuntimeException("connect failed: {$client->errCode}");
 }
-$client->send("hello world\n");
-echo $client->recv();
-$client->close();
+try {
+    $client->send("hello world\n");
+    $packet = $client->recv();
+    if ($packet === false || $packet === '') {
+        throw new RuntimeException('missing packet');
+    }
+    echo substr($packet, 8), PHP_EOL;
+} finally {
+    $client->close();
+}
 ```
 
 ### socks5_proxy

@@ -1,57 +1,62 @@
-# Multi-port listening
+# Listening on multiple ports
 
-`Swoole\Server` can listen on multiple ports, and each port can be set to handle different protocols. For example, port 80 can handle the HTTP protocol, while port 9507 can handle the TCP protocol. Encrypted transmission using SSL/TLS can also be enabled only for specific ports.
+A single [Server](/server/init) can handle TCP, UDP and TLS connections. Add a listener with [listen()](/server/methods?id=listen) and configure the protocol and callbacks on the returned [Server\Port](/server/server_port).
 
-For example, if the main server uses the WebSocket or HTTP protocol, a new TCP port that is listened on (the return value of the `listen` method, referred to as the `Swoole\Server\Port` object hereinafter) will inherit the protocol setting of the main server by default. You must separately call the `set` method and `on` method of the `port` object to set a new protocol in order to enable the new protocol.
 ## Listen on New Ports
 
+This example uses four local ports. Put the three code blocks in one PHP file in order. Save the certificate as `ssl.cert` and its private key as `ssl.key` next to the script.
+
 ```php
-// Return port object
-$port1 = $server->listen("127.0.0.1", 9501, SWOOLE_SOCK_TCP);
-$port2 = $server->listen("127.0.0.1", 9502, SWOOLE_SOCK_UDP);
-$port3 = $server->listen("127.0.0.1", 9503, SWOOLE_SOCK_TCP | SWOOLE_SSL);
-```  
+<?php
+use Swoole\Server;
+
+$server = new Server('127.0.0.1', 9500, SWOOLE_BASE);
+$server->set(['worker_num' => 1]);
+$tcp = $server->listen('127.0.0.1', 9501, SWOOLE_SOCK_TCP);
+$udp = $server->listen('127.0.0.1', 9502, SWOOLE_SOCK_UDP);
+$tls = $server->listen('127.0.0.1', 9503, SWOOLE_SOCK_TCP | SWOOLE_SSL);
+if (!$tcp || !$udp || !$tls) {
+    throw new RuntimeException('listen failed');
+}
+```
+
 ## Set network protocol
 
-```php
-// Call the set method of the port object
-$port1->set([
-	'open_length_check' => true,
-	'package_length_type' => 'N',
-	'package_length_offset' => 0,
-	'package_max_length' => 800000,
-]);
+On port `9501` the first four bytes contain the body length in big-endian order. The body starts at offset `4`. Port `9503` uses TLS and splits packets at line endings.
 
-$port3->set([
-	'open_eof_split' => true,
-	'package_eof' => "\r\n",
-	'ssl_cert_file' => 'ssl.cert',
-	'ssl_key_file' => 'ssl.key',
+```php
+$tcp->set([
+    'open_length_check' => true,
+    'package_length_type' => 'N',
+    'package_length_offset' => 0,
+    'package_body_offset' => 4,
+    'package_max_length' => 800000,
+]);
+$tls->set([
+    'open_eof_split' => true,
+    'package_eof' => "\r\n",
+    'ssl_cert_file' => __DIR__ . '/ssl.cert',
+    'ssl_key_file' => __DIR__ . '/ssl.key',
 ]);
 ```
+
 ## Setting Callback Functions
 
+Ports `9500` and `9503` use the main server's echo callback. Port `9501` replies with `hello` when sent `pack('N', 5) . 'hello'`. Port `9502` replies to the sender through the socket that received the datagram.
+
 ```php
-// Set callback functions for each port
-$port1->on('connect', function ($serv, $fd){
-    echo "Client: Connect.\n";
+$server->on('receive', function (Server $server, int $fd, int $reactorId, string $data) {
+    $server->send($fd, $data);
 });
-
-$port1->on('receive', function ($serv, $fd, $reactor_id, $data) {
-    $serv->send($fd, 'Swoole: '.$data);
-    $serv->close($fd);
+$tcp->on('receive', function (Server $server, int $fd, int $reactorId, string $packet) {
+    $server->send($fd, substr($packet, 4));
 });
-
-$port1->on('close', function ($serv, $fd) {
-    echo "Client: Close.\n";
+$udp->on('packet', function (Server $server, string $data, array $peer) {
+    $server->sendto($peer['address'], $peer['port'], $data, $peer['server_socket']);
 });
-
-$port2->on('packet', function ($serv, $data, $addr) {
-    var_dump($data, $addr);
-});
+$server->start();
 ```
 
-!> You can click [here](/server/server_port) to see detailed explanations of `Swoole\Server\Port`.
 ## Http/WebSocket
 
 `Swoole\Http\Server` and `Swoole\WebSocket\Server` cannot create HTTP or WebSocket servers by calling the `listen` method of a `Swoole\Server` instance because they are implemented using subclass inheritance.
@@ -60,6 +65,7 @@ If the main function of the server is `RPC`, but you also want to provide a simp
 ### Example
 
 ```php
+<?php
 $http_server = new Swoole\Http\Server('127.0.0.1', 9998);
 $http_server->set(['daemonize' => false]);
 $http_server->on('request', function ($request, $response) {
@@ -112,29 +118,21 @@ Similarly, there are parameters such as `open_http_protocol`, `open_http2_protoc
 For more details, please refer to the [configuration section](/server/setting).
 ## Optional Callback
 
-If `port` does not call the `on` method to set a callback function for the listening port, the default callback function of the main server will be used. Callback functions that can be set by using the `on` method for `port` include:
-### TCP Server
+Events without a port-specific handler use the main server's callback. All ports share the server's workers.
 
-* onConnect
-* onClose
-* onReceive
-### UDP Server
+| Protocol | Events |
+| --- | --- |
+| TCP | `Connect`, `Receive`, `Close`, `BufferFull`, `BufferEmpty` |
+| UDP | `Packet` |
+| HTTP | `Request` |
+| WebSocket | `Open`, `Message`, `Handshake`, `BeforeHandshakeResponse`, `Disconnect` |
 
-* onPacket
-* onReceive
-### HTTP Server
+See [Server events](/server/events) and [WebSocket server](/websocket_server).
 
-* onRequest
-### WebSocket server
-
-* onMessage
-* onOpen
-* onHandshake
-
-!> Callback functions for different listening ports are still executed in the same `Worker` process space.
 ## Connection traversal under multiple ports
 
 ```php
+<?php
 $server = new Swoole\WebSocket\Server("127.0.0.1", 9514, SWOOLE_BASE);
 
 $tcp = $server->listen("127.0.0.1", 9515, SWOOLE_SOCK_TCP);

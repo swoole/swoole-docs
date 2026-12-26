@@ -141,73 +141,43 @@ Swoole\Server->listen(string $host, int $port, int $sock_type): false|Swoole\Ser
 ```
 ## addProcess()
 
-Add a user-defined work process. This function is usually used to create a special work process for monitoring, reporting, or other specific tasks.
+Register a [user process](/process/process) before `Server->start()`. Returns the assigned worker ID on success or `false` on failure. The server starts the process automatically. Read the system PID from `$process->pid` after startup.
 
 ```php
 Swoole\Server->addProcess(Swoole\Process $process): int|false
 ```
 
-!> `start` does not need to be executed. The process will be automatically created and the specified child process function will be executed when the `Server` starts.
+* In `SWOOLE_PROCESS` mode the manager supervises user processes and normally restarts them when they exit. Use a message loop or timer for long-running work.
+* [reload()](/server/methods?id=reload) leaves user processes running. Server shutdown sends `SIGTERM`. User processes do not trigger `onWorkerStop`.
+* Workers and task workers can communicate with the user process over its pipe. A user process can call `sendMessage()`, but cannot call `task()` or `taskwait()`.
 
-  * **Parameters**
-  
-    * [Swoole\Process](/process/process)
+The example explicitly selects `SWOOLE_PROCESS` so the user process can broadcast to all TCP connections. In the default `SWOOLE_BASE` mode individual workers own their connections. Even when the user process can enumerate connection IDs, it cannot rely on them to send directly to all clients.
 
-      * Functionality: `Swoole\Process` object
-      * Default value: None
-      * Other values: None
+```php
+<?php
+use Swoole\Process;
+use Swoole\Server;
 
-  * **Return Value**
-
-    * Returns the assigned worker ID or `false` on failure. Read the OS PID from `$process->pid` after the process starts
-
-  * **Note**
-
-    !> - Created child processes can call various methods provided by the `$server` object, such as `getClientList/getClientInfo/stats`.                                   
-    - In the `Worker/Task` process, you can call methods provided by `$process` to communicate with the child processes.        
-    - In a user-defined process, you can use `$server->sendMessage` to communicate with `Worker/Task` processes.      
-    - The user process cannot use the `Server->task/taskwait` interface.              
-    - The user process can use interfaces such as `Server->send/close`.         
-    - The user process should have a `while(true)` loop (as shown in the example below) or an [EventLoop](/learn?id=what-is-eventloop) loop (e.g., creating a timer) to prevent the user process from continuously exiting and restarting.         
-
-  * **Lifecycle**
-
-    ?> - The lifecycle of the user process is the same as that of the `Master` and [Manager](/learn?id=manager-process) processes and is not affected by [reload](/server/methods?id=reload).
-    - User processes are not controlled by the `reload` command and no information is sent to user processes during reloading.        
-    - When shutting down the server with `shutdown`, a `SIGTERM` signal will be sent to the user process to close it.            
-    - Custom processes are managed by the `Manager` process. If a fatal error occurs, the `Manager` process will reestablish it.         
-    - Custom processes will not trigger events such as `onWorkerStop`. 
-
-  * **Example**
-
-    ```php
-    $server = new Swoole\Server('127.0.0.1', 9501);
-    
-    /**
-     * The user process implements a broadcast function, looping to receive messages from unixSocket and sending to all connections of the server
-     */
-    $process = new Swoole\Process(function ($process) use ($server) {
-        $socket = $process->exportSocket();
-        while (true) {
-            $msg = $socket->recv();
-            foreach ($server->connections as $conn) {
-                $server->send($conn, $msg);
-            }
+$server = new Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$server->set(['worker_num' => 2]);
+$process = new Process(function (Process $process) use ($server) {
+    $pipe = $process->exportSocket();
+    while (($message = $pipe->recv()) !== false && $message !== '') {
+        foreach ($server->connections as $fd) {
+            $server->send($fd, $message);
         }
-    }, false, 2, 1);
-    
-    $server->addProcess($process);
-    
-    $server->on('receive', function ($serv, $fd, $reactor_id, $data) use ($process) {
-        // Broadcast the received message
-        $socket = $process->exportSocket();
-        $socket->send($data);
-    });
-    
-    $server->start();
-    ```
+    }
+}, false, SOCK_DGRAM, true);
 
-    Refer to the [Process Communication](/process/process?id=exportsocket) section.
+$server->addProcess($process);
+$server->on('receive', function (Server $server, int $fd, int $reactorId, string $data) use ($process) {
+    $process->write($data);
+});
+$server->start();
+```
+
+Run `nc 127.0.0.1 9501` in two terminals. Once both clients are connected, send a short line from either terminal. Both clients receive it.
+
 ## start()
 
 Start the server and listen on all TCP/UDP ports.
@@ -1085,6 +1055,7 @@ Swoole\Server->task(mixed $data, int $taskWorkerIndex = -1, ?callable $finishCal
   * **Example**
 
 ```php
+<?php
 $server = new Swoole\Server("127.0.0.1", 9501, SWOOLE_BASE);
 
 $server->set(array(
@@ -1093,18 +1064,17 @@ $server->set(array(
 ));
 
 $server->on('Receive', function (Swoole\Server $server, $fd, $reactor_id, $data) {
-    echo "Received data " . $data . "\n";
+    echo "Received " . $data . "\n";
     $data    = trim($data);
     $server->task($data, -1, function (Swoole\Server $server, $task_id, $data) {
         echo "Task Callback: ";
         var_dump($task_id, $data);
     });
     $task_id = $server->task($data, 0);
-    $server->send($fd, "Task distributed, task id is $task_id\n");
+    $server->send($fd, "task_id=$task_id\n");
 });
 
 $server->on('Task', function (Swoole\Server $server, $task_id, $reactor_id, $data) {
-    echo "Task process received data";
     echo "#{$server->worker_id}\tonTask: [PID={$server->worker_pid}]: task_id=$task_id, data_len=" . strlen($data) . "." . PHP_EOL;
     $server->finish($data);
 });
@@ -1413,14 +1383,15 @@ Swoole\Server->confirm(int $fd): bool
   * **Example**
     
 ```php
+<?php
 // Create a Server object, listen on 127.0.0.1:9501
-$serv = new Swoole\Server("127.0.0.1", 9501); 
+$serv = new Swoole\Server("127.0.0.1", 9501);
 $serv->set([
     'enable_delay_receive' => true,
 ]);
 
 // Listen for connection events
-$serv->on('Connect', function ($serv, $fd) {  
+$serv->on('Connect', function ($serv, $fd) {
     // Check $fd here and confirm if okay
     $serv->confirm($fd);
 });
@@ -1436,7 +1407,7 @@ $serv->on('Close', function ($serv, $fd) {
 });
 
 // Start the server
-$serv->start(); 
+$serv->start();
 ```
 ## getWorkerId()
 

@@ -263,36 +263,39 @@ Swoole\Client->sendto(string $ip, int $port, string $data): bool
     * **Other values**: N/A
 ### enableSSL()
 
-Enable dynamic SSL tunnel encryption.
+Start a TLS handshake on an established plain TCP connection. The server must switch to TLS at the same point. For TLS from the start, pass `SWOOLE_SSL` when constructing the client.
 
 ```php
 Swoole\Client->enableSSL(?callable $onSslReady = null): bool
 ```
 
-If the client communicates in plaintext when establishing the connection and later wishes to switch to SSL encryption, it can use the `enableSSL` method. If SSL is enabled from the beginning, please refer to [SSL configuration](/client?id=ssl-related). To dynamically enable SSL tunnel encryption using `enableSSL`, two conditions must be met:
+The synchronous client blocks until the handshake completes. It returns `true` on success and `false` on failure. In 6.3.3 omit the argument entirely. Passing a callback or even an explicit `null` throws `Swoole\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`.
 
-  * The client type must be non-SSL when created.
-  * The client has already established a connection with the server.
-
-Calling `enableSSL` will block and wait for the SSL handshake to complete.
-
-* **Example**
+The local service must echo the first plain line and then immediately start a TLS handshake. Its certificate must be valid for `localhost` and issued by the CA in `ca/ca-cert.pem`.
 
 ```php
+<?php
 $client = new Swoole\Client(SWOOLE_SOCK_TCP);
-if (!$client->connect('127.0.0.1', 9501, -1)) {
-    exit("connect failed. Error: {$client->errCode}\n");
+$client->set([
+    'ssl_host_name' => 'localhost',
+    'ssl_verify_peer' => true,
+    'ssl_cafile' => __DIR__ . '/ca/ca-cert.pem',
+]);
+if (!$client->connect('127.0.0.1', 9501, 2.0)) {
+    throw new RuntimeException("connect failed: {$client->errCode}");
 }
-$client->send("hello world\n");
-echo $client->recv();
-// Enable SSL tunnel encryption
-if ($client->enableSSL()) {
-    // Handshake completed, data sent and received at this point is encrypted
+try {
+    $client->send("hello world\n");
+    if ($client->recv(12, Swoole\Client::MSG_WAITALL) !== "hello world\n" || !$client->enableSSL()) {
+        throw new RuntimeException('TLS upgrade failed');
+    }
     $client->send("hello world\n");
     echo $client->recv();
+} finally {
+    $client->close();
 }
-$client->close();
 ```
+
 ### getPeerCert()
 
 Retrieve the server-side certificate information.
@@ -409,61 +412,75 @@ if (!socket_set_option($socket, SOL_SOCKET, SO_REUSEADDR, 1)) {
 ```
 ### swoole_client_select
 
-Also available as `swoole_select()`.
-
-Swoole\Client uses the `select` system call for parallel processing in the IO event loop, not `epoll_wait`. Unlike the [Event module](/event), this function is used in a synchronous IO environment (calling it in a Swoole Worker process will prevent Swoole's own `epoll` IO event loop from executing).
-
-Function prototype:
+Wait synchronously for a set of descriptors to become ready. The alias is `swoole_select()`. The call blocks the current thread.
 
 ```php
 function swoole_client_select(?array &$read, ?array &$write, ?array &$except, ?float $timeout = 0.5): false|int
 ```
 
-- `swoole_client_select` takes 4 parameters: `$read`, `$write`, `$except`, which are file descriptors for readable/writable/error.
-- These 3 parameters must be arrays passed by reference. The elements of the arrays must be `swoole_client` objects.
-- This method is based on the `select` system call and supports a maximum of `1024` sockets.
-- The `$timeout` parameter is the timeout for the `select` system call, in seconds, as a floating-point number.
-- Its functionality is similar to PHP's built-in `stream_select()`, but `stream_select` only supports PHP's stream variable type and has poor performance.
+* `$read`, `$write` and `$except` check for read, write and hangup events respectively. Pass array variables, or a variable set to `null` for an unused set. Connected `Swoole\Client` instances and socket streams are supported.
+* `$timeout` is in seconds and defaults to `0.5`. Pass `0` to check immediately. A timeout returns `0`. If no valid descriptor is supplied or the system call fails, the function raises a warning and returns `false`.
+* On success each array retains only entries ready for its event, preserving their keys. The return value counts ready descriptors. A descriptor listed more than once counts only once. Rebuild the input arrays before the next call.
 
-After a successful call, it will return the number of events and modify the `$read`/`$write`/`$except` arrays. Iterate through the arrays using `foreach`, and then execute `$item->recv`/`$item->send` to send/receive data. Or call `$item->close()` or `unset($item)` to close the socket.
+On Linux, 6.3.3 uses `poll()` and has no `select()` limit from `FD_SETSIZE`. System and process resource limits still apply.
 
-`swoole_client_select` returns `0` if there are no available IO operations within the specified time, indicating a timeout on the `select` call.
-
-!> This function can be used in an `Apache/PHP-FPM` environment    
+This example creates a local socket pair. The read end appears twice. The function returns `1` and keeps both keys.
 
 ```php
-$clients = array();
-
-for($i=0; $i< 20; $i++)
-{
-    $client = new Swoole\Client(SWOOLE_SOCK_TCP, SWOOLE_SOCK_SYNC); // Synchronous blocking
-    $ret = $client->connect('127.0.0.1', 9501, 0.5, 0);
-    if(!$ret)
-    {
-        echo "Connect Server fail. errCode=".$client->errCode;
-    }
-    else
-    {
-        $client->send("HELLO WORLD\n");
-        $clients[$client->sock] = $client;
-    }
+<?php
+[$reader, $writer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+fwrite($writer, 'hello');
+$read = ['first' => $reader, 'second' => $reader];
+$write = $except = null;
+$count = swoole_client_select($read, $write, $except, 1.0);
+var_dump($count, array_keys($read));
+if ($count > 0) {
+    echo fread($read['first'], 5), PHP_EOL;
 }
+fclose($reader);
+fclose($writer);
+```
 
-while (!empty($clients))
-{
-    $write = $error = array();
-    $read = array_values($clients);
-    $n = swoole_client_select($read, $write, $error, 0.6);
-    if ($n > 0)
-    {
-        foreach ($read as $index => $c)
-        {
-            echo "Recv #{$c->sock}: " . $c->recv() . "\n";
-            unset($clients[$c->sock]);
+This example connects to a local TCP echo server. Each iteration selects from connections awaiting a reply. A timeout or failure ends the loop and closes remaining connections.
+
+```php
+<?php
+$clients = [];
+try {
+    for ($i = 0; $i < 20; $i++) {
+        $client = new Swoole\Client(SWOOLE_SOCK_TCP);
+        if (!$client->connect('127.0.0.1', 9501, 2.0)) {
+            throw new RuntimeException("connect failed: {$client->errCode}");
         }
+        $clients[$i] = $client;
+        if ($client->send("HELLO WORLD\n") === false) {
+            throw new RuntimeException("send failed: {$client->errCode}");
+        }
+    }
+    while ($clients) {
+        $read = $clients;
+        $write = $except = null;
+        $count = swoole_client_select($read, $write, $except, 2.0);
+        if ($count === false || !$read) {
+            throw new RuntimeException('select failed or timed out');
+        }
+        foreach ($read as $key => $client) {
+            $data = $client->recv();
+            if ($data === false || $data === '') {
+                throw new RuntimeException('receive failed or connection closed');
+            }
+            echo $data;
+            $client->close();
+            unset($clients[$key]);
+        }
+    }
+} finally {
+    foreach ($clients as $client) {
+        $client->close();
     }
 }
 ```
+
 ## Properties
 ### errCode
 
@@ -714,59 +731,63 @@ Password for the local certificate file [ssl_cert_file](/server/setting?id=ssl_c
 
 * **Example**
 
-```php
-$client = new Swoole\Client(SWOOLE_SOCK_TCP | SWOOLE_SSL);
+This example connects to a local echo service requiring mutual TLS. Place the client certificate, its private key and the server CA file in the `ca` directory next to the script. The server certificate must be valid for `localhost`.
 
-$client->set(array(
-    'ssl_cert_file' => __DIR__.'/ca/client-cert.pem',
-    'ssl_key_file' => __DIR__.'/ca/client-key.pem',
-    'ssl_allow_self_signed' => true,
+```php
+<?php
+$client = new Swoole\Client(SWOOLE_SOCK_TCP | SWOOLE_SSL);
+$client->set([
+    'ssl_cert_file' => __DIR__ . '/ca/client-cert.pem',
+    'ssl_key_file' => __DIR__ . '/ca/client-key.pem',
     'ssl_verify_peer' => true,
-    'ssl_cafile' => __DIR__.'/ca/ca-cert.pem',
-));
-if (!$client->connect('127.0.0.1', 9501, -1))
-{
-    exit("connect failed. Error: {$client->errCode}\n");
+    'ssl_host_name' => 'localhost',
+    'ssl_cafile' => __DIR__ . '/ca/ca-cert.pem',
+]);
+if (!$client->connect('127.0.0.1', 9501, 2.0)) {
+    throw new RuntimeException("connect failed: {$client->errCode}");
 }
-echo "connect ok\n";
-$client->send("hello world-" . str_repeat('A', $i) . "\n");
-echo $client->recv();
+try {
+    $client->send("hello world\n");
+    echo $client->recv();
+} finally {
+    $client->close();
+}
 ```
 ### package_length_func
 
-Set the length calculation function, which methods are completely consistent with [package_length_func](/server/setting?id=package_length_func) in `Swoole\Server`. It is used in conjunction with [open_length_check](/server/setting?id=open_length_check). The length function must return an integer.
+Use this callback with [open_length_check](/server/setting?id=open_length_check). It receives the buffered data and returns the total packet length including the header. Return `0` for an incomplete header or `-1` for an invalid one. On success `recv()` returns the packet including its header.
 
-* Return `0`: indicates insufficient data, more data needs to be received.
-* Return `-1`: indicates data error, the underlying layer will automatically close the connection.
-* Return the total length value of the package (including the total length of the package header and body): the underlying layer will automatically concatenate the package and return it to the callback function.
-
-By default, the underlying layer will read up to `8K` of data. If the length of the package header is small, there may be memory copy overhead. You can set the `package_body_offset` parameter, and the underlying layer will only read the package header for length parsing.
-
-* **Example**
+This example expects a local TCP service to reply with `00000005hello`. The first eight bytes encode the decimal body length. Even when the server splits its writes, the client reads the complete packet and prints `hello`.
 
 ```php
+<?php
 $client = new Swoole\Client(SWOOLE_SOCK_TCP);
-$client->set(array(
+$client->set([
     'open_length_check' => true,
-    'package_length_func' => function ($data) {
+    'package_max_length' => 65536,
+    'package_length_func' => static function (string $data): int {
         if (strlen($data) < 8) {
             return 0;
         }
-        $length = intval(trim(substr($data, 0, 8)));
-        if ($length <= 0) {
-            return -1;
-        }
-        return $length + 8;
+        $header = substr($data, 0, 8);
+        return preg_match('/^[0-9]{8}$/D', $header) ? 8 + (int) $header : -1;
     },
-));
-if (!$client->connect('127.0.0.1', 9501, -1))
-{
-    exit("connect failed. Error: {$client->errCode}\n");
+]);
+if (!$client->connect('127.0.0.1', 9501, 2.0)) {
+    throw new RuntimeException("connect failed: {$client->errCode}");
 }
-$client->send("hello world\n");
-echo $client->recv();
-$client->close();
+try {
+    $client->send("hello world\n");
+    $packet = $client->recv();
+    if ($packet === false || $packet === '') {
+        throw new RuntimeException('missing packet');
+    }
+    echo substr($packet, 8), PHP_EOL;
+} finally {
+    $client->close();
+}
 ```
+
 ### socks5_proxy
 
 Configuring a socks5 proxy.

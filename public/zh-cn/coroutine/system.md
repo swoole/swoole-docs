@@ -448,7 +448,9 @@ Coroutine\run(function () use ($pid) {
 });
 ```
 
-示例输出 `bool(true)` 和 `int(3)`。在 6.3.3 的 io_uring 环境中，取消等待时可能出现 `Coroutine::cancel()` 与等待调用都返回 `false` 的情况。不要据此认定子进程已经退出。
+示例输出 `bool(true)` 和 `int(3)`。
+
+!> 在 6.3.3 的 Linux [io_uring](/coroutine/iouring) 构建中，取消 `wait()` 或 `waitPid()` 时，`Coroutine::cancel()` 可能返回 `false`，但等待已被打断。此时等待调用返回 `false`，`swoole_last_error()` 可能为系统错误 `ECANCELED`。在等待协程中检查 `Coroutine::isCanceled()`，并安排再次回收子进程。
 
 ### waitSignal()
 

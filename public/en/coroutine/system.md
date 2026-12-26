@@ -433,7 +433,9 @@ Coroutine\run(function () use ($pid) {
 });
 ```
 
-The example prints `bool(true)` and `int(3)`. With io_uring in 6.3.3, both `Coroutine::cancel()` and the interrupted wait can return `false`. This does not establish that the child has exited.
+The example prints `bool(true)` and `int(3)`.
+
+!> On Linux builds of 6.3.3 with [io_uring](/coroutine/iouring), `Coroutine::cancel()` can return `false` even when it interrupts `wait()` or `waitPid()`. The interrupted call returns `false` and `swoole_last_error()` may report the system error `ECANCELED`. Check `Coroutine::isCanceled()` in the waiting coroutine and arrange to reap the child later.
 
 ### waitSignal()
 

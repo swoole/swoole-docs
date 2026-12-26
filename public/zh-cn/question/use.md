@@ -247,22 +247,22 @@ run(function() {
 
 ## Call to undefined function Co\run()
 
-本文档中的大部分示例都使用了`Co\run()`来创建一个协程容器，[了解什么是协程容器](/coroutine?id=什么是协程容器)
+遇到 `Co\run()` 或 `go()` 未定义时，先在运行脚本的 PHP 环境中检查扩展和[协程短名称](/other/alias?id=协程短名称)。
 
-如果遇到如下错误：
-
-```bash
-PHP Fatal error:  Uncaught Error: Call to undefined function Co\run()
-
-PHP Fatal error:  Uncaught Error: Call to undefined function go()
+```shell
+php --ri swoole
 ```
 
-说明你的`Swoole`扩展版本小于`v4.4.0`或者手动关闭了[协程短名称](/other/alias?id=协程短名称)，提供以下解决方法
+若 `swoole.use_shortname` 为 `Off`，可以直接使用完整函数名。`run()` 启动协程容器，`go()` 在容器内创建子协程。
 
-* 如果是版本过低，则请升级扩展版本至`>= v4.4.0`或使用`go`关键字替换`Co\run`来创建协程；
-* 如果是关闭了协程短名称，则请打开[协程短名称](/other/alias?id=协程短名称)；
-* 使用[Coroutine::create](/coroutine/coroutine?id=create)方法替换`Co\run`或`go`来创建协程；
-* 使用全名：`Swoole\Coroutine\run`；
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    Swoole\Coroutine\go(function () {
+        echo "ready\n";
+    });
+});
+```
 
 ## 是否可以共用1个Redis或MySQL连接
 

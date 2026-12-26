@@ -1,57 +1,60 @@
 # 多端口监听
 
-`Swoole\Server`可以监听多个端口，每个端口都可以设置不同的协议处理方式，例如80端口处理HTTP协议，9507端口处理TCP协议。`SSL/TLS`传输加密也可以只对特定的端口启用。
-
-!> 例如主服务器是WebSocket或HTTP协议，新监听的TCP端口（[listen](/server/methods?id=listen)的返回值，即[Swoole\Server\Port](server/server_port.md)对象，以下简称port）默认会继承主Server的协议设置，必须单独调用`port`对象的`set`方法和`on`方法设置新的协议才会启用新协议。 
+同一台 [Server](/server/init) 可以同时处理 TCP、UDP 和 TLS 连接。调用 [listen()](/server/methods?id=listen) 添加监听端口，通过返回的 [Server\Port](/server/server_port) 设置该端口的协议和回调。
 
 ## 监听新端口
 
+以下示例使用四个本机端口。将三个代码块按顺序放入同一个 PHP 文件，证书和私钥分别保存为同目录下的 `ssl.cert` 和 `ssl.key`。
+
 ```php
-//返回port对象
-$port1 = $server->listen("127.0.0.1", 9501, SWOOLE_SOCK_TCP);
-$port2 = $server->listen("127.0.0.1", 9502, SWOOLE_SOCK_UDP);
-$port3 = $server->listen("127.0.0.1", 9503, SWOOLE_SOCK_TCP | SWOOLE_SSL);
+<?php
+use Swoole\Server;
+
+$server = new Server('127.0.0.1', 9500, SWOOLE_BASE);
+$server->set(['worker_num' => 1]);
+$tcp = $server->listen('127.0.0.1', 9501, SWOOLE_SOCK_TCP);
+$udp = $server->listen('127.0.0.1', 9502, SWOOLE_SOCK_UDP);
+$tls = $server->listen('127.0.0.1', 9503, SWOOLE_SOCK_TCP | SWOOLE_SSL);
+if (!$tcp || !$udp || !$tls) {
+    throw new RuntimeException('listen failed');
+}
 ```
 
 ## 设置网络协议
 
-```php
-//port对象的调用set方法
-$port1->set([
-	'open_length_check' => true,
-	'package_length_type' => 'N',
-	'package_length_offset' => 0,
-	'package_max_length' => 800000,
-]);
+端口 `9501` 的前四个字节是大端序的正文长度，正文从偏移量 `4` 开始。端口 `9503` 使用 TLS 并按行拆包。
 
-$port3->set([
-	'open_eof_split' => true,
-	'package_eof' => "\r\n",
-	'ssl_cert_file' => 'ssl.cert',
-	'ssl_key_file' => 'ssl.key',
+```php
+$tcp->set([
+    'open_length_check' => true,
+    'package_length_type' => 'N',
+    'package_length_offset' => 0,
+    'package_body_offset' => 4,
+    'package_max_length' => 800000,
+]);
+$tls->set([
+    'open_eof_split' => true,
+    'package_eof' => "\r\n",
+    'ssl_cert_file' => __DIR__ . '/ssl.cert',
+    'ssl_key_file' => __DIR__ . '/ssl.key',
 ]);
 ```
 
 ## 设置回调函数
 
+端口 `9500` 和 `9503` 使用主服务器的回显回调。端口 `9501` 收到 `pack('N', 5) . 'hello'` 时返回 `hello`。端口 `9502` 通过接收数据报的同一套接字回复发送方。
+
 ```php
-//设置每个port的回调函数
-$port1->on('connect', function ($serv, $fd){
-    echo "Client:Connect.\n";
+$server->on('receive', function (Server $server, int $fd, int $reactorId, string $data) {
+    $server->send($fd, $data);
 });
-
-$port1->on('receive', function ($serv, $fd, $reactor_id, $data) {
-    $serv->send($fd, 'Swoole: '.$data);
-    $serv->close($fd);
+$tcp->on('receive', function (Server $server, int $fd, int $reactorId, string $packet) {
+    $server->send($fd, substr($packet, 4));
 });
-
-$port1->on('close', function ($serv, $fd) {
-    echo "Client: Close.\n";
+$udp->on('packet', function (Server $server, string $data, array $peer) {
+    $server->sendto($peer['address'], $peer['port'], $data, $peer['server_socket']);
 });
-
-$port2->on('packet', function ($serv, $data, $addr) {
-    var_dump($data, $addr);
-});
+$server->start();
 ```
 
 ## Http/WebSocket
@@ -63,11 +66,12 @@ $port2->on('packet', function ($serv, $data, $addr) {
 ### 示例
 
 ```php
-$http_server = new Swoole\Http\Server('127.0.0.1',9998);
-$http_server->set(['daemonize'=> false]);
+<?php
+$http_server = new Swoole\Http\Server('127.0.0.1', 9998);
+$http_server->set(['daemonize' => false]);
 $http_server->on('request', function ($request, $response) {
     $response->header("Content-Type", "text/html; charset=utf-8");
-    $response->end("<h1>Hello Swoole. #".rand(1000, 9999)."</h1>");
+    $response->end("<h1>Hello Swoole. #" . rand(1000, 9999) . "</h1>");
 });
 
 //多监听一个TCP端口，对外开启TCP服务，并设置TCP服务器的回调
@@ -118,34 +122,21 @@ $port1->set([
 
 ## 可选回调
 
-`port`未调用`on`方法，设置回调函数的监听端口，默认使用主服务器的回调函数，`port`可以通过`on`方法设置的回调有：
- 
-### TCP服务器
+未在端口上单独注册的事件使用主服务器的回调。各端口共享服务器的 Worker。
 
-* onConnect
-* onClose
-* onReceive
+| 协议 | 可注册的事件 |
+| --- | --- |
+| TCP | `Connect`, `Receive`, `Close`, `BufferFull`, `BufferEmpty` |
+| UDP | `Packet` |
+| HTTP | `Request` |
+| WebSocket | `Open`, `Message`, `Handshake`, `BeforeHandshakeResponse`, `Disconnect` |
 
-### UDP服务器
-
-* onPacket
-* onReceive
-    
-### HTTP服务器
-
-* onRequest
-    
-### WebSocket服务器
-
-* onMessage
-* onOpen
-* onHandshake
-
-!> 不同监听端口的回调函数，仍然是相同的`Worker`进程空间内执行
+参见 [Server 事件](/server/events) 和 [WebSocket 服务器](/websocket_server)。
 
 ## 多端口下的连接遍历
 
 ```php
+<?php
 $server = new Swoole\WebSocket\Server("127.0.0.1", 9514, SWOOLE_BASE);
 
 $tcp = $server->listen("127.0.0.1", 9515, SWOOLE_SOCK_TCP);
@@ -169,7 +160,7 @@ $tcp->on('receive', function ($server, $fd, $reactor_id, $data) {
             $server->push($_fd, "this is server onReceive");
         }
     }
-    $server->send($fd, 'receive: '.$data);
+    $server->send($fd, 'receive: ' . $data);
 });
 
 $server->start();

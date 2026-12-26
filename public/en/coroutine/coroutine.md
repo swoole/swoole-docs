@@ -504,11 +504,13 @@ Swoole\Coroutine::cancel(int $cid, bool $throw_exception = false, mixed $reason 
 Swoole\Coroutine\CanceledException->getReason(): mixed
 ```
 
-* `v4.7.0` added `cancel()`. Returns `true` on success or `false` on failure. Inspect `swoole_last_error()` for the cause
+* `v4.7.0` added `cancel()`. A successful cancellation request returns `true`. On `false`, check `swoole_last_error()`. For child processes, see the [waitPid()](/coroutine/system?id=waitpid) caveat
 * `v6.1.0` added `$throw_exception`. With `true`, catch `CanceledException` in the target coroutine. If the target is the current coroutine, the exception is thrown directly at the call to `cancel()`
 * `v6.3.0` added `$reason`. Retrieve the original value with `getReason()`. The default is `null`. Passing a non-null reason with `$throw_exception` set to `false` raises `ValueError`
 
-When cancelling another coroutine, the call can return before the target handles the exception. Wait for completion explicitly when order matters. The example prints `shutdown` followed by `self cancel`.
+The target coroutine may not have run its `catch` or `finally` block when `cancel()` returns. For example, with [io_uring](/coroutine/iouring), the request to cancel [sleep()](/coroutine/system?id=sleep) can complete before the original wait finishes. Do not rely on the order of output from the two coroutines.
+
+This example uses a [WaitGroup](/coroutine/wait_group) to wait for the target to handle its exception before cancelling the current coroutine. It prints `shutdown` followed by `self cancel`.
 
 ```php
 <?php

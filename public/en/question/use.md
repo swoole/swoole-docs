@@ -236,22 +236,23 @@ Solution reference: https://wenda.swoole.com/detail/107474
 !> This limitation is effective in all multi-coroutine environments. One common scenario is sharing a TCP connection in callbacks like [onReceive](/server/events?id=onreceive), as these callbacks automatically create a coroutine. For cases requiring connection pooling, `Swoole` provides a built-in [connection pool](/coroutine/conn_pool) which can be directly utilized, or you can manually manage a connection pool using `channel`.
 ## Call to undefined function Co\run()
 
-Most of the examples in this document use `Co\run()` to create a coroutine container. [Understand what a coroutine container is](/coroutine?id=what-is-a-coroutine-container)
+If `Co\run()` or `go()` is undefined, check the extension and [coroutine short names](/other/alias?id=coroutine-short-name) in the PHP environment running the script.
 
-If you encounter the following errors:
-
-```bash
-PHP Fatal error:  Uncaught Error: Call to undefined function Co\run()
-
-PHP Fatal error:  Uncaught Error: Call to undefined function go()
+```shell
+php --ri swoole
 ```
 
-It means that your `Swoole` extension version is lower than `v4.4.0` or you have manually disabled [coroutine short names](/other/alias?id=coroutine-short-name). Here are some solutions:
+If `swoole.use_shortname` is `Off`, use fully qualified functions. `run()` starts the coroutine container and `go()` creates a child coroutine inside it.
 
-* If the version is too low, upgrade the extension version to `>= v4.4.0` or use the `go` keyword instead of `Co\run` to create a coroutine;
-* If coroutine short names are disabled, please enable [coroutine short names](/other/alias?id=coroutine-short-name);
-* Replace `Co\run` or `go` with `Coroutine::create` to create a coroutine;
-* Use the full name: `Swoole\Coroutine\run`.
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    Swoole\Coroutine\go(function () {
+        echo "ready\n";
+    });
+});
+```
+
 ## Can we share one Redis or MySQL connection
 
 Absolutely not. Each process must create its own `Redis`, `MySQL`, `PDO` connection, and the same goes for other storage clients. The reason is if you share one connection, then it cannot be guaranteed which process will handle the returned results. In theory, any process holding the connection can read and write to this connection, which would result in data corruption.

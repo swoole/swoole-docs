@@ -524,11 +524,13 @@ Swoole\Coroutine::cancel(int $cid, bool $throw_exception = false, mixed $reason 
 Swoole\Coroutine\CanceledException->getReason(): mixed
 ```
 
-* `v4.7.0` 增加 `cancel()`。成功返回 `true`，失败返回 `false`，通过 `swoole_last_error()` 查看原因
+* `v4.7.0` 增加 `cancel()`。返回 `true` 表示取消请求成功。返回 `false` 时可检查 `swoole_last_error()`。涉及子进程时请参见 [waitPid()](/coroutine/system?id=waitpid) 的限制
 * `v6.1.0` 增加 `$throw_exception`。设为 `true` 时，在目标协程中捕获 `CanceledException`。如果目标是当前协程，异常会在 `cancel()` 调用处直接抛出
 * `v6.3.0` 增加 `$reason`。使用 `getReason()` 读取原值，默认返回 `null`。当 `$throw_exception` 为 `false` 时，传入非 `null` 原因会抛出 `ValueError`
 
-取消另一个协程时，调用返回时目标协程可能尚未处理异常。需要确定先后顺序时显式等待目标协程完成。下例输出 `shutdown` 和 `self cancel`。
+`cancel()` 返回时，目标协程可能还没有执行 `catch` 或 `finally`。例如，启用 [io_uring](/coroutine/iouring) 后，取消 [sleep()](/coroutine/system?id=sleep) 的请求和原来的等待请求可以先后完成。不要依赖两个协程的输出顺序。
+
+下例用 [WaitGroup](/coroutine/wait_group) 等待目标协程处理完异常，再取消当前协程。依次输出 `shutdown` 和 `self cancel`。
 
 ```php
 <?php
