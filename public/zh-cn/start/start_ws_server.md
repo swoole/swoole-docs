@@ -1,34 +1,26 @@
-# WebSocket服务器
+# WebSocket 服务器
 
-## 程序代码
-
-请将以下代码写入websocketServer.php。
+将以下代码保存为 `websocketServer.php`。此服务监听 `127.0.0.1:9502`。连接建立后先发送欢迎消息，再为客户端发送的每条文本消息加上 `server: ` 前缀并回传。
 
 ```php
-//创建WebSocket Server对象，监听127.0.0.1:9502端口。
-$ws = new Swoole\WebSocket\Server('127.0.0.1', 9502);
+<?php
+use Swoole\WebSocket\Frame;
+use Swoole\WebSocket\Server;
 
-//监听WebSocket连接打开事件。
-$ws->on('Open', function ($ws, $request) {
-    $ws->push($request->fd, "hello, welcome\n");
+$ws = new Server('127.0.0.1', 9502);
+$ws->set(['worker_num' => 1]);
+$ws->on('open', function (Server $server, Swoole\Http\Request $request) {
+    $server->push($request->fd, "hello, welcome\n");
 });
-
-//监听WebSocket消息事件。
-$ws->on('Message', function ($ws, $frame) {
+$ws->on('message', function (Server $server, Frame $frame) {
     echo "Message: {$frame->data}\n";
-    $ws->push($frame->fd, "server: {$frame->data}");
+    $server->push($frame->fd, "server: {$frame->data}");
 });
-
-//监听WebSocket连接关闭事件。
-$ws->on('Close', function ($ws, $fd) {
+$ws->on('close', function (Server $server, int $fd) {
     echo "client-{$fd} is closed\n";
 });
-
 $ws->start();
 ```
-
-* 客户端向服务器端发送信息时，服务器端触发`onMessage`事件回调。
-* 服务器端可以调用`$server->push()`向某个客户端（使用$fd标识符）发送消息。
 
 ## 运行程序
 
@@ -36,30 +28,20 @@ $ws->start();
 php websocketServer.php
 ```
 
-可以使用Chrome浏览器进行测试，JS代码为：
+保持服务运行。在另一个终端执行[协程客户端示例](/coroutine_client/http_client?id=upgrade)，或在允许连接本地 WebSocket 的浏览器页面中运行以下代码。依次收到 `hello, welcome` 和 `server: hello` 后关闭连接。
 
 ```javascript
-var wsServer = 'ws://127.0.0.1:9502';
-var websocket = new WebSocket(wsServer);
-websocket.onopen = function (evt) {
-	console.log("Connected to WebSocket server.");
+const socket = new WebSocket('ws://127.0.0.1:9502/');
+socket.onopen = () => socket.send('hello');
+socket.onmessage = (event) => {
+    console.log(event.data);
+    if (event.data === 'server: hello') {
+        socket.close();
+    }
 };
-
-websocket.onclose = function (evt) {
-	console.log("Disconnected");
-};
-
-websocket.onmessage = function (evt) {
-	console.log('Retrieved data from server: ' + evt.data);
-};
-
-websocket.onerror = function (evt, e) {
-	console.log('Error occured: ' + evt.data);
-};
+socket.onerror = (event) => console.error(event);
 ```
 
 ## Comet
 
-WebSocket服务器除了提供WebSocket功能之外，实际上也可以处理HTTP长连接。只需要增加[onRequest](/http_server?id=on)事件监听即可实现Comet方案HTTP长轮询。
-
-!> 详细使用方法参考[Swoole\WebSocket](/websocket_server)。
+同一服务也可通过 [onRequest](/http_server?id=on) 处理普通 HTTP 请求，例如长轮询。更多示例见 [WebSocket\Server](/websocket_server)。

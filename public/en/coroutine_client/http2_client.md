@@ -1,7 +1,10 @@
 # Coroutine\Http2\Client
 
-Coroutine Http2 Client
-Start the [local HTTP server](/start/start_http_server) first. This cleartext HTTP/2 example prints `true`, `200` and `Hello Swoole`.
+Send multiple requests over one HTTP/2 connection. Each `send()` returns a stream ID. Responses can arrive out of order. Match them to requests by `streamId`.
+
+## Example
+
+Start the [introductory HTTP server](/start/start_http_server). The example uses cleartext HTTP/2 and prints `true`, `200` and `Hello Swoole`.
 
 ```php
 <?php
@@ -29,36 +32,19 @@ Swoole\Coroutine\run(function () {
     }
 });
 ```
-## Methods
-### __construct()
 
-Constructor method.
+## Methods
+
+### __construct()
 
 ```php
 Swoole\Coroutine\Http2\Client->__construct(string $host, int $port = 80, bool $open_ssl = false)
 ```
 
-  * **Parameters**
+Pass an IP address or host name without a scheme or path. A Unix domain socket such as `unix:///tmp/http.sock` also works. The default port is `80`. For TLS, pass `443` or the target port explicitly. Only an explicit `0` selects `443` or `80` based on `$open_ssl`.
 
-    * **`string $host`**
-      * **Description**: The IP address of the target host. If `$host` is a domain name, a `DNS` query will be performed at the bottom layer.
-      * **Default Value**: None
-      * **Other Values**: None
+An empty host or invalid TCP port throws `Swoole\Coroutine\Http2\Client\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`. Calling the constructor twice throws `Error`.
 
-    * **`int $port`**
-      * **Description**: The target port. Generally, `80` for `Http` and `443` for `Https`.
-      * **Default Value**: None
-      * **Other Values**: None
-
-    * **`bool $open_ssl`**
-      * **Description**: Whether to enable `TLS/SSL` tunnel encryption. Should be set to `true` for `https` websites.
-      * **Default Value**: `false`
-      * **Other Values**: `true`
-
-  * **Note**
-
-    !> - If you need to request external URLs, please adjust the `timeout` to a larger value, refer to [client timeout rules](/coroutine_client/init?id=timeout-rules)  
-    Swoole 6.3 includes OpenSSL support by default.
 ### set()
 
 ```php
@@ -90,103 +76,119 @@ var_dump($client->set(['http2_max_buffered_response_bytes' => 16 * 1024 * 1024])
 
 ### connect()
 
-Connect to the target server. This method takes no parameters.
-
-After calling `connect`, the underlying system will automatically perform [coroutine scheduling](/coroutine?id=coroutine-scheduling). The `connect` function will return when the connection is successful or fails. Once the connection is established, you can use the `send` method to send requests to the server.
-
 ```php
 Swoole\Coroutine\Http2\Client->connect(): bool
 ```
 
-  * **Return Value**
+Open a connection and send the HTTP/2 connection preface and initial settings. Returns `true` on success or `false` on failure. Calling it again while connected returns `false` with `EISCONN`. Inspect `errCode` and `errMsg` for errors and `connected` for connection state.
 
-    * Returns `true` if the connection is successful.
-    * Returns `false` if the connection fails. You can check the `errCode` property to get the error code.
 ### stats()
 
-Get the flow status.
-
 ```php
-Swoole\Coroutine\Http2\Client->stats(string $key = ''): array|int
+Swoole\Coroutine\Http2\Client->stats(string $key = ''): array|int|null
 ```
 
-Omit the key for all statistics. `local_settings` and `remote_settings` return arrays. `active_stream_num`, `current_stream_id` and `last_stream_id` return integers.
+Omit the argument or pass an empty string for all statistics. Reflection in `6.3.3` reports `array|int`, but an unknown key returns `null`.
 
-  * **Example**
+| Key | Meaning |
+| --- | --- |
+| `current_stream_id` | Next client stream ID. Starts at `1` on connection and becomes `3` after opening the first stream |
+| `last_stream_id` | Stream ID of the most recently parsed frame. Connection-level frames can have ID `0` |
+| `active_stream_num` | Number of streams the client currently tracks |
+| `local_settings` | Local settings |
+| `remote_settings` | Peer settings, updated as SETTINGS frames arrive |
+
+Both settings arrays contain `header_table_size`, `init_window_size`, `max_concurrent_streams`, `max_frame_size` and `max_header_list_size`.
 
 ```php
-var_dump($client->stats(), $client->stats()['local_settings'], $client->stats('local_settings'));
+<?php
+$client = new Swoole\Coroutine\Http2\Client('127.0.0.1', 9501);
+var_dump($client->stats('local_settings') === $client->stats()['local_settings']);
+var_dump($client->stats('unknown')); // NULL
 ```
+
 ### isStreamExist()
-
-Determine whether the specified stream exists.
 
 ```php
 Swoole\Coroutine\Http2\Client->isStreamExist(int $stream_id): bool
 ```
-### send()
 
-Send a request to the server, and the underlying layer will automatically establish an `Http2` `stream`. Multiple requests can be sent simultaneously.
+Pass a positive ID from `send()` to check whether the client still tracks the stream. A negative ID returns `false`. The special ID `0` returns `true` when the underlying socket exists. This does not guarantee that a later send will succeed.
+
+### send()
 
 ```php
 Swoole\Coroutine\Http2\Client->send(Swoole\Http2\Request $request): int|false
 ```
 
-  * **Parameters** 
+Returns an odd stream ID starting at `1` on success or `false` on failure. Check the client's `errCode`. Reaching the peer's concurrent stream limit sets `SWOOLE_ERROR_HTTP2_TOO_MANY_STREAMS`. Existing streams can continue. Passing a value other than a `Swoole\Http2\Request` throws `TypeError`.
 
-    * **`Swoole\Http2\Request $request`**
-      * **Functionality**: send the Swoole\Http2\Request object
-      * **Default**: N/A
-      * **Other values**: N/A
+Each `name=value` cookie pair is limited to 4096 bytes before URL encoding. When the limit is exceeded, `send()` throws `Swoole\Coroutine\Http2\Client\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`.
 
-  * **Return Values**
+#### Swoole\Http2\Request
 
-    * Returns the stream ID if successful, where the ID increments by odd numbers starting from `1`
-    * Returns `false` if failed
+| Property | Default | Usage |
+| --- | --- | --- |
+| `method` | `'GET'` | Request method. Set it explicitly to `'POST'` for a POST form |
+| `path` | `'/'` | Path starting with a slash, optionally including a query |
+| `headers`, `cookies` | `null` | Associative arrays of request headers and cookies |
+| `data` | `''` | Strings are sent as supplied. Arrays select `application/x-www-form-urlencoded` and set the content type without changing the method |
+| `pipeline` | `false` | Keep the request open for subsequent `write()` calls |
+| `usePipelineRead` | `false` | Allow `recv()` to return partial responses on this stream |
 
-  * **Tips**
+Send two requests before receiving either response. Collect the responses by stream ID. The introductory server returns `Hello Swoole` and `item=42`.
 
-    * **Request object**
+```php
+<?php
+use Swoole\Coroutine\Http2\Client;
+use Swoole\Http2\Request;
 
-      !> The `Swoole\Http2\Request` object has no methods; you write request-related information by setting object properties.
+Swoole\Coroutine\run(function () {
+    $client = new Client('127.0.0.1', 9501);
+    if (!$client->connect()) {
+        throw new RuntimeException($client->errMsg, $client->errCode);
+    }
+    try {
+        $form = new Request();
+        $form->method = 'POST';
+        $form->path = '/upload';
+        $form->data = ['item' => 42];
+        $ids = [];
+        foreach ([new Request(), $form] as $request) {
+            $id = $client->send($request);
+            if ($id === false) {
+                throw new RuntimeException($client->errMsg, $client->errCode);
+            }
+            $ids[] = $id;
+        }
 
-      * `headers`: array, `HTTP` headers
-      * `method`: string, set the request method, such as `GET`, `POST`
-      * `path`: string, set the URL path, such as `/index.php?a=1&b=2`, must start with /
-      * `cookies`: array, set the `COOKIES`
-      * `data`: sets the request body; if it is a string, it will be sent directly as `RAW form-data`
-      * If `data` is an array, the underlying layer will automatically pack it into `x-www-form-urlencoded` format for the `POST` content and set the `Content-Type` as `application/x-www-form-urlencoded`
-      * `pipeline`: boolean, if set to `true`, after sending the `$request`, the `stream` will not be closed, allowing you to continue writing data content
+        $bodies = [];
+        foreach ($ids as $_) {
+            $response = $client->recv(2.0);
+            if ($response === false) {
+                throw new RuntimeException($client->errMsg, $client->errCode);
+            }
+            if ($response->statusCode !== 200) {
+                throw new RuntimeException("Stream {$response->streamId} failed");
+            }
+            $bodies[$response->streamId] = $response->data;
+        }
+        echo $bodies[$ids[0]], $bodies[$ids[1]], PHP_EOL;
+    } finally {
+        $client->close();
+    }
+});
+```
 
-    * **pipeline**
-
-      * By default, the `send` method ends the current `Http2 Stream` after sending the request. Enabling `pipeline` will keep the stream flow, allowing multiple calls to the `write` method to send data frames to the server. Please refer to the `write` method.
 ### write()
-
-Send more data frames to the server, you can call write multiple times to write data frames to the same stream.
 
 ```php
 Swoole\Coroutine\Http2\Client->write(int $stream_id, mixed $data, bool $end_stream = false): bool
 ```
 
-  * **Parameters** 
+Write a string or URL-encoded array to a stream. Set `$request->pipeline = true` before sending the request. Pass `true` on the last write to finish the **request body**. The response can still be read. Conversely, a stream with an early complete response can still count toward `active_stream_num` until sending finishes.
 
-    * **`int $stream_id`**
-      * **Description**: Stream ID returned by the `send` method
-      * **Default Value**: None
-      * **Other Values**: None
-
-    * **`mixed $data`**
-      * **Description**: Content of the data frame, can be a string or an array
-      * **Default Value**: None
-      * **Other Values**: None
-
-    * **`bool $end_stream`**
-      * **Description**: Whether to close the stream
-      * **Default Value**: `false`
-      * **Other Values**: `true`
-
-  * **Usage Example**
+Returns `true` on success. A negative stream ID returns `false` immediately. On a connected client, writing to an unknown positive stream ID, a stream without `pipeline` or one whose request has ended returns `false` with `EINVAL`. A pending write on the same stream causes `false` with `EBUSY`.
 
 ```php
 <?php
@@ -208,95 +210,124 @@ Swoole\Coroutine\run(function () {
             throw new RuntimeException('Unable to send request');
         }
         $response = $client->recv(2.0);
-        if ($response !== false) {
-            echo $response->data, PHP_EOL;
+        if ($response === false) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
         }
+        if ($response->statusCode !== 200) {
+            throw new RuntimeException("Stream $id failed");
+        }
+        echo $response->data, PHP_EOL;
     } finally {
         $client->close();
     }
 });
 ```
 
-!> If you want to use `write` to send data frames in segments, you must set `$request->pipeline` to `true` when making the `send` request.  
-Once a data frame with `end` set to `true` is sent, the stream will be closed, and you cannot call `write` to send more data to this stream.
 ### recv()
-
-?> Since `v6.3.0` use `$resp->trailers` for the trailing HEADERS fields alone. It is `null` when none arrive. `$resp->headers` continues to expose the combined fields.
-
-
-Receives a request.
-
-!> Calling this method will trigger [coroutine scheduling](/coroutine?id=coroutine-scheduling)
 
 ```php
 Swoole\Coroutine\Http2\Client->recv(float $timeout = 0): Swoole\Http2\Response|false
 ```
 
-Returns `false` on timeout or read failure. Check the result before accessing response properties.
+By default, receive the next complete response. The timeout is in seconds. A value of `0` uses the socket read timeout. Control frames do not restart the timer during a call. A failure or timeout returns `false`. After an ordinary read timeout you can try again if the connection and stream remain open.
 
-  * **Parameters** 
+#### Swoole\Http2\Response
 
-    * **`float $timeout`**
-      * **Function**: Sets the timeout period, refer to [client timeout rules](/coroutine_client/init?id=timeout-rules)
-      * **Value Unit**: seconds【Supports floating-point numbers, e.g., `1.5` represents `1s` + `500ms`】
-      * **Default Value**: None
-      * **Other Values**: None
+| Property | Meaning |
+| --- | --- |
+| `streamId` | Request stream ID |
+| `statusCode`, `errCode` | HTTP status and stream error code. A stream reset can yield a response object with status `-3` and the HTTP/2 error code in `errCode` |
+| `headers`, `trailers` | In a complete response, `headers` includes merged trailers. Since `v6.3.0`, `trailers` also exposes them separately and is `null` when absent |
+| `cookies`, `set_cookie_headers` | Parsed cookies and raw Set-Cookie fields |
+| `data` | Response body or current part. May be `null` |
+| `pipeline` | `true` indicates more response parts on this stream |
 
-  * **Return Value**
-
-Returns Swoole\Http2\Response object upon success
+After a successful `send()`, use this snippet to read a complete response and distinguish receive failures from stream errors.
 
 ```php
-/**@var $resp Swoole\Http2\Response */
-var_dump($resp->statusCode); // The HTTP status code sent by the server, such as 200, 502, etc.
-var_dump($resp->headers); // Header information sent by the server
-var_dump($resp->cookies); // Cookie information set by the server
-var_dump($resp->set_cookie_headers); // Raw COOKIE information returned by the server, including domain and path items
-var_dump($resp->data); // Response body sent by the server
+$response = $client->recv(2.0);
+if ($response === false) {
+    throw new RuntimeException($client->errMsg, $client->errCode);
+}
+if ($response->statusCode === SWOOLE_HTTP_CLIENT_ESTATUS_SERVER_RESET) {
+    throw new RuntimeException("Stream {$response->streamId} reset", $response->errCode);
+}
+var_dump($response->statusCode, $response->headers, $response->trailers);
+echo $response->data ?? '';
 ```
 
-!> Prior to Swoole version < [v4.0.4](/version/bc?id=v404), the `data` attribute was `body`; and prior to Swoole version < [v4.0.3](/version/bc?id=v403), `headers` and `cookies` were in singular form.
 ### read()
-
-Similar to `recv()`, the difference is that for responses of `pipeline` type, `read` allows to read data in multiple times. Each time reading a part of the content to save memory or to quickly receive push information, while `recv` always concatenates all frames into a complete response before returning.
-
-!> Calling this method will result in [coroutine scheduling](/coroutine?id=coroutine-scheduling)
 
 ```php
 Swoole\Coroutine\Http2\Client->read(float $timeout = 0): Swoole\Http2\Response|false
 ```
 
-Returns `false` on timeout or read failure. Check the result before accessing response properties.
+Read a response in parts. Timeouts and failures follow `recv()`. Calling `read()` does not require `pipeline` on the request. Alternatively, set `$request->usePipelineRead = true` before sending to make `recv()` return parts for this stream.
 
-  * **Parameters**
+Each read may return a new object. Later parts can have status `0` and `null` headers. The last part may contain only trailers. Check `pipeline` for completion and handle stream resets. With concurrent streams, track state separately by `streamId`.
 
-    * **`float $timeout`**
-      * **Function**: Set the timeout period, refer to [client timeout rules](/coroutine_client/init?id=timeout-rules)
-      * **Unit**: Seconds [Supports floating point numbers, such as `1.5` representing `1s` + `500ms`]
-      * **Default Value**: None
-      * **Other Values**: None
+Stop the introductory server on port `9501` and start the [trailer() example server](/http_server?id=trailer). This single-request example prints `one`, `two` and `200 2`.
 
-  * **Return Value**
+```php
+<?php
+use Swoole\Coroutine\Http2\Client;
+use Swoole\Http2\Request;
 
-    Upon success, it returns a Swoole\Http2\Response object.
+Swoole\Coroutine\run(function () {
+    $client = new Client('127.0.0.1', 9501);
+    if (!$client->connect()) {
+        throw new RuntimeException($client->errMsg, $client->errCode);
+    }
+    try {
+        $request = new Request();
+        $request->usePipelineRead = true;
+        $id = $client->send($request);
+        if ($id === false) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
+        }
+        $status = 0;
+        do {
+            $part = $client->recv(2.0);
+            if ($part === false) {
+                throw new RuntimeException($client->errMsg, $client->errCode);
+            }
+            if ($part->statusCode < 0) {
+                throw new RuntimeException("Stream $id reset", $part->errCode);
+            }
+            $status = $part->statusCode ?: $status;
+            echo $part->data ?? '';
+        } while ($part->pipeline);
+        echo $status, ' ', $part->trailers['x-count'] ?? '-', PHP_EOL;
+    } finally {
+        $client->close();
+    }
+});
+```
+
+To use `read()`, remove the `usePipelineRead` assignment and replace `$client->recv(2.0)` in the loop with `$client->read(2.0)`.
+
 ### goaway()
-
-The GOAWAY frame is used to initiate connection closure or send a signal of a severe error state.
 
 ```php
 Swoole\Coroutine\Http2\Client->goaway(int $error_code = SWOOLE_HTTP2_ERROR_NO_ERROR, string $debug_data = ''): bool
 ```
-### ping()
 
-A PING frame is a mechanism used to measure the minimum round trip time from the sender and to determine if an idle connection is still alive.
+Send GOAWAY to the peer. Returns `true` on success or `false` on failure. Debug data is limited to the peer's maximum frame payload minus eight bytes. Exceeding this limit raises a warning and returns `false`.
+
+On receiving GOAWAY, `serverLastStreamId` holds the last stream ID reported by the peer. With `NO_ERROR`, the client waits for accepted streams to finish. Opening a stream during this period returns `false` with `SWOOLE_ERROR_SESSION_CLOSING`. Outstanding streams above that ID can yield reset responses with `SWOOLE_HTTP2_ERROR_REFUSED_STREAM`. A nonzero error closes the connection.
+
+### ping()
 
 ```php
 Swoole\Coroutine\Http2\Client->ping(): bool
 ```
-### close()
 
-Close the connection.
+Send a PING frame. A return value of `true` means it was sent. This call does not wait for an acknowledgement or measure round-trip time. Returns `false` if disconnected.
+
+### close()
 
 ```php
 Swoole\Coroutine\Http2\Client->close(): bool
 ```
+
+Close the connection and discard pending responses. Read any responses you need before closing. Returns `true` on success or `false` if the connection is already closed or has yet to open.

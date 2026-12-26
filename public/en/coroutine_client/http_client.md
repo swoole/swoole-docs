@@ -1,139 +1,104 @@
-# Coroutine HTTP/WebSocket Client
+# Coroutine\Http\Client
 
-The underlying of coroutine version of the `HTTP` client is written in pure `C` without relying on any third-party extension library, with extremely high performance.
+This coroutine HTTP/1.1 client supports persistent connections, chunked transfer, form uploads and WebSocket upgrades. For HTTP/2, use [Coroutine\Http2\Client](/coroutine_client/http2_client).
 
-* Supports `Http-Chunk`, `Keep-Alive` features, and `form-data` format
-* The `HTTP` protocol version is `HTTP/1.1`
-* Supports upgrading to a `WebSocket` client
-* Support for `gzip` compression format requires dependency on the `zlib` library
-* The client only implements core features, it is recommended to use [Saber](https://github.com/swlib/saber) in actual projects
-The HTTP examples use the [local HTTP server](/start/start_http_server) on `127.0.0.1:9501`. For `upgrade()`, start the [WebSocket server](/start/start_ws_server) on port `9502` as well.
+Start the [introductory HTTP server](/start/start_http_server) on `127.0.0.1:9501`. The example prints `Hello Swoole`. WebSocket examples use the [introductory WebSocket server](/start/start_ws_server) on port `9502`.
+
+```php
+<?php
+use Swoole\Coroutine\Http\Client;
+
+Swoole\Coroutine\run(function () {
+    $client = new Client('127.0.0.1', 9501);
+    $client->set(['timeout' => 2.0]);
+    try {
+        if (!$client->get('/')) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
+        }
+        if ($client->statusCode !== 200) {
+            throw new RuntimeException("HTTP {$client->statusCode}");
+        }
+        echo $client->body;
+    } finally {
+        $client->close();
+    }
+});
+```
 
 ## Properties
-### errCode
 
-Error status code. When `connect/send/recv/close` fails or times out, the value of `Swoole\Coroutine\Http\Client->errCode` will be automatically set.
+### errCode
 
 ```php
 Swoole\Coroutine\Http\Client->errCode: int
 ```
 
-The value of `errCode` is equal to `Linux errno`. You can use `socket_strerror` to convert the error code to an error message.
+On failure, `errCode` can be a system error code or a [Swoole error code](/other/errno). Read `errMsg` for the message. `connected` reports connection state. The associated `Coroutine\Socket` is available as `socket` and can be `null` when disconnected.
+
+Run the short snippets below in a coroutine with the `$client` created above.
 
 ```php
-// If connect is refused, the error code is 111
-// If it times out, the error code is 110
-echo socket_strerror($client->errCode);
+if (!$client->get('/')) {
+    fprintf(STDERR, "%d %s\n", $client->errCode, $client->errMsg);
+}
 ```
 
-!> Reference: [Linux Error Code List](/other/errno?id=linux)
 ### body
-
-Stores the response body of the last request.
 
 ```php
 Swoole\Coroutine\Http\Client->body: string
 ```
 
-  * **Example**
+Body of the most recent response. It is normally empty when using [write_func](/coroutine_client/http_client?id=write_func) or [download()](/coroutine_client/http_client?id=download).
 
-```php
-use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
-
-run(function () {
-    $cli = new Client('127.0.0.1', 9501);
-    $cli->get('/get');
-    echo $cli->body;
-    $cli->close();
-});
-```
 ### statusCode
-
-HTTP status code, such as 200, 404, etc. If the status code is a negative number, it indicates that there is a connection issue. [Learn more](/coroutine_client/http_client?id=getstatuscode)
 
 ```php
 Swoole\Coroutine\Http\Client->statusCode: int
 ```
-## Methods
-### __construct()
 
-Constructor method.
+Initially `0`. After an HTTP response it holds the status code, such as `200` or `404`. A failed request may set a [negative value](/coroutine_client/http_client?id=getstatuscode). Check the method result and the HTTP status separately.
+
+## Methods
+
+### __construct()
 
 ```php
 Swoole\Coroutine\Http\Client->__construct(string $host, int $port = 0, bool $ssl = false)
 ```
 
-* **Parameters** 
+Pass an IP address or host name without a scheme or path. Use `unix:///tmp/http.sock` for a Unix domain socket. TCP port `0` selects `80` for plaintext or `443` for TLS. Construction does not open a connection.
 
-    * **`string $host`**
-        * **Function**: Target server host address [can be an IP or domain name, the underlying system automatically performs domain resolution. If it is a local UNIX socket, it should be filled in the format like `unix://tmp/your_file.sock`. If it is a domain name, there is no need to fill in the protocol header `http://` or `https://`]
-        * **Default Value**: None
-        * **Other Values**: None
+An empty host or invalid TCP port throws `Swoole\Coroutine\Http\Client\Exception` with `EINVAL` or `SWOOLE_ERROR_INVALID_PARAMS`, respectively. Calling the constructor twice throws `Error`.
 
-    * **`int $port`**
-        * **Function**: Target server port
-        * **Default Value**: None
-        * **Other Values**: None
-
-    * **`bool $ssl`**
-        * **Function**: Whether to enable `SSL/TLS` tunnel encryption. If the target server is using HTTPS, the `$ssl` parameter must be set to `true`
-        * **Default Value**: `false`
-        * **Other Values**: None
-
-* **Example**
-
-```php
-use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
-
-run(function () {
-    $client = new Client('127.0.0.1', 9501);
-    $client->setHeaders([
-        'Host' => 'localhost',
-        'User-Agent' => 'Chrome/49.0.2587.3',
-        'Accept' => 'text/html,application/xhtml+xml,application/xml',
-        'Accept-Encoding' => 'gzip',
-    ]);
-    $client->set(['timeout' => 1]);
-    $client->get('/index.php');
-    echo $client->body;
-    $client->close();
-});
-```
 ### set()
 
 ```php
 Swoole\Coroutine\Http\Client->set(array $settings): bool
 ```
 
-Configure [timeouts and TLS verification](/coroutine_client/init) along with the following HTTP/WebSocket options. Returns `true` on success. A non-callable `write_func` or negative `max_retries` raises `Swoole\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`.
+Configure [timeouts and TLS verification](/coroutine_client/init) and the options below. Returns `true` on success. A non-callable `write_func` or a negative `max_retries` throws `Swoole\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`.
 
-#### Extra Options
-##### Timeout Control
+#### timeout
 
-Set the `timeout` option to enable HTTP request timeout detection. The unit is in seconds, with support for milliseconds as the smallest granularity.
+Timeout in seconds. Connection failure sets `statusCode` to `-1`. An HTTP response timeout sets it to `-2` and closes the connection. See [recv()](/coroutine_client/http_client?id=recv) for WebSocket timeouts.
 
 ```php
-$http->set(['timeout' => 3.0]);
+$client->set(['timeout' => 3.0]);
 ```
 
-- If the connection times out or the server closes the connection, the `statusCode` will be set to `-1`.
-- If the server fails to respond within the specified time, the request times out, and the `statusCode` will be set to `-2`.
-- After a request times out, the underlying connection will be automatically severed.
-- Refer to the [client timeout rules](/coroutine_client/init?id=timeout-rules)
-##### collect_stats
+#### collect_stats
 
-Defaults to `false`. When enabled, the client resets `$client->stats` at the start of each request. Read the array after the request completes. Some fields may be missing if a request fails or skips a phase.
+Defaults to `false`. When enabled, the client resets `$client->stats` at the start of each request. Failed requests and skipped phases may omit fields. Times are in seconds and sizes in bytes.
 
 | Field | Meaning |
 | --- | --- |
-| `pretransfer_time`, `starttransfer_time`, `total_time` | Seconds from the start of the request until it is ready to send, receives the first data and finishes, respectively |
-| `size_upload`, `size_download` | Bytes uploaded and downloaded in the message bodies |
-| `request_size`, `header_size` | Bytes sent in the request including headers and body, and bytes received in response headers |
-| `primary_ip`, `primary_port`, `local_ip`, `local_port` | Remote and local addresses and ports |
-
-Start the [sample HTTP server](/start/start_http_server) before running this script.
+| `pretransfer_time`, `starttransfer_time`, `total_time` | Elapsed time until ready to send, first data received and return from the request method. In deferred mode `total_time` excludes the subsequent `recv()` |
+| `upload_content_length`, `download_content_length` | Upload length and declared response length. The latter is `-1` without `Content-Length` |
+| `size_upload`, `size_download` | Bytes uploaded and downloaded. Download size is measured before decompression |
+| `request_size`, `header_size` | Request headers plus body, and received response header size |
+| `http_version` | `1` means HTTP/1.0 and `2` means HTTP/1.1 |
+| `primary_ip`, `primary_port`, `local_ip`, `local_port` | Peer and local addresses and ports |
 
 ```php
 <?php
@@ -153,53 +118,88 @@ Swoole\Coroutine\run(function () {
 });
 ```
 
-##### max_retries
+#### max_retries
 
-Defaults to `0` (no retries). Negative values throw an exception. Values above `255` are capped at `255`. A failed connection attempt can be retried up to `max_retries` times.
+Defaults to `0`. Values above `255` are capped at `255`. A failed connection can trigger up to `max_retries` additional attempts. Outside deferred mode, a `502` or `503` response can also trigger a retry. Seekable streams rewind to the starting offset of this request. Pipes and other non-seekable streams cannot be replayed. Enable retries only for operations that are safe to repeat.
 
-* In normal mode, a `502` or `503` response can trigger a new request. With [setDefer()](/coroutine_client/http_client?id=setdefer), response status codes do not trigger automatic retries.
-* Before replaying a stream body, the client seeks back to its original offset. Non-seekable streams such as pipes are never replayed. Enable retries only for operations that can safely run more than once.
-
-```php
-$http->set(['max_retries' => 2]);
-```
-
-##### keep_alive
-
-Set the `keep_alive` option to enable or disable HTTP persistent connections.
+For example, if a regular GET receives `503` twice with `max_retries` set to `1`, `get()` returns `false`. The status remains `503` and `errCode` can be `0`.
 
 ```php
-$http->set(['keep_alive' => false]);
+$client->set(['max_retries' => 2]);
 ```
-##### websocket_mask
 
-> Due to RFC regulations, this configuration is enabled by default starting from v4.4.0, but it may lead to performance loss. If the server side does not have strict requirements, it can be set to false to disable it.
+#### keep_alive
 
-Enables or disables masking for the `WebSocket` client. It is enabled by default. When enabled, masking is applied to the data sent by the WebSocket client for data transformation.
+Defaults to `true`. Set it to `false` to close the connection after each ordinary HTTP response. The next request reconnects.
 
 ```php
-$http->set(['websocket_mask' => false]);
+$client->set(['keep_alive' => false]);
 ```
-##### websocket_compression
 
-> Requires `v4.4.12` or higher version
+#### defer
 
-When set to `true`, **allows** frames to be compressed using zlib. Whether compression can actually be performed depends on whether the server can handle compression (determined by handshake information, see `RFC-7692`).
+Defaults to `false`. Setting it to `true` is equivalent to calling [setDefer()](/coroutine_client/http_client?id=setdefer). Call `recv()` before sending the next request on that client.
 
-To actually compress a specific frame, it is necessary to use the `SWOOLE_WEBSOCKET_FLAG_COMPRESS` flag parameter. For specific usage methods, [see this section](/websocket_server?id=websocket-frame-compression-rfc-7692)
+#### websocket_mask
+
+Defaults to `true`. Outgoing WebSocket frames are masked. Keep this enabled when communicating with a standard WebSocket server.
+
+#### websocket_compression
+
+Defaults to `false`. Since `v4.4.12`, builds with zlib support can negotiate compression. After negotiation, set [SWOOLE_WEBSOCKET_FLAG_COMPRESS](/websocket_server?id=websocket-frame-compression-rfc-7692) when sending a compressed message.
 
 ```php
-$http->set(['websocket_compression' => true]);
+$client->set(['websocket_mask' => true, 'websocket_compression' => true]);
 ```
-##### http_compression
 
-Defaults to `true`. When compression support is compiled in and the request omits `Accept-Encoding`, the client adds the header to advertise supported encodings. Set this option to `false` to suppress automatic insertion. The separate `body_decompression` option controls response decoding and defaults to `true`.
+#### open_websocket_ping_frame
 
-##### write_func
+Defaults to `false` for automatic Ping handling. When enabled, `recv()` returns Ping frames and the application is responsible for replying with Pong.
 
-If the callback returns exactly `false`, the client stops receiving the body, closes the connection and returns `false` from the request with `errCode` set to `ECANCELED`. A callback with no return value continues receiving.
+#### open_websocket_pong_frame
 
-Since `v5.1.0`, a callback can handle the response body in chunks. Each `$data` contains the bytes received in this chunk, which may span message or line boundaries. With this callback, the client no longer accumulates the body in `$client->body`.
+Defaults to `false`. Enable it to receive Pong frames through `recv()`. This example connects to the [introductory WebSocket server](/start/start_ws_server) and consumes the welcome message before sending Ping.
+
+```php
+<?php
+use Swoole\Coroutine\Http\Client;
+use Swoole\WebSocket\Frame;
+
+Swoole\Coroutine\run(function () {
+    $client = new Client('127.0.0.1', 9502);
+    $client->set(['open_websocket_pong_frame' => true]);
+    try {
+        if (!$client->upgrade('/') || !($client->recv(2.0) instanceof Frame)) {
+            throw new RuntimeException('Handshake or welcome message failed');
+        }
+        if (!$client->ping('ready')) {
+            throw new RuntimeException($client->errMsg);
+        }
+        $frame = $client->recv(2.0);
+        var_dump($frame instanceof Frame
+            && $frame->opcode === SWOOLE_WEBSOCKET_OPCODE_PONG
+            && $frame->data === 'ready');
+    } finally {
+        $client->close();
+    }
+});
+```
+
+#### open_websocket_close_frame
+
+Defaults to `false`. Enable it to receive a Close frame sent by the peer. A subsequent read may yield an empty string indicating that the connection has closed.
+
+#### http_compression
+
+Defaults to `true`. When built with compression support, the client adds `Accept-Encoding` unless the request already specifies it. Set this option to `false` to disable automatic insertion.
+
+#### body_decompression
+
+Defaults to `true`. The client decodes one supported content encoding. A response body with multiple encoding layers fails with `SWOOLE_ERROR_HTTP_INVALID_PROTOCOL`. Set this option to `false` to decode the bytes yourself.
+
+#### write_func
+
+Since `v5.1.0`, a callback can consume response chunks without accumulating them in `body`. Automatic decompression runs before the callback. A chunk may contain part of a message or several messages. Returning `false` explicitly aborts reception, closes the connection and makes the request return `false` with `ECANCELED`. Omitting a return value continues reception.
 
 ```php
 <?php
@@ -208,10 +208,19 @@ Swoole\Coroutine\run(function () {
     $client->set(['write_func' => function ($client, string $data) {
         echo $data;
     }]);
-    $client->get('/');
-    $client->close();
+    try {
+        if (!$client->get('/')) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
+        }
+    } finally {
+        $client->close();
+    }
 });
 ```
+
+#### Server-Sent Events :id=sse
+
+For a `200` response with media type `text/event-stream`, the client hands over the socket after receiving the headers when there is no `Content-Length`, `Transfer-Encoding` or content coding and neither `write_func` nor download mode is in use. The body is empty. Read event lines with `$client->socket->recvLine()`. Starting a new request during this handoff returns `false` with `EBUSY`. Close the connection when finished.
 
 ### setDefer()
 
@@ -240,6 +249,8 @@ Swoole\Coroutine\Http\Client->getHeaderOut(): false|string
 
 Retrieve the outgoing request headers, or `false` if unavailable. Headers may contain credentials.
 
+The last outgoing headers remain available after the connection closes. Avoid logging the complete contents.
+
 ### getPeerCert()
 
 ```php
@@ -247,6 +258,8 @@ Swoole\Coroutine\Http\Client->getPeerCert(): false|string
 ```
 
 Get the TLS peer certificate as a string, or `false` on failure.
+
+Read the certificate while the TLS connection is open. The method returns `false` after the connection closes.
 
 ### getsockname()
 
@@ -257,65 +270,76 @@ Swoole\Coroutine\Http\Client->getpeername(): array|false
 
 Get the local and peer addresses respectively. Each method returns an array on success or `false` on failure.
 
-### setMethod()
+For TCP, the arrays contain `address` and `port`. Both methods return `false` after the connection closes.
 
-Set the request method. It is only valid for the current request, and the method setting will be cleared immediately after sending the request.
+### setMethod()
 
 ```php
 Swoole\Coroutine\Http\Client->setMethod(string $method): bool
 ```
 
-  * **Parameters** 
-
-    * **`string $method`**
-      * **Functionality**: Set the method 
-      * **Default value**: None
-      * **Other values**: None
-
-      !> It must be a method name that complies with the `HTTP` standard. If the `$method` is set incorrectly, the request may be rejected by the `HTTP` server.
-
-  * **Example**
+Set the method for `execute()`. The method and body persist across requests, even after `close()`. Both `get()` and `post()` replace the method. A `get()` can still send the previous body. Use `setData('')` to clear the content or create a fresh client.
 
 ```php
-$http->setMethod("PUT");
-```
-### setHeaders()
+<?php
+use Swoole\Coroutine\Http\Client;
 
-Set HTTP request headers.
+Swoole\Coroutine\run(function () {
+    $client = new Client('127.0.0.1', 9501);
+    try {
+        $client->setMethod('PUT');
+        $client->setData('abc');
+        foreach (['first', 'second'] as $name) {
+            if (!$client->execute('/upload')) {
+                throw new RuntimeException($client->errMsg, $client->errCode);
+            }
+            echo $name, ' ', $client->requestMethod, ' ', $client->body, PHP_EOL;
+        }
+        $client->setData('');
+        if ($client->get('/upload')) {
+            var_dump($client->body === '');
+        }
+    } finally {
+        $client->close();
+    }
+});
+```
+
+### setHeaders()
 
 ```php
 Swoole\Coroutine\Http\Client->setHeaders(array $headers): bool
 ```
 
-  * **Parameters**
+Supply request headers as a key-value array. The client reuses `requestHeaders` across requests. Each call replaces the previous array.
 
-    * **`array $headers`**
-      * **Functionality**: Set the request headers. [Must be an associative array, the underlying logic will automatically convert it to the correct format `$key`: `$value` of the HTTP standard header format.]
-      * **Default Value**: None
-      * **Other Values**: None
+The client derives `Content-Length` from the body and ignores any length supplied manually. Setting `Transfer-Encoding` throws `ValueError` when sending. A generated HTTP/1 request header block larger than 65536 bytes throws `Swoole\Coroutine\Http\Client\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`.
 
-!> The `HTTP` headers set by `setHeaders` are permanently valid for each request during the lifetime of the `Coroutine\Http\Client` object. Re-calling `setHeaders` will override the previous settings.
+```php
+$client->setHeaders([
+    'Host' => 'localhost',
+    'User-Agent' => 'SwooleExample/1.0',
+    'Accept' => 'text/plain',
+]);
+```
+
 ### setCookies()
-
-Sets `Cookie`, the value will be `urlencode` encoded. If you want to keep the original information, please use `setHeaders` to set a `header` named `Cookie` by yourself.
 
 ```php
 Swoole\Coroutine\Http\Client->setCookies(array $cookies): bool
 ```
 
-  * **Parameters** 
+Set cookies for subsequent requests. Values are URL-encoded. Cookies from responses are merged into `cookies`. Calling this method again replaces the entire array, including cookies set by the server.
 
-    * **`array $cookies`**
-      * **Description**: Set `COOKIE` [must be an associative array of key-value pairs]
-      * **Default**: None
-      * **Other values**: None
+Sending skips non-string keys and values that convert to an empty string. Each `name=value` pair is limited to 4096 bytes before URL encoding. Exceeding this limit throws `Swoole\Coroutine\Http\Client\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`.
 
-!> - The set `COOKIE` will be continuously saved during the client object's lifetime  
-- `COOKIE`s set by the server will be merged into the `cookies` array, and you can read the current `HTTP` client's `COOKIE` information by accessing the `$client->cookies` property  
-- Repeated calls to the `setCookies` method will overwrite the current `Cookies` state, which will discard previously set server-side `COOKIE`s as well as previously set `COOKIE`s.
+```php
+$client->setCookies(['theme' => 'dark', 'tag' => 'a+b']);
+```
+
 ### setData()
 
-Set the next request body. Each call replaces the previous body. `post($path, $data)` also replaces it.
+Set the request body. Replace it explicitly when reusing the client for a different payload. Each call replaces the previous body. `post($path, $data)` also replaces it.
 
 ```php
 /** @param array|string|resource $data */
@@ -358,239 +382,130 @@ Swoole\Coroutine\run(function () {
 
 The body is `data`. At execution the client captures position and length, sets `Content-Length` and reads at most 64 KiB per block. Omit `Transfer-Encoding`. Close the stream yourself and reposition it before reuse. Early EOF aborts the connection.
 
+Unsupported body types throw `TypeError`. A non-null `$length` with a string or array throws `ValueError`.
+
 ### addFile()
-
-Add a POST file.
-
-!> When using `addFile`, the `Content-Type` of `POST` will automatically change to `form-data`. `addFile` is based on `sendfile` at the underlying level and can support asynchronous sending of very large files.
 
 ```php
 Swoole\Coroutine\Http\Client->addFile(string $path, string $name, ?string $type = null, ?string $filename = null, int $offset = 0, int $length = 0): bool
 ```
 
-  * **Parameters** 
+Queue a file on disk as a `multipart/form-data` part for the next request. `$name` is the form field name. By default the MIME type is inferred from the extension and the file name is `basename($path)`. Use `post()` to select POST and include form fields.
 
-    * **`string $path`**
-      * **Purpose**: Path of the file. [Required parameter, cannot be an empty file or a non-existent file]
-      * **Default value**: None
-      * **Other values**: None
-
-    * **`string $name`**
-      * **Purpose**: Name of the form. [Required parameter, the key in the `FILES` parameter]
-      * **Default value**: None
-      * **Other values**: None
-
-    * **`string $type`**
-      * **Purpose**: MIME type of the file. [Optional parameter, the underlying system will automatically infer based on the file extension]
-      * **Default value**: None
-      * **Other values**: None
-
-    * **`string $filename`**
-      * **Purpose**: Name of the file. [Optional parameter]
-      * **Default value**: `basename($path)`
-      * **Other values**: None
-
-    * **`int $offset`**
-      * **Purpose**: Offset of uploading the file. [Optional parameter, can specify to start transmitting data from the middle of the file. This feature can be used to support resume transmission.]
-      * **Default value**: None
-      * **Other values**: None
-
-    * **`int $length`**
-      * **Purpose**: Size of the data to send. [Optional parameter]
-      * **Default value**: Default to the size of the entire file
-      * **Other values**: None
-
-  * **Example**
-
-```php
-use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
-
-run(function () {
-    $cli = new Client('127.0.0.1', 9501);
-    $cli->setHeaders([
-        'Host' => '127.0.0.1:9501'
-    ]);
-    $cli->set(['timeout' => 2.0]);
-    $cli->addFile(__FILE__, 'file1', 'text/plain');
-    $cli->post('/post', ['foo' => 'bar']);
-    echo $cli->body;
-    $cli->close();
-});
-```
-### addData()
-
-Build the content of the uploaded file using a string.
-
-!> `addData` is available in version `v4.1.0` and above
-
-```php
-Swoole\Coroutine\Http\Client->addData(string $path, string $name, ?string $type = null, ?string $filename = null): bool
-```
-
-  * **Parameters** 
-
-    * **`string $path`**
-      * **Function**: Data content【Required parameter, maximum length should not exceed [buffer_output_size](/server/setting?id=buffer_output_size)】
-      * **Default value**: None
-      * **Other values**: None
-
-    * **`string $name`**
-      * **Function**: Name of the form【Required parameter, `key` in `$_FILES` parameters】
-      * **Default value**: None
-      * **Other values**: None
-
-    * **`string $type`**
-      * **Function**: MIME format of the file【Optional parameter, defaults to `application/octet-stream`】
-      * **Default value**: None
-      * **Other values**: None
-
-    * **`string $filename`**
-      * **Function**: File name【Optional parameter, defaults to `$name`】
-      * **Default value**: None
-      * **Other values**: None
-
-  * **Example**
-
-```php
-use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
-
-run(function () {
-    $client = new Client('127.0.0.1', 9501);
-    $client->setHeaders([
-        'Host' => '127.0.0.1:9501'
-    ]);
-    $client->set(['timeout' => 2.0]);
-    $client->addData('hello', 'file1', 'text/plain');
-    $client->post('/post', ['foo' => 'bar']);
-    echo $client->body;
-    $client->close();
-});
-```
-### get()
-
-Initiate a GET request.
-
-```php
-Swoole\Coroutine\Http\Client->get(string $path): bool
-```
-
-  * **Parameters** 
-
-    * **`string $path`**
-      * **Function**: Set the URL path [e.g. `/index.html`, note that you cannot pass `http://domain` here]
-      * **Default**: None
-      * **Other values**: None
-
-  * **Example**
-
-```php
-use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
-
-run(function () {
-    $client = new Client('127.0.0.1', 9501);
-    $client->setHeaders([
-        'Host' => 'localhost',
-        'User-Agent' => 'Chrome/49.0.2587.3',
-        'Accept' => 'text/html,application/xhtml+xml,application/xml',
-        'Accept-Encoding' => 'gzip',
-    ]);
-    $client->get('/index.php');
-    echo $client->body;
-    $client->close();
-});
-```
-
-!> Using `get` will ignore the request method set by `setMethod` and force the use of `GET`.
-### post()
-
-Since `v6.3.0` you can pass a stream with a known remaining length. Use [setData()](/coroutine_client/http_client?id=setdata) and `execute()` for an explicit byte count.
-
-Initiate a POST request.
-
-```php
-Swoole\Coroutine\Http\Client->post(string $path, mixed $data): bool
-```
-
-  * **Parameters** 
-
-    * **`string $path`**
-      * **Description**：Set the URL path 【such as `/index.html`, Note that you cannot pass `http://domain` here】
-      * **Default value**：None
-      * **Other values**：None
-
-    * **`mixed $data`**
-      * **Description**：The body data of the request
-      * **Default value**：None
-      * **Other values**：None
-
-      !> If `$data` is an array, the underlying system will automatically package it as `x-www-form-urlencoded` format of POST content and set `Content-Type` as `application/x-www-form-urlencoded`.
-
-  * **Note**
-
-    !> Using `post` will ignore the request method set by `setMethod` and forcibly use `POST`.
-
-  * **Example**
-
-```php
-use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
-
-run(function () {
-    $client = new Client('127.0.0.1', 9501);
-    $client->post('/upload', ['a' => '123', 'b' => '456']);
-    echo $client->body;
-    $client->close();
-});
-```
-### upgrade()
-
-Upgrade to a `WebSocket` connection.
-
-```php
-Swoole\Coroutine\Http\Client->upgrade(string $path): bool
-```
-
-  * **Parameters** 
-
-    * **`string $path`**
-      * **Function** : Set the `URL` path [such as `/`, note that you cannot pass in `http://domain` here]
-      * **Default Value** : None
-      * **Other Values** : None
-
-  * **Tips**
-
-    * In some cases, although the request is successful and `upgrade` returns `true`, the server did not set the HTTP status code to `101`, but rather `200` or `403`, indicating that the server refused the handshake request.
-    * After a successful WebSocket handshake, you can use the `push` method to push messages to the server side, and you can also call `recv` to receive messages.
-    * `upgrade` will trigger a [coroutine scheduling](/coroutine?id=coroutine-scheduling).
-
-  * **Example**
+Offset and length are in bytes. A length of `0` sends the remainder. A missing or empty file, a negative value, an offset at or beyond EOF or a length exceeding the remaining bytes raises a warning and returns `false`. Adding a file returns `true` on success. This local example uploads the script itself and reports its size in bytes.
 
 ```php
 <?php
 use Swoole\Coroutine\Http\Client;
 
 Swoole\Coroutine\run(function () {
-    $client = new Client('127.0.0.1', 9502);
+    $client = new Client('127.0.0.1', 9501);
     try {
-        if (!$client->upgrade('/')) {
-            throw new RuntimeException('Handshake failed');
+        if (!$client->addFile(__FILE__, 'file1', 'text/plain')
+            || !$client->post('/post', ['foo' => 'bar'])) {
+            throw new RuntimeException('Upload failed');
         }
-        $welcome = $client->recv(2.0);
-        if (!$welcome || !$client->push('hello')) {
-            return;
-        }
-        $reply = $client->recv(2.0);
-        if ($reply) {
-            echo $reply->data, PHP_EOL;
-        }
+        echo $client->body, PHP_EOL;
     } finally {
         $client->close();
     }
 });
 ```
+
+### addData()
+
+```php
+Swoole\Coroutine\Http\Client->addData(string $path, string $name, ?string $type = null, ?string $filename = null): bool
+```
+
+Since `v4.1.0`, upload an in-memory string as a file. The first parameter is named `$path` in reflection and accepts the file contents. The default type is `application/octet-stream` and the file name defaults to `$name`. This prints `uploaded 5 bytes`.
+
+!> In `6.3.3`, reflection marks `$type` and `$filename` as nullable for `addFile()` and `addData()`. Passing `null` explicitly triggers a deprecation notice on PHP 8.3. Omit these arguments to use the defaults.
+
+```php
+<?php
+use Swoole\Coroutine\Http\Client;
+
+Swoole\Coroutine\run(function () {
+    $client = new Client('127.0.0.1', 9501);
+    try {
+        if (!$client->addData('hello', 'file1')
+            || !$client->post('/post', ['foo' => 'bar'])) {
+            throw new RuntimeException('Upload failed');
+        }
+        echo $client->body, PHP_EOL;
+    } finally {
+        $client->close();
+    }
+});
+```
+
+### get()
+
+```php
+Swoole\Coroutine\Http\Client->get(string $path): bool
+```
+
+Send a GET request using a path and optional query string. The constructor supplies the host and port. Outside deferred mode the method returns `true` on receiving a response or `false` on failure. Even a `404` response can return `true`.
+
+```php
+if ($client->get('/index.php?page=1')) {
+    echo $client->getStatusCode(), PHP_EOL;
+    echo $client->getBody();
+}
+```
+
+### post()
+
+```php
+Swoole\Coroutine\Http\Client->post(string $path, mixed $data): bool
+```
+
+Select POST and replace the previous method and body. With no file parts, arrays are encoded as `application/x-www-form-urlencoded`. Since `v6.3.0`, the body can be a readable stream whose remaining length can be inferred. For an explicit length use [setData()](/coroutine_client/http_client?id=setdata) and `execute()`. Return values follow `get()`.
+
+```php
+if ($client->post('/upload', ['a' => '123', 'b' => '456'])) {
+    echo $client->body, PHP_EOL; // a=123&b=456
+}
+```
+
+### upgrade()
+
+```php
+Swoole\Coroutine\Http\Client->upgrade(string $path): bool
+```
+
+Turn off deferred reception and initiate the WebSocket handshake. Only a `101` response with valid upgrade headers returns `true`. An ordinary HTTP response such as `200` or `403` returns `false`, sets `errCode` to `SWOOLE_ERROR_WEBSOCKET_HANDSHAKE_FAILED` and closes the connection. The status, headers and body remain available.
+
+Connect to the [introductory WebSocket server](/start/start_ws_server), receive its welcome message, then send `hello`. The output is `server: hello`.
+
+```php
+<?php
+use Swoole\Coroutine\Http\Client;
+use Swoole\WebSocket\Frame;
+
+Swoole\Coroutine\run(function () {
+    $client = new Client('127.0.0.1', 9502);
+    try {
+        if (!$client->upgrade('/')) {
+            throw new RuntimeException("HTTP {$client->statusCode} {$client->errMsg}");
+        }
+        if (!($client->recv(2.0) instanceof Frame) || !$client->push('hello')) {
+            throw new RuntimeException('Unable to exchange messages');
+        }
+        $reply = $client->recv(2.0);
+        if ($reply instanceof Frame) {
+            echo $reply->data, PHP_EOL;
+        }
+        $client->disconnect();
+    } finally {
+        if ($client->connected) {
+            $client->close();
+        }
+    }
+});
+```
+
 ### push()
 
 Send a message after upgrading to WebSocket. Returns `true` on success or `false` on failure. Pass a string or a `WebSocket\Frame` object. Use `WEBSOCKET_OPCODE_BINARY` for binary data.
@@ -607,20 +522,25 @@ The default flags mark a final frame. For fragmented messages omit `FIN` until t
 Swoole\Coroutine\Http\Client->recv(float $timeout = 0): bool|Swoole\WebSocket\Frame|string
 ```
 
-`$timeout` is in seconds. Pass `0` to use the client timeout.
+Timeout in seconds. Pass `0` to use the client timeout.
 
-* In deferred HTTP mode, `true` means the response is ready. Read `statusCode`, `headers` and `body`. On `false` inspect `errCode`
-* After a WebSocket upgrade, a message returns a `Frame`. A peer closing the connection can return an empty string. A failed read returns `false`
-
-Run this example inside a coroutine with the [introductory HTTP server](/start/start_http_server) running.
+* In deferred mode, `true` means the status, headers and body are available. A failed read or no pending response returns `false`
+* In WebSocket mode, a message returns a `WebSocket\Frame`. A peer closing the connection can return an empty string. A timeout returns `false` with `ETIMEDOUT`. The status becomes `-3` and the connection remains usable
 
 ```php
-$client = new Swoole\Coroutine\Http\Client('127.0.0.1', 9501);
-$client->setDefer();
-if ($client->get('/') && $client->recv(2.0)) {
-    echo $client->body;
-}
-$client->close();
+<?php
+Swoole\Coroutine\run(function () {
+    $client = new Swoole\Coroutine\Http\Client('127.0.0.1', 9501);
+    $client->set(['defer' => true]);
+    try {
+        if (!$client->get('/') || !$client->recv(2.0)) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
+        }
+        echo $client->body;
+    } finally {
+        $client->close();
+    }
+});
 ```
 
 ### ping()
@@ -639,41 +559,19 @@ Swoole\Coroutine\Http\Client->disconnect(int $code = SWOOLE_WEBSOCKET_CLOSE_NORM
 
 Send a Close frame and disconnect the WebSocket. The default `$code` is `1000`. Supply an optional `$reason`. Returns `true` on success or `false` on failure.
 
+Before the handshake, both `ping()` and `disconnect()` return `false`. On an upgraded connection, `disconnect()` closes the connection after attempting to send the Close frame, even if sending fails.
+
 ### download()
-
-Download files via HTTP.
-
-!> The difference between `download` and `get` methods is that `download` will write the received data to the disk instead of concatenating the HTTP body in memory. Therefore, `download` uses a small amount of memory to complete the download of very large files.
 
 ```php
 Swoole\Coroutine\Http\Client->download(string $path, string $file, int $offset = 0): bool
 ```
 
-  * **Parameters** 
+Write the response body to a local file. Returns `true` on success or `false` on failure. Also check `statusCode`. Writing at offset `0` truncates an existing file. A negative offset raises a warning and returns `false`.
 
-    * **`string $path`**
-      * **Function**: Set the URL path.
-      * **Default value**: None.
-      * **Other values**: None.
+A positive offset selects the local write position. It leaves any trailing old bytes intact and does not add a `Range` header. To resume a download, request a range such as `Range: bytes=1024-` and check for `206` and the expected `Content-Range`. Download to a temporary file and verify it before merging it with the original.
 
-    * **`string $file`**
-      * **Function**: Specify the file path to write the downloaded content to [will be automatically written to the `downloadFile` property].
-      * **Default value**: None.
-      * **Other values**: None.
-
-    * **`int $offset`**
-      * **Function**: Specify the offset for writing to the file [this option can be used to support resumable downloads, can be combined with the `Range: bytes=$offset` HTTP header].
-      * **Default value**: None.
-      * **Other values**: None.
-
-      !> When `$offset` is `0`, if the file already exists, the underlying system will automatically empty this file.
-
-  * **Return Value**
-
-    * Returns `true` on success.
-    * Returns `false` on failure to open the file or failure of `fseek()` by the underlying system.
-
-  * **Example**
+After the download, `downloadFile` returns to `null` and `downloadOffset` to `0`. In deferred mode, call `recv()` before reading the file.
 
 ```php
 <?php
@@ -693,121 +591,114 @@ Swoole\Coroutine\run(function () {
     }
 });
 ```
-### getCookies()
 
-Get the content of the `cookie` from the `HTTP` response.
+### getCookies()
 
 ```php
 Swoole\Coroutine\Http\Client->getCookies(): null|array|false
 ```
 
-!> The cookie information will be decoded using urldecode. To get the original cookie information, please parse it yourself according to the following text.
-#### Get the duplicate `Cookie` or original `Cookie` headers
+Return the current cookie collection, including values set by the application and values decoded from the server response. Use `set_cookie_headers` for duplicate names or raw attributes from the current response.
 
 ```php
 var_dump($client->set_cookie_headers);
-````
+```
 
 ### getHeaders()
-
-Get response headers as `array|false|null`. Since `v6.3.0` header names are always lowercase. Use `$client->headers['content-type'] ?? null` and remove the old `lowercase_header` option.
 
 ```php
 Swoole\Coroutine\Http\Client->getHeaders(): null|array|false
 ```
 
-`body_decompression` defaults to enabled and decodes one supported content coding. Multiple codings on a response with a body fail with `SWOOLE_ERROR_HTTP_INVALID_PROTOCOL`. Disable this option before the request to handle decoding yourself.
+Return response headers. Since `v6.3.0`, names are lowercase and the `lowercase_header` option has been removed. Repeated fields may be arrays.
+
+```php
+foreach ((array) ($client->getHeaders()['x-demo'] ?? []) as $value) {
+    echo $value, PHP_EOL;
+}
+```
 
 ### getStatusCode()
-
-Get the status code of the HTTP response.
 
 ```php
 Swoole\Coroutine\Http\Client->getStatusCode(): false|int
 ```
 
-  * **Hints**
+Return `statusCode`. Negative values identify the failure stage. Read `errCode` and `errMsg` for details.
 
-    * **If the status code is negative, it indicates a connection issue.**
+| Value | Constant | Meaning |
+| --- | --- | --- |
+| `-1` | `SWOOLE_HTTP_CLIENT_ESTATUS_CONNECT_FAILED` | Connection failed or timed out |
+| `-2` | `SWOOLE_HTTP_CLIENT_ESTATUS_REQUEST_TIMEOUT` | Timed out waiting for an HTTP response |
+| `-3` | `SWOOLE_HTTP_CLIENT_ESTATUS_SERVER_RESET` | Receive failure, including a reset, parsing error or cancellation by `write_func` |
+| `-4` | `SWOOLE_HTTP_CLIENT_ESTATUS_SEND_FAILED` | Send failure, such as an upload stream ending early |
 
-Status Code | Constant Corresponding to version 4.2.10 and above | Description
----|---|---
--1 | SWOOLE_HTTP_CLIENT_ESTATUS_CONNECT_FAILED | Connection timeout, the server is not listening on the port or there is a network failure, you can read $errCode to get the specific network error code
--2 | SWOOLE_HTTP_CLIENT_ESTATUS_REQUEST_TIMEOUT | Request timeout, the server did not return a response within the specified timeout time
--3 | SWOOLE_HTTP_CLIENT_ESTATUS_SERVER_RESET | After the client's request is sent, the server forcefully disconnects the connection
--4 | SWOOLE_HTTP_CLIENT_ESTATUS_SEND_FAILED | Client send failed (this constant is available in Swoole version >= `v4.5.9`, for versions less than this, please use the status code)
 ### getBody()
-
-Get the body content of the HTTP response.
 
 ```php
 Swoole\Coroutine\Http\Client->getBody(): false|string
 ```
-### close()
 
-Close the connection.
+Get the most recent response body. An empty string can be a valid body. Check the request result separately.
+
+### close()
 
 ```php
 Swoole\Coroutine\Http\Client->close(): bool
 ```
 
-!> After calling `close`, if you call methods like `get`, `post` again, Swoole will help you reconnect to the server.
-### execute()
+Close the current connection. Returns `true` on success or `false` if there is no open connection. If a failed request has already closed the connection, another `close()` preserves the original error. The next HTTP request can reconnect.
 
-A lower-level `HTTP` request method that requires calling interfaces such as [setMethod](/coroutine_client/http_client?id=setmethod) and [setData](/coroutine_client/http_client?id=setdata) in the code to set the request method and data.
+### execute()
 
 ```php
 Swoole\Coroutine\Http\Client->execute(string $path): bool
 ```
 
-* **Example**
+Send a request with the current method and body. Without an explicit method, the client selects POST when a body is set and GET otherwise. Adding a file alone does not select POST. Return values follow `get()`.
 
 ```php
-use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
-
-run(function () {
-    $httpClient = new Client('127.0.0.1', 9501);
-    $httpClient->setMethod('POST');
-    $httpClient->setData('swoole');
-    $status = $httpClient->execute('/upload');
-    var_dump($status);
-    var_dump($httpClient->getBody());
-});
+$client->setMethod('POST');
+$client->setData('swoole');
+if ($client->execute('/upload')) {
+    echo $client->getBody(), PHP_EOL; // swoole
+}
 ```
+
 ## Functions
 
-The bundled library provides these functions in the `Swoole\Coroutine\Http` namespace. They return a `ClientProxy` object and can throw `Swoole\Coroutine\Http\Client\Exception` on failure.
+These bundled functions in `Swoole\Coroutine\Http` accept a complete URL. The returned `ClientProxy` holds a response snapshot with `getStatusCode()`, `getHeaders()`, `getCookies()` and `getBody()`. Failures can throw `Swoole\Coroutine\Http\Client\Exception`.
+
+The `http_client_driver` library option supports `http_client` (default), `curl` and `stream`. Options vary by driver. The default driver converts non-null data other than arrays to strings. For streaming uploads use [Client->setData()](/coroutine_client/http_client?id=setdata) directly.
 
 ### request()
-
-Specify the request method and pass the body in `$data`.
 
 ```php
 function request(string $url, string $method, mixed $data = null, ?array $options = null, ?array $headers = null, ?array $cookies = null): ClientProxy
 ```
 
-### post()
+### post() :id=post-function
 
 ```php
 function post(string $url, mixed $data, ?array $options = null, ?array $headers = null, ?array $cookies = null): ClientProxy
 ```
 
-### get()
+### get() :id=get-function
 
 ```php
 function get(string $url, ?array $options = null, ?array $headers = null, ?array $cookies = null): ClientProxy
 ```
 
-### Usage example
-
-Start the [introductory HTTP server](/start/start_http_server) first.
-
 ```php
+<?php
 use function Swoole\Coroutine\Http\get;
+use function Swoole\Coroutine\Http\post;
+use function Swoole\Coroutine\Http\request;
 
 Swoole\Coroutine\run(function () {
-    $result = get('http://127.0.0.1:9501/');
-    echo $result->getBody();
+    $url = 'http://127.0.0.1:9501';
+    echo get($url . '/')->getBody();
+    echo post($url . '/upload', ['a' => 1])->getBody(), PHP_EOL;
+    echo request($url . '/upload', 'PUT', 'hello')->getBody(), PHP_EOL;
 });
 ```

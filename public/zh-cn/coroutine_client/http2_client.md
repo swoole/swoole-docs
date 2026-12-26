@@ -1,10 +1,10 @@
 # Coroutine\Http2\Client
 
-协程Http2客户端
+在一个 HTTP/2 连接上可以同时发送多个请求。每次 `send()` 返回一个流标识。响应可能乱序到达，按 `streamId` 匹配请求。
 
 ## 使用示例
 
-先启动[本地 HTTP 服务器](/start/start_http_server)。此例使用明文 HTTP/2，输出 `true`、`200` 和 `Hello Swoole`。
+先启动[入门 HTTP 服务器](/start/start_http_server)。以下脚本使用明文 HTTP/2，输出 `true`、`200` 和 `Hello Swoole`。
 
 ```php
 <?php
@@ -37,33 +37,13 @@ Swoole\Coroutine\run(function () {
 
 ### __construct()
 
-构造方法。
-
 ```php
 Swoole\Coroutine\Http2\Client->__construct(string $host, int $port = 80, bool $open_ssl = false)
 ```
 
-  * **参数** 
+传入 IP 地址或域名，不含协议和路径。也可使用 `unix:///tmp/http.sock`。`$port` 默认是 `80`。启用 TLS 时请显式传入 `443` 或目标端口。只有显式传入 `0` 时，才根据 `$open_ssl` 选择 `443` 或 `80`。
 
-    * **`string $host`**
-      * **功能**：目标主机的IP地址【`$host`如果为域名底层需要进行一次`DNS`查询】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`int $port`**
-      * **功能**：目标端口【`Http`一般为`80`端口，`Https`一般为`443`端口】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`bool $open_ssl`**
-      * **功能**：是否开启`TLS/SSL`隧道加密 【`https`网站必须设置为`true`】
-      * **默认值**：`false`
-      * **其它值**：`true`
-
-  * **注意**
-
-    !> -如果你需要请求外网URL请修改`timeout`为更大的数值，参考[客户端超时规则](/coroutine_client/init?id=超时规则)  
-    Swoole 6.3 默认包含 OpenSSL 支持。
+空主机名或无效的 TCP 端口会抛出 `Swoole\Coroutine\Http2\Client\Exception`，错误码为 `SWOOLE_ERROR_INVALID_PARAMS`。重复调用构造方法会抛出 `Error`。
 
 ### set()
 
@@ -96,107 +76,119 @@ var_dump($client->set(['http2_max_buffered_response_bytes' => 16 * 1024 * 1024])
 
 ### connect()
 
-连接到目标服务器。此方法没有任何参数。
-
-!> 发起`connect`后，底层会自动进行[协程调度](/coroutine?id=协程调度)，当连接成功或失败时`connect`会返回。连接建立后可以调用`send`方法向服务器发送请求。
-
 ```php
 Swoole\Coroutine\Http2\Client->connect(): bool
 ```
 
-  * **返回值**
-
-    * 连接成功，返回`true`
-    * 连接失败，返回`false`，请检查`errCode`属性获取错误码
+建立连接并发送 HTTP/2 连接前言和初始设置。成功返回 `true`，失败返回 `false`。已连接时再次调用返回 `false`，`errCode` 为 `EISCONN`。失败时可读取 `errCode` 和 `errMsg`，`connected` 表示连接状态。
 
 ### stats()
 
-获取流状态。
-
 ```php
-Swoole\Coroutine\Http2\Client->stats(string $key = ''): array|int
+Swoole\Coroutine\Http2\Client->stats(string $key = ''): array|int|null
 ```
 
-不传参数时返回全部统计信息。`local_settings` 和 `remote_settings` 返回数组，`active_stream_num`、`current_stream_id` 和 `last_stream_id` 返回整数。
+省略参数或传入空字符串会返回全部统计信息。`6.3.3` 的反射返回类型为 `array|int`，但查询未知键实际返回 `null`。
 
-  * **示例**
+| 键 | 含义 |
+| --- | --- |
+| `current_stream_id` | 下一个待分配的客户端流标识。连接建立后为 `1`，成功创建第一个流后为 `3` |
+| `last_stream_id` | 最近解析的帧的流标识，连接级帧的值可以是 `0` |
+| `active_stream_num` | 当前维护的流数量 |
+| `local_settings` | 本端设置 |
+| `remote_settings` | 对端设置，随收到的 SETTINGS 帧更新 |
+
+两个设置数组均包含 `header_table_size`、`init_window_size`、`max_concurrent_streams`、`max_frame_size` 和 `max_header_list_size`。
 
 ```php
-var_dump($client->stats(), $client->stats()['local_settings'], $client->stats('local_settings'));
+<?php
+$client = new Swoole\Coroutine\Http2\Client('127.0.0.1', 9501);
+var_dump($client->stats('local_settings') === $client->stats()['local_settings']);
+var_dump($client->stats('unknown')); // NULL
 ```
 
 ### isStreamExist()
-
-判断指定的流是否存在。
 
 ```php
 Swoole\Coroutine\Http2\Client->isStreamExist(int $stream_id): bool
 ```
 
-### send()
+传入 `send()` 返回的正整数，可检查该流是否仍由客户端维护。负数返回 `false`。`0` 是特殊值，客户端持有底层套接字时返回 `true`。此检查不能保证后续发送成功。
 
-向服务器发送请求，底层会自动建立一个`Http2`的`stream`。可以同时发起多个请求。
+### send()
 
 ```php
 Swoole\Coroutine\Http2\Client->send(Swoole\Http2\Request $request): int|false
 ```
 
-  * **参数** 
+成功返回从 `1` 开始递增的奇数流标识。失败返回 `false`，检查客户端的 `errCode`。达到对端公布的并发流上限时，错误码为 `SWOOLE_ERROR_HTTP2_TOO_MANY_STREAMS`，已有流仍可继续处理。传入非 `Swoole\Http2\Request` 对象会抛出 `TypeError`。
 
-    * **`Swoole\Http2\Request $request`**
-      * **功能**：发送 Swoole\Http2\Request 对象
-      * **默认值**：无
-      * **其它值**：无
+每项 Cookie 的 `name=value` 在 URL 编码前最多为 4096 字节。超过时 `send()` 抛出 `Swoole\Coroutine\Http2\Client\Exception`，错误码为 `SWOOLE_ERROR_INVALID_PARAMS`。
 
-  * **返回值**
+#### Swoole\Http2\Request
 
-    * 成功返回流的编号，编号为从`1`开始自增的奇数
-    * 失败返回`false`
+| 属性 | 默认值 | 用法 |
+| --- | --- | --- |
+| `method` | `'GET'` | 请求方法，发送表单时显式设置为 `'POST'` |
+| `path` | `'/'` | 以斜线开头的路径，可带查询字符串 |
+| `headers`、`cookies` | `null` | 请求头和 Cookie 键值数组 |
+| `data` | `''` | 字符串直接发送。数组编码为 `application/x-www-form-urlencoded` 并设置内容类型，方法保持不变 |
+| `pipeline` | `false` | 是否保留请求的发送端，供后续 `write()` 继续写入 |
+| `usePipelineRead` | `false` | 是否允许 `recv()` 分段返回该流的响应 |
 
-  * **提示**
+下例先发送两个请求，再按流标识收集响应。使用入门服务时输出 `Hello Swoole` 和 `item=42`。
 
-    * **Request对象**
+```php
+<?php
+use Swoole\Coroutine\Http2\Client;
+use Swoole\Http2\Request;
 
-      !> `Swoole\Http2\Request` 对象没有任何方法，通过设置对象属性来写入请求相关的信息。
+Swoole\Coroutine\run(function () {
+    $client = new Client('127.0.0.1', 9501);
+    if (!$client->connect()) {
+        throw new RuntimeException($client->errMsg, $client->errCode);
+    }
+    try {
+        $form = new Request();
+        $form->method = 'POST';
+        $form->path = '/upload';
+        $form->data = ['item' => 42];
+        $ids = [];
+        foreach ([new Request(), $form] as $request) {
+            $id = $client->send($request);
+            if ($id === false) {
+                throw new RuntimeException($client->errMsg, $client->errCode);
+            }
+            $ids[] = $id;
+        }
 
-      * `headers` 数组，`HTTP`头
-      * `method` 字符串，设置请求方法，如`GET`、`POST`
-      * `path` 字符串，设置`URL`路径，如`/index.php?a=1&b=2`，必须以/作为开始
-      * `cookies` 数组，设置`COOKIES`
-      * `data` 设置请求的`body`，如果为字符串时将直接作为`RAW form-data`进行发送
-      * `data` 为数组时，底层自动会打包为`x-www-form-urlencoded`格式的`POST`内容，并设置`Content-Type为application/x-www-form-urlencoded`
-      * `pipeline` 布尔型，如果设置为`true`，发送完`$request`后，不关闭`stream`，可以继续写入数据内容
-
-    * **pipeline**
-
-      * 默认`send`方法在发送请求之后，会结束当前的`Http2 Stream`，启用`pipeline`后，底层会保持`stream`流，可以多次调用`write`方法，向服务器发送数据帧，请参考`write`方法。
+        $bodies = [];
+        foreach ($ids as $_) {
+            $response = $client->recv(2.0);
+            if ($response === false) {
+                throw new RuntimeException($client->errMsg, $client->errCode);
+            }
+            if ($response->statusCode !== 200) {
+                throw new RuntimeException("Stream {$response->streamId} failed");
+            }
+            $bodies[$response->streamId] = $response->data;
+        }
+        echo $bodies[$ids[0]], $bodies[$ids[1]], PHP_EOL;
+    } finally {
+        $client->close();
+    }
+});
+```
 
 ### write()
-
-向服务器发送更多数据帧，可以多次调用write向同一个stream写入数据帧。
 
 ```php
 Swoole\Coroutine\Http2\Client->write(int $stream_id, mixed $data, bool $end_stream = false): bool
 ```
 
-  * **参数** 
+将字符串或 URL 编码的数组写入指定流。发送请求前须设置 `$request->pipeline = true`。最后一次写入时传入 `true` 结束**请求体**。响应仍可读取。反过来，若对端提前返回完整响应，尚未结束发送的流仍可能计入 `active_stream_num`。
 
-    * **`int $stream_id`**
-      * **功能**：流编号，由`send`方法返回
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`mixed $data`**
-      * **功能**：数据帧的内容，可以为字符串或数组
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`bool $end_stream`**
-      * **功能**：是否关闭流
-      * **默认值**：`false`
-      * **其它值**：`true`
-
-  * **使用示例**
+成功返回 `true`。流标识为负数时直接返回 `false`。连接建立后，如果指定的正数标识找不到对应的流，或该流未启用 `pipeline`、已经结束发送，写入会返回 `false` 并设置 `errCode` 为 `EINVAL`。同一流已有写入操作正在等待时返回 `false`，`errCode` 为 `EBUSY`。
 
 ```php
 <?php
@@ -218,100 +210,124 @@ Swoole\Coroutine\run(function () {
             throw new RuntimeException('Unable to send request');
         }
         $response = $client->recv(2.0);
-        if ($response !== false) {
-            echo $response->data, PHP_EOL;
+        if ($response === false) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
         }
+        if ($response->statusCode !== 200) {
+            throw new RuntimeException("Stream $id failed");
+        }
+        echo $response->data, PHP_EOL;
     } finally {
         $client->close();
     }
 });
 ```
 
-!> 如果要使用`write`分段发送数据帧，必须在`send`请求时将`$request->pipeline`设置为`true`  
-当发送`end`为`true`的数据帧之后，流将关闭，之后不能再调用`write`向此`stream`发送数据。
-
 ### recv()
-
-?> `v6.3.0` 起，可用 `$resp->trailers` 单独读取响应末尾的 HEADERS，未收到尾部字段时为 `null`。原有 `$resp->headers` 仍包含合并后的字段。
-
-
-接收请求。
-
-!> 调用此方法时会产生[协程调度](/coroutine?id=协程调度)
 
 ```php
 Swoole\Coroutine\Http2\Client->recv(float $timeout = 0): Swoole\Http2\Response|false
 ```
 
-超时或读取失败时返回 `false`。请在访问响应属性前先判断返回值。
+默认返回下一个已完成的响应。`$timeout` 单位为秒，`0` 沿用套接字读取超时。一次调用内收到控制帧不会重新开始计时。失败或超时返回 `false`，请先检查返回值。普通读取超时后，若连接和流仍存在，可再次接收。
 
-  * **参数** 
+#### Swoole\Http2\Response
 
-    * **`float $timeout`**
-      * **功能**：设置超时时间，参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：无
-      * **其它值**：无
+| 属性 | 含义 |
+| --- | --- |
+| `streamId` | 对应的请求流标识 |
+| `statusCode`、`errCode` | HTTP 状态和流错误码。流被重置时可能收到 `statusCode` 为 `-3` 的响应对象，`errCode` 为 HTTP/2 错误码 |
+| `headers`、`trailers` | 完整响应的 `headers` 包含合并后的尾部字段。自 `v6.3.0` 起也可通过 `trailers` 单独读取，缺失时为 `null` |
+| `cookies`、`set_cookie_headers` | 解析后的 Cookie 和原始 Set-Cookie 字段 |
+| `data` | 响应正文或当前片段，可能为 `null` |
+| `pipeline` | `true` 表示该流还有后续响应片段 |
 
-  * **返回值**
-
-成功后返回 Swoole\Http2\Response 对象
+在 `send()` 成功后，用以下片段读取完整响应并区分连接错误和流错误。
 
 ```php
-/**@var $resp Swoole\Http2\Response */
-var_dump($resp->statusCode); // 服务器发送的Http状态码，如200、502等
-var_dump($resp->headers); // 服务器发送的Header信息
-var_dump($resp->cookies); // 服务器设置的COOKIE信息
-var_dump($resp->set_cookie_headers); // 服务器端返回的原始COOKIE信息，包括了domain和path项
-var_dump($resp->data); // 服务器发送的响应包体
+$response = $client->recv(2.0);
+if ($response === false) {
+    throw new RuntimeException($client->errMsg, $client->errCode);
+}
+if ($response->statusCode === SWOOLE_HTTP_CLIENT_ESTATUS_SERVER_RESET) {
+    throw new RuntimeException("Stream {$response->streamId} reset", $response->errCode);
+}
+var_dump($response->statusCode, $response->headers, $response->trailers);
+echo $response->data ?? '';
 ```
 
-!> Swoole版本 < [v4.0.4](/version/bc?id=v404) 时，`data`属性是`body`属性；Swoole版本 < [v4.0.3](/version/bc?id=v403) 时，`headers`和`cookies`为单数形式。
-
 ### read()
-
-和`recv()`基本一致, 区别在于对于`pipeline`类型的响应, `read`可以分多次读取, 每次读取到部分的内容以节省内存或是尽快地接收到推送信息，而`recv`总是将所有帧拼接成一个完整响应后才会返回。
-
-!> 调用此方法时会产生[协程调度](/coroutine?id=协程调度)
 
 ```php
 Swoole\Coroutine\Http2\Client->read(float $timeout = 0): Swoole\Http2\Response|false
 ```
 
-超时或读取失败时返回 `false`。请在访问响应属性前先判断返回值。
+分段读取响应，超时和失败处理与 `recv()` 相同。`read()` 不要求请求启用 `pipeline`。也可在发送前设置 `$request->usePipelineRead = true`，让 `recv()` 对这个流分段返回。
 
-  * **参数** 
+每次读取可能得到新的对象。后续片段的 `statusCode` 可能为 `0`，`headers` 可能为 `null`。最后一段可以只有尾部字段。用 `pipeline` 判断是否读完，同时处理流重置。多流并发时还须按 `streamId` 分开保存状态。
 
-    * **`float $timeout`**
-      * **功能**：设置超时时间，参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：无
-      * **其它值**：无
+先停止占用 `9501` 端口的入门服务，再启动 [trailer() 示例服务器](/http_server?id=trailer)。下例只发送一个请求，输出 `one`、`two` 和 `200 2`。
 
-  * **返回值**
+```php
+<?php
+use Swoole\Coroutine\Http2\Client;
+use Swoole\Http2\Request;
 
-    成功后返回 Swoole\Http2\Response 对象
+Swoole\Coroutine\run(function () {
+    $client = new Client('127.0.0.1', 9501);
+    if (!$client->connect()) {
+        throw new RuntimeException($client->errMsg, $client->errCode);
+    }
+    try {
+        $request = new Request();
+        $request->usePipelineRead = true;
+        $id = $client->send($request);
+        if ($id === false) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
+        }
+        $status = 0;
+        do {
+            $part = $client->recv(2.0);
+            if ($part === false) {
+                throw new RuntimeException($client->errMsg, $client->errCode);
+            }
+            if ($part->statusCode < 0) {
+                throw new RuntimeException("Stream $id reset", $part->errCode);
+            }
+            $status = $part->statusCode ?: $status;
+            echo $part->data ?? '';
+        } while ($part->pipeline);
+        echo $status, ' ', $part->trailers['x-count'] ?? '-', PHP_EOL;
+    } finally {
+        $client->close();
+    }
+});
+```
+
+要改用 `read()`，去掉设置 `usePipelineRead` 的一行，将循环中的 `$client->recv(2.0)` 改为 `$client->read(2.0)`。
 
 ### goaway()
-
-GOAWAY帧用于启动连接关闭或发出严重错误状态信号。
 
 ```php
 Swoole\Coroutine\Http2\Client->goaway(int $error_code = SWOOLE_HTTP2_ERROR_NO_ERROR, string $debug_data = ''): bool
 ```
 
-### ping()
+向对端发送 GOAWAY。成功返回 `true`，失败返回 `false`。调试数据最多占对端最大帧载荷减去 8 字节，超过时产生警告并返回 `false`。
 
-PING帧是一种机制，用于测量来自发送方的最小往返时间，以及确定空闲连接是否仍然有效。
+收到对端的 GOAWAY 后，`serverLastStreamId` 保存对端公布的最后一个流标识。错误码为 `NO_ERROR` 时，客户端等待已接受的流完成。在此期间，新建流返回 `false` 并设置 `SWOOLE_ERROR_SESSION_CLOSING`。超出对端标识的未完成流可返回带 `SWOOLE_HTTP2_ERROR_REFUSED_STREAM` 的重置响应。收到非零错误码时关闭连接。
+
+### ping()
 
 ```php
 Swoole\Coroutine\Http2\Client->ping(): bool
 ```
 
-### close()
+发送 PING 帧。返回 `true` 表示发送成功。该方法不会等待对端确认，也不返回往返时间。未连接时返回 `false`。
 
-关闭连接。
+### close()
 
 ```php
 Swoole\Coroutine\Http2\Client->close(): bool
 ```
+
+关闭连接并丢弃待接收的响应。需要的响应应在关闭前读完。成功返回 `true`。未连接或已关闭时返回 `false`。

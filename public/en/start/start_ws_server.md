@@ -1,65 +1,47 @@
-# WebSocket Server
+# WebSocket server
 
-## Program Code
-
-Please write the following code into `websocketServer.php`.
+Save this code as `websocketServer.php`. The server listens on `127.0.0.1:9502`. It sends a welcome message on connection, then echoes each text message with a `server: ` prefix.
 
 ```php
-// Create a WebSocket Server object and listen on 127.0.0.1:9502.
-$ws = new Swoole\WebSocket\Server('127.0.0.1', 9502);
+<?php
+use Swoole\WebSocket\Frame;
+use Swoole\WebSocket\Server;
 
-// Listen to the WebSocket connection open event.
-$ws->on('Open', function ($ws, $request) {
-    $ws->push($request->fd, "hello, welcome\n");
+$ws = new Server('127.0.0.1', 9502);
+$ws->set(['worker_num' => 1]);
+$ws->on('open', function (Server $server, Swoole\Http\Request $request) {
+    $server->push($request->fd, "hello, welcome\n");
 });
-
-// Listen to the WebSocket message event.
-$ws->on('Message', function ($ws, $frame) {
+$ws->on('message', function (Server $server, Frame $frame) {
     echo "Message: {$frame->data}\n";
-    $ws->push($frame->fd, "server: {$frame->data}");
+    $server->push($frame->fd, "server: {$frame->data}");
 });
-
-// Listen to the WebSocket connection close event.
-$ws->on('Close', function ($ws, $fd) {
+$ws->on('close', function (Server $server, int $fd) {
     echo "client-{$fd} is closed\n";
 });
-
 $ws->start();
 ```
 
-* When the client sends a message to the server, the server triggers the `onMessage` event callback.
-* The server can use `$server->push()` to send a message to a specific client (identified by `$fd`).
-
-## Running the Program
+## Running the server
 
 ```shell
 php websocketServer.php
 ```
 
-You can test it using the Chrome browser with the following JavaScript code:
+Leave the server running. Run the [coroutine client example](/coroutine_client/http_client?id=upgrade) in another terminal, or run the following code on a browser page that allows local WebSocket connections. The client receives `hello, welcome` and `server: hello` in order, then closes.
 
 ```javascript
-var wsServer = 'ws://127.0.0.1:9502';
-var websocket = new WebSocket(wsServer);
-websocket.onopen = function (evt) {
-	console.log("Connected to WebSocket server.");
+const socket = new WebSocket('ws://127.0.0.1:9502/');
+socket.onopen = () => socket.send('hello');
+socket.onmessage = (event) => {
+    console.log(event.data);
+    if (event.data === 'server: hello') {
+        socket.close();
+    }
 };
-
-websocket.onclose = function (evt) {
-	console.log("Disconnected");
-};
-
-websocket.onmessage = function (evt) {
-	console.log('Retrieved data from server: ' + evt.data);
-};
-
-websocket.onerror = function (evt, e) {
-	console.log('Error occurred: ' + evt.data);
-};
+socket.onerror = (event) => console.error(event);
 ```
 
 ## Comet
 
-In addition to providing WebSocket functionality, the WebSocket server can also handle HTTP long connections. By adding an [onRequest](/http_server?id=on) event listener, it can implement the Comet solution for HTTP long polling.
-
-!> For detailed usage, refer to [Swoole\WebSocket](/websocket_server).
+The same server can handle regular HTTP requests, including long polling, through [onRequest](/http_server?id=on). See [WebSocket\Server](/websocket_server) for more examples.
