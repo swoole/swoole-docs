@@ -1,22 +1,30 @@
 # Swoole\Async\Client
 
-`Swoole\Async\Client`以下简称`Client`，是一个异步非阻塞的`TCP/UDP/UnixSocket`网络客户端，异步客户端需要设置事件回调函数，而不是同步等待。
-
-- 异步客户端是`Swoole\Client`的子类，可调用部分同步阻塞客户端的方法  
-- 仅在 `6.0` 或以上版本可用
-
+自 `v6.0` 起，`Async\Client` 提供基于事件回调的 TCP、UDP 和 Unix 域套接字客户端。它继承自 [Client](/client)，可使用父类的 `set()`、`send()`、`sendfile()` 等方法。接收数据时注册 `receive` 回调。
 
 ## 完整示例
 
-先启动 [TCP 服务器](/start/start_tcp_server)，再运行此脚本。
+先启动 [TCP 服务器](/start/start_tcp_server)。示例使用换行符分包，收到一条响应后关闭连接。`connect()` 限制建连时间，另用定时器限制等待响应的时间。
 
 ```php
 <?php
 use Swoole\Async\Client;
+use Swoole\Event;
+use Swoole\Timer;
 
 $client = new Client(SWOOLE_SOCK_TCP);
-$client->on('connect', function (Client $client) {
-    $client->send("hello world\n");
+$client->set(['open_eof_split' => true, 'package_eof' => "\n"]);
+$timer = null;
+$client->on('connect', function (Client $client) use (&$timer) {
+    $timer = Timer::after(2000, function () use ($client, &$timer) {
+        $timer = null;
+        echo "response timeout\n";
+        $client->close();
+    });
+    $request = "hello world\n";
+    if ($client->send($request) !== strlen($request)) {
+        $client->close();
+    }
 });
 $client->on('receive', function (Client $client, string $data) {
     echo $data;
@@ -25,59 +33,43 @@ $client->on('receive', function (Client $client, string $data) {
 $client->on('error', function (Client $client) {
     echo "Connection failed: {$client->errCode}\n";
 });
-$client->on('close', function (Client $client) {
+$client->on('close', function (Client $client) use (&$timer) {
+    if ($timer !== null) {
+        Timer::clear($timer);
+        $timer = null;
+    }
     echo "closed\n";
 });
-$client->connect('127.0.0.1', 9501, 1.0);
-Swoole\Event::wait();
+if (!$client->connect('127.0.0.1', 9501, 1.0)) {
+    echo "connect() returned false\n";
+}
+Event::wait();
 ```
 
 ## 方法
 
-本页仅列出与 `Swoole\Client` 存在差异的方法，子类未修改的方法，请参考[同步阻塞客户端](client.md)。
-
 ### __construct()
-
-构造方法，参考父类构造方法
 
 ```php
 Swoole\Async\Client->__construct(int $type)
 ```
 
-> 异步客户端的第二个参数必须为`true`
+仅传入套接字类型，如 `SWOOLE_SOCK_TCP` 或 `SWOOLE_SOCK_UDP`。无效类型抛出 `TypeError`。需要从连接开始使用 TLS 时可传 `SWOOLE_SOCK_TCP | SWOOLE_SSL`。
 
 ### on()
-
-注册`Client`的事件回调函数。
 
 ```php
 Swoole\Async\Client->on(string $host, callable $callback): bool
 ```
 
-签名中的 `$host` 表示事件名，如 `connect`、`receive`、`error` 或 `close`。
+签名中的 `$host` 是事件名。必须传入完整名称，不区分大小写。重复注册同一事件会替换旧回调。注册成功返回 `true`，未知事件名触发警告并返回 `false`。
 
-!> 重复调用`on`方法时会覆盖上一次的设定
+| 套接字 | `connect()` 前必须注册 | 可选事件 |
+| --- | --- | --- |
+| 流式（TCP、TCP6、Unix 流） | `connect`、`receive`、`error`、`close` | `bufferFull`、`bufferEmpty` |
+| 数据报（UDP、UDP6、Unix 数据报） | `receive` | `connect`、`error`、`close` |
 
-  * **参数**
-
-    * `string $host`
-
-      * 功能：回调事件名称，大小写不敏感
-      * 默认值：无
-      * 其它值：无
-
-    * `callable $callback`
-
-      * 功能：回调函数
-      * 默认值：无
-      * 其它值：无
-
-      !> 可以是函数名的字符串，类静态方法，对象方法数组，匿名函数 参考[此节](/learn?id=四种设置回调函数的方式)。
-  
-  * **返回值**
-
-    * 返回`true`表示操作成功，返回`false`表示操作失败。
-
+!> 已注册部分回调但缺少必需事件时，`connect()` 会触发致命错误。UDP 需要事件循环接收响应时也要注册 `connect`，底层在这个分支加入读事件。
 
 ### connect()
 
@@ -85,7 +77,43 @@ Swoole\Async\Client->on(string $host, callable $callback): bool
 Swoole\Async\Client->connect(string $host, int $port = 0, float $timeout = 0.5, int $sock_flag = 0): bool
 ```
 
-先用 `on()` 注册回调。`true` 表示已发起连接，连接结果由 `connect` 或 `error` 回调通知。立即失败返回 `false`。
+流式套接字返回 `true` 表示连接已发起，成功后在 `connect` 回调中发送数据。`$timeout` 以秒为单位，默认 `0.5`。请检查立即返回的 `false`，并注册 `error` 处理连接错误。某些路径可能在返回前就已调用 `error`，清理逻辑应避免重复执行。
+
+普通 UDP 不执行握手。`connect` 回调可能在方法返回前执行。第四个参数传 `1` 可关联指定对端。以下示例配合 [UDP 服务器](/start/start_udp_server) 运行，输出 `Server: ping`。
+
+```php
+<?php
+use Swoole\Async\Client;
+use Swoole\Event;
+use Swoole\Timer;
+
+$client = new Client(SWOOLE_SOCK_UDP);
+$client->on('connect', function (Client $client) {
+    if ($client->send('ping') === false) {
+        $client->close();
+    }
+});
+$client->on('receive', function (Client $client, string $data) {
+    echo $data, PHP_EOL;
+    $client->close();
+});
+$timer = Timer::after(2000, function () use ($client) {
+    if ($client->isConnected()) {
+        echo "response timeout\n";
+        $client->close();
+    }
+});
+$client->on('close', function (Client $client) use ($timer) {
+    if (Timer::exists($timer)) {
+        Timer::clear($timer);
+    }
+});
+if (!$client->connect('127.0.0.1', 9502, 1.0, 1)) {
+    Timer::clear($timer);
+    echo "connect() returned false\n";
+}
+Event::wait();
+```
 
 ### close()
 
@@ -93,95 +121,132 @@ Swoole\Async\Client->connect(string $host, int $port = 0, float $timeout = 0.5, 
 Swoole\Async\Client->close(bool $force = false): bool
 ```
 
-关闭连接。传入 `true` 强制关闭持久连接。成功返回 `true`，失败返回 `false`。
+关闭连接或取消正在进行的连接，成功返回 `true`。没有连接时触发警告并返回 `false`。`$force` 保留父类签名，异步连接不进入同步客户端的持久连接池。释放后 `sock` 重置为 `-1`。
 
 ### isConnected()
-判断当前客户端是否已与服务端建立了连接。
 
 ```php
 Swoole\Async\Client->isConnected(): bool
 ```
 
-* 返回`true`表示已连接，返回`false`表示未连接
+返回本地连接状态。UDP 返回 `true` 不能说明对端在线。
 
 ### sleep()
-
-暂时停止接收数据，调用后将从事件循环中移出，不再触发数据接收事件，除非调用`wakeup()`方法恢复。
 
 ```php
 Swoole\Async\Client->sleep(): bool
 ```
 
-* 返回`true`表示操作成功，返回`false`表示操作失败
+暂停监听读事件，保留待处理的写事件。成功返回 `true`，失败返回 `false`。别名为 `pause()`。
+
+### pause()
+
+```php
+Swoole\Async\Client->pause(): bool
+```
+
+与 `sleep()` 等价。暂停后可从定时器或其他回调中恢复读取。
 
 ### wakeup()
-
-恢复接收数据，调用后将加入事件循环。
 
 ```php
 Swoole\Async\Client->wakeup(): bool
 ```
 
-* 返回`true`表示操作成功，返回`false`表示操作失败
+恢复监听读事件，成功返回 `true`，失败返回 `false`。别名为 `resume()`。
 
+### resume()
+
+```php
+Swoole\Async\Client->resume(): bool
+```
+
+与 `wakeup()` 等价。下面的片段替换本页 TCP 示例中的 `connect` 回调，保留其他回调。暂停读取期间仍可发送，50 毫秒后恢复读取。
+
+```php
+$client->on('connect', function (Swoole\Async\Client $client) use (&$timer) {
+    $timer = Swoole\Timer::after(2000, function () use ($client, &$timer) {
+        $timer = null;
+        $client->close();
+    });
+    if (!$client->pause() || $client->send("hello world\n") === false) {
+        $client->close();
+        return;
+    }
+    Swoole\Timer::after(50, function () use ($client) {
+        if ($client->isConnected() && !$client->resume()) {
+            $client->close();
+        }
+    });
+});
+```
 
 ### enableSSL()
-
-动态开启`SSL/TLS`加密，一般用于`startTLS`客户端。在连接建立后先发送明文数据，然后再开启加密传输。
 
 ```php
 Swoole\Async\Client->enableSSL(?callable $onSslReady = null): bool
 ```
 
-* 此函数只能在`connect`成功之后被调用
-* 异步客户端必须设置`$onSslReady`，在`SSL`握手完成后回调此函数
-* 返回`true`表示操作成功，返回`false`表示操作失败
+在已建立的明文 TCP 连接上发起 TLS 握手，服务端也必须切换到 TLS。成功发起返回 `true`，请在 `$onSslReady` 回调中发送加密数据。握手完成后执行该回调，不会再次调用 `connect` 回调。
+
+尽管签名允许省略参数，异步客户端必须提供有效回调。省略时抛出 `Swoole\Exception`，错误码为 `SWOOLE_ERROR_INVALID_PARAMS`。已提供回调但尚未连接时发出警告并返回 `false`。同步客户端的调用方式见 [Client::enableSSL()](/client?id=enablessl)。
 
 ## 回调事件
 
 ### connect
-在连接建立后触发，若设置了`HTTP`或`Socks5`代理和`SSL`隧道加密，则在代理握手完成且`SSL`加密握手完成后触发。
 
-```php
-$client->on("connect", function(Swoole\Async\Client $client) {
-    Assert::true($client->isConnected());    
-});
-```
+参数为客户端对象。流式连接建立后触发。使用代理或在构造时启用 TLS 时，等待相应握手完成。
 
-在此事件回调后使用`isConnected()`判断将返回`true`
+### error
 
-
-### error 
-在连接建立失败后触发，可获取读取`$client->errCode`获取错误信息。
-```php
-$client->on("error", function(Swoole\Async\Client $client) {
-    var_dump($client->errCode);  
-});
-```
-
-- 请注意`connect`和`error`只会触发其中之一，连接建立成功或失败，只能存在一个结果
-- `Client::connect()`可能会直接返回`false`，表示连接失败，这时将不会执行`error`回调，请务必检查`connect`调用返回值
-- `error`事件是异步结果，从发起连接到`error`事件触发中间会存在一定`IO`等待时间
-- `connect`返回失败表示立即失败，此错误由操作系统直接触发，中间不存在任何`IO`等待时间
+参数为客户端对象。连接失败时读取 `$client->errCode`。底层会释放本次连接，在回调内再次调用 `close()` 返回 `false`。
 
 ### receive
-接收到数据后触发
 
-```php
-$client->on("receive", function(Swoole\Async\Client $client, string $data){
-    var_dump(strlen($data));
-});
-```
-
-- 若未设置任何协议，例如`EOF`或`LENGTH`，最大返回数据长度为`64K`
-- 若设置了协议处理参数，最大数据长度为`package_max_length`参数设置，默认为`2M`
-- `$data`一定不为空，如果收到了系统错误或者连接关闭，将触发`close`事件
+参数为客户端对象和数据字符串。TCP 原始读取可能只收到一条消息的一部分，或同时收到多条消息。需要按包回调时请设置[协议解析](/client?id=协议解析)。UDP 的空数据报可以传入空字符串。
 
 ### close
-连接关闭时触发
+
+参数为客户端对象。连接关闭时用于清理定时器等资源。回调返回后底层释放套接字。
+
+### bufferFull
+
+流式客户端发送后，待发送字节数达到 `buffer_high_watermark` 时触发，参数为客户端对象。未指定高水位或设置为 `0` 时，注册此事件后默认采用套接字缓冲区大小的 `80%`。连接建立后仍可注册。回调中应暂停生产新数据。
+
+### bufferEmpty
+
+触发过 `bufferFull` 后，发送队列降至 `buffer_low_watermark` 或更低时触发，参数为客户端对象。低水位默认 `0`。建议同时注册两个事件并将低水位设得比高水位小。在 `bufferEmpty` 中恢复发送。
+
+以下片段替换本页 TCP 示例中的 `connect` 回调。配套服务应接受连接后先暂停读取，再持续读到连接关闭。示例最多尝试发送 256 个 16 KiB 数据块。达到高水位时停止写入，回落到低水位时输出 `drained` 并结束演示。若系统缓冲区能容纳全部数据，可能不会触发高水位。
 
 ```php
-$client->on("close", function(Swoole\Async\Client $client) {
-    echo "close";
+$client->set([
+    'socket_buffer_size' => 262144,
+    'buffer_high_watermark' => 131072,
+    'buffer_low_watermark' => 32768,
+]);
+$paused = false;
+$client->on('bufferFull', function (Swoole\Async\Client $client) use (&$paused) {
+    $paused = true;
+    echo "paused\n";
+});
+$client->on('bufferEmpty', function (Swoole\Async\Client $client) {
+    echo "drained\n";
+    $client->close();
+});
+$client->on('connect', function (Swoole\Async\Client $client) use (&$paused, &$timer) {
+    $timer = Swoole\Timer::after(3000, function () use ($client, &$timer) {
+        $timer = null;
+        $client->close();
+    });
+    $chunk = str_repeat('A', 16384);
+    for ($i = 0; $i < 256 && !$paused; $i++) {
+        if ($client->send($chunk) !== strlen($chunk)) {
+            break;
+        }
+    }
+    if (!$paused) {
+        $client->close();
+    }
 });
 ```
