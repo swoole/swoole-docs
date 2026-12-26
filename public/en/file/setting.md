@@ -16,8 +16,9 @@ if (defined('SWOOLE_IOURING_DEFAULT')) {
     $options['iouring_flag'] = SWOOLE_IOURING_DEFAULT;
 }
 swoole_async_set($options);
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_FILE]);
 Swoole\Coroutine\run(function () {
-    var_dump(Swoole\Coroutine\System::readFile(__FILE__) !== false);
+    var_dump(file_get_contents(__FILE__) !== false);
 });
 ```
 
@@ -39,11 +40,11 @@ Idle time before an extra worker can exit. Defaults to one second.
 
 ### iouring_entries
 
-The io_uring queue depth defaults to `8192`. Swoole rounds positive values up to a power of two with a minimum of `64`. Excessively large values can prevent queue initialization.
+The io_uring submission queue depth. Omitting this option or passing a nonpositive value uses the default of `8192`. Positive values round up to a power of two with a minimum of `64`. For example, `65` requests `128` entries. An oversized queue can fail to initialize.
 
 ### iouring_workers
 
-A positive value sets the limits for both kernel worker categories through `io_uring_register_iowq_max_workers()`. Omitting it or passing `0` leaves the limits to the kernel.
+A positive value sets separate limits for bounded and unbounded kernel io-wq workers. For example, `16` passes `[16, 16]` to `io_uring_register_iowq_max_workers()`. Omitting the option or passing a nonpositive value leaves both limits to the kernel. This option is independent of `aio_worker_num`.
 
 ### iouring_flag
 

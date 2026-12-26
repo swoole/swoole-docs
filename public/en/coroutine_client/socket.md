@@ -712,87 +712,56 @@ Swoole\Coroutine\Socket->recvWithBuffer(int $length = 65536, float $timeout = 0)
 ```
 ### recvfrom()
 
-Receive data and set the address and port of the source host. Used for `SOCK_DGRAM` type of `socket`.
-
-!> This method will cause [coroutine scheduling](/coroutine?id=coroutine-scheduling), the underlying will suspend the current coroutine immediately and listen for readable events. When a readable event is triggered, the data is received and the `recvfrom` system call is executed to obtain the data packet.
-
 ```php
 Swoole\Coroutine\Socket->recvfrom(mixed &$peername, float $timeout = 0): string|false
 ```
 
-* **Parameters**
+Receive one datagram. The `$peername` argument is passed by reference. On a successful UDP receive, the method returns the payload and sets `$peername['address']` and `$peername['port']` to the sender's address and port. An empty datagram returns an empty string and still updates the sender information.
 
-    * **`array $peername`**
-        * **Function**: The address and port of the peer, reference type. 【Set to an array containing `address` and `port` when the function returns successfully】
-        * **Default Value**: None
-        * **Other Values**: None
+The timeout is in seconds. The default of `0` uses the socket's read timeout. A timeout or failure returns `false`, sets `errCode` and leaves `$peername` unchanged. Check the return value before reading the sender information.
 
-    * **`float $timeout`**
-        * **Function**: Set the timeout. 【If no data is returned within the specified time, the `recvfrom` method will return `false`】
-        * **Unit**: Seconds 【Supports floating point numbers, e.g., `1.5` means `1s` + `500ms`】
-        * **Default Value**: Refer to [client timeout rules](/coroutine_client/init?id=timeout-rules)
-        * **Other Values**: None
-
-* **Return Value**
-
-    * If data is successfully received, return the data content and set `$peername` as an array
-    * If failed, return `false`, set the `errCode` property, and do not modify the content of `$peername`
-
-* **Example**
+This example sends an empty UDP datagram over loopback, then waits for a second one. The OS assigns the port.
 
 ```php
+<?php
 use Swoole\Coroutine;
-use function Swoole\Coroutine\run;
+use Swoole\Coroutine\Socket;
 
-run(function () {
-    $socket = new Coroutine\Socket(AF_INET, SOCK_DGRAM, 0);
-    $socket->bind('127.0.0.1', 9601);
-    while (true) {
+Coroutine\run(function () {
+    $receiver = new Socket(AF_INET, SOCK_DGRAM, 0);
+    $sender = new Socket(AF_INET, SOCK_DGRAM, 0);
+    try {
+        if (!$receiver->bind('127.0.0.1', 0)) {
+            throw new RuntimeException($receiver->errMsg);
+        }
+        $port = $receiver->getsockname()['port'];
+        if ($sender->sendto('127.0.0.1', $port, '') === false) {
+            throw new RuntimeException($sender->errMsg);
+        }
         $peer = null;
-        $data = $socket->recvfrom($peer);
-        echo "[Server] recvfrom[{$peer['address']}:{$peer['port']}] : $data\n";
-        $socket->sendto($peer['address'], $peer['port'], "Swoole: $data");
+        $data = $receiver->recvfrom($peer, 1);
+        var_dump($data === '' && $peer['address'] === '127.0.0.1');
+        $previous = $peer;
+        var_dump($receiver->recvfrom($peer, 0.01) === false && $peer === $previous);
+    } finally {
+        $sender->close();
+        $receiver->close();
     }
 });
 ```
+
+Both checks should print `bool(true)`.
+
 ### sendto()
-
-Send data to the specified address and port. Used for `SOCK_DGRAM` type of `socket`.
-
-!> This method does not have coroutine scheduling, the underlying method will immediately call `sendto` to send data to the target host. This method does not monitor for write availability. `sendto` may return `false` due to a full buffer, so you need to handle it yourself or use the `send` method.
 
 ```php
 Swoole\Coroutine\Socket->sendto(string $addr, int $port, string $data): int|false
 ```
 
-  * **Parameters** 
+Send one datagram through a `SOCK_DGRAM` socket. IPv4 and IPv6 sockets accept IP addresses or hostnames. Hostnames are resolved for the socket's address family. For Unix datagram sockets, pass the path and port `0`. Both name resolution and waiting for a write can suspend the coroutine.
 
-    * **`string $addr`**
-      * **Description**：IP address of the target host or unixSocket path【`sendto` does not support domain names. When using `AF_INET` or `AF_INET6`, a valid IP address must be passed, otherwise, the send will fail】
-      * **Default**：N/A
-      * **Other values**：N/A
+Returns the byte count on success, including `0` for an empty datagram. Failure returns `false` and updates `errCode`. Test with `=== false`. See [recvfrom()](/coroutine_client/socket?id=recvfrom) for a round trip.
 
-    * **`int $port`**
-      * **Description**：Port of the target host【Set to `0` when sending broadcasts】
-      * **Default**：N/A
-      * **Other values**：N/A
-
-    * **`string $data`**
-      * **Description**：Data to send【Can be text or binary content. Note that the maximum length of the sent package for `SOCK_DGRAM` is `64K`】
-      * **Default**：N/A
-      * **Other values**：N/A
-
-  * **Return Value** 
-
-    * Returns the number of bytes sent on success
-    * Returns `false` on failure and sets the `errCode` property
-
-  * **Example** 
-
-```php
-$socket = new Swoole\Coroutine\Socket(AF_INET, SOCK_DGRAM, 0);
-$socket->sendto('127.0.0.1', 9601, 'Hello');
-```
 ### getsockname()
 
 Obtain the address and port information of the socket.

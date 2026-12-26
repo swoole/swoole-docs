@@ -89,33 +89,35 @@ Swoole\Thread::getId(): int
 Swoole\Thread::getArguments(): ?array
 ```
 
-主线程返回 `null`。以脚本为入口的子线程可通过此方法取得构造时传入的参数。以下示例将同一文件用作主线程和子线程的入口。
+脚本入口通过此方法读取构造时传入的参数。主线程和没有传入参数的子线程都可能得到 `null`。同一脚本兼作主线程和子线程入口时，使用 `Thread::getInfo()['is_main_thread']` 区分它们，避免子线程再次创建线程。
 
 ```php
 <?php
 use Swoole\Thread;
 
-$args = Thread::getArguments();
-if ($args !== null) {
-    echo $args[0], PHP_EOL;
+if (!Thread::getInfo()['is_main_thread']) {
+    var_dump(Thread::getArguments());
     return;
 }
-$worker = new Thread(__FILE__, 'child');
-$worker->join();
-echo "main\n";
+(new Thread(__FILE__))->join();
+(new Thread(__FILE__, 'child'))->join();
 ```
 
+第一个子线程输出 `NULL`，第二个输出只含 `'child'` 的数组。
+
 ### getInfo()
-静态方法，获取当前多线程环境的信息。
 
 ```php
 Swoole\Thread::getInfo(): array
 ```
-返回数组信息如下：
 
-- `is_main_thread`：当前的线程是否为主线程
-- `is_shutdown`：线程是否已关闭
-- `thread_num`：当前活跃的线程数量
+| 键 | 含义 |
+| --- | --- |
+| `is_main_thread` | 调用者是否为主线程 |
+| `is_shutdown` | PHP 线程资源管理器是否已关闭 |
+| `thread_num` | 当前活跃线程数，包括主线程 |
+
+检查某个子线程是否还在运行时使用 [isAlive()](/thread/info?id=isalive)。
 
 ### activeCount()
 静态方法，获取当前活跃的线程数量
@@ -127,13 +129,12 @@ Swoole\Thread::activeCount(): int
     * 返回`int`类型的整数，表示当前活跃的线程数量，此方法返回值始终为大于或等于`1`的整数
 
 ### yield()
-静态方法，让出当前线程的执行时间片。调用后当前线程会被挂起，等待操作系统调度器会优先执行其他线程，
-等待下一个周期时重新分配时间片给当前线程。
 
 ```php
 Swoole\Thread::yield(): void
 ```
 
+提示操作系统调度其他可运行的线程。当前线程可能立即继续执行。需要等待子线程退出时请调用 [join()](/thread/info?id=join)。
 
 ### getPriority()
 静态方法，获取当前线程调度的信息
@@ -167,29 +168,39 @@ var_dump(Thread::setPriority($current['priority'], $current['policy']));
 ```
 
 ### getAffinity()
-静态方法，获取当前线程`CPU`亲缘性
 
 ```php
 Swoole\Thread::getAffinity(): array
 ```
-返回值为数组，元素为`CPU`核数，例如：`[0, 1, 3, 4]` 表示此线程将被调度到`CPU`的`0/1/3/4`核心运行
+
+返回当前线程允许使用的 CPU 编号列表。编号可能不连续，也不一定从 `0` 开始。仅在支持 CPU 亲和性的构建中提供 `getAffinity()` 和 `setAffinity()`。
 
 ### setAffinity()
-静态方法，设置当前线程`CPU`亲缘性
 
 ```php
 Swoole\Thread::setAffinity(array $cpu_settings): bool
 ```
 
-* **参数**
-    * `array $cpu_settings`
-        * 功能：`CPU`核心的列表，例如`[0, 1, 3, 4]`
-        * 默认值：无。
-        * 其它值：无。
+为当前线程设置允许使用的 CPU，成功返回 `true`。空数组返回 `false`。编号无效、列表过长或系统调用失败时，会发出警告并返回 `false`。
 
-* **返回值**
-    * 成功返回`true`
-    * 失败返回`false`，使用`swoole_last_error()`获取错误信息
+下面的示例临时绑定到列表中的第一个 CPU，并在退出时恢复原来的设置。
+
+```php
+<?php
+use Swoole\Thread;
+
+if (!method_exists(Thread::class, 'getAffinity')) {
+    exit("CPU affinity unavailable\n");
+}
+$cpus = Thread::getAffinity();
+if ($cpus && Thread::setAffinity([$cpus[0]])) {
+    try {
+        var_dump(Thread::getAffinity() === [$cpus[0]]);
+    } finally {
+        Thread::setAffinity($cpus);
+    }
+}
+```
 
 ### setName()
 静态方法，设置当前线程的名称。在使用`ps`和`gdb`等工具查看和调试时，提供更友好的显示方式。
@@ -222,15 +233,12 @@ $ ps -T -p 2226813
 ```
 
 ### getNativeId()
-获取线程线程的系统 `ID`，将返回一个整数，类似于进程的 `PID`。
 
 ```php
 Swoole\Thread::getNativeId(): int
 ```
 
-此函数在`Linux`系统会调用`gettid()`系统调用，获取一个类似于操作系统线程`ID`，是一个短整数。当进程线程销毁时可能会被操作系统服用。
-
-此`ID`可以用于`gdb`、`strace`调试，例如`gdb -p $tid`。另外还可以读取`/proc/{PID}/task/{ThreadNativeId}`获取线程的执行信息。
+返回操作系统分配给当前线程的 ID。在 Linux 上，该值来自 `gettid()`，可用于定位 `/proc/<pid>/task/<tid>`。线程结束后，系统可以复用此编号。参见 [getId()](/thread/info?id=getid)。
 
 ## 属性
 

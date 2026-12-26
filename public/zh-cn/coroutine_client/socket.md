@@ -741,88 +741,55 @@ Swoole\Coroutine\Socket->recvWithBuffer(int $length = 65536, float $timeout = 0)
 
 ### recvfrom()
 
-接收数据，并设置来源主机的地址和端口。用于`SOCK_DGRAM`类型的`socket`。
-
-!> 此方法会引起[协程调度](/coroutine?id=协程调度)，底层会立即挂起当前协程，并监听可读事件。可读事件触发，收到数据后执行`recvfrom`系统调用获取数据包。
-
 ```php
 Swoole\Coroutine\Socket->recvfrom(mixed &$peername, float $timeout = 0): string|false
 ```
 
-* **参数**
+接收一个数据报。`$peername` 按引用传递。接收 UDP 数据报成功时，返回内容并将来源地址和端口写入 `$peername['address']` 和 `$peername['port']`。空数据报返回空字符串，仍会更新来源信息。
 
-    * **`array $peername`**
-        * **功能**：对端地址和端口，引用类型。【函数成功返回时会设置为数组，包括`address`和`port`两个元素】
-        * **默认值**：无
-        * **其它值**：无
+`$timeout` 单位为秒，默认 `0` 使用套接字的读取超时。超时或失败返回 `false`，设置 `errCode` 并保留 `$peername` 原值。请先检查返回值，再读取来源信息。
 
-    * **`float $timeout`**
-        * **功能**：设置超时时间【在规定的时间内未返回数据，`recvfrom`方法会返回`false`】
-        * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-        * **默认值**：参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-        * **其它值**：无
-
-* **返回值**
-
-    * 成功接收数据，返回数据内容，并设置`$peername`为数组
-    * 失败返回`false`，并设置`errCode`属性，不修改`$peername`的内容
-
-* **示例**
+以下示例在本机发送一个空 UDP 数据报，再等待第二个数据报。端口由系统分配。
 
 ```php
+<?php
 use Swoole\Coroutine;
-use function Swoole\Coroutine\run;
+use Swoole\Coroutine\Socket;
 
-run(function () {
-    $socket = new Coroutine\Socket(AF_INET, SOCK_DGRAM, 0);
-    $socket->bind('127.0.0.1', 9601);
-    while (true) {
+Coroutine\run(function () {
+    $receiver = new Socket(AF_INET, SOCK_DGRAM, 0);
+    $sender = new Socket(AF_INET, SOCK_DGRAM, 0);
+    try {
+        if (!$receiver->bind('127.0.0.1', 0)) {
+            throw new RuntimeException($receiver->errMsg);
+        }
+        $port = $receiver->getsockname()['port'];
+        if ($sender->sendto('127.0.0.1', $port, '') === false) {
+            throw new RuntimeException($sender->errMsg);
+        }
         $peer = null;
-        $data = $socket->recvfrom($peer);
-        echo "[Server] recvfrom[{$peer['address']}:{$peer['port']}] : $data\n";
-        $socket->sendto($peer['address'], $peer['port'], "Swoole: $data");
+        $data = $receiver->recvfrom($peer, 1);
+        var_dump($data === '' && $peer['address'] === '127.0.0.1');
+        $previous = $peer;
+        var_dump($receiver->recvfrom($peer, 0.01) === false && $peer === $previous);
+    } finally {
+        $sender->close();
+        $receiver->close();
     }
 });
 ```
 
+两次检查都应输出 `bool(true)`。
+
 ### sendto()
-
-向指定的地址和端口发送数据。用于`SOCK_DGRAM`类型的`socket`。
-
-!> 此方法没有[协程调度](/coroutine?id=协程调度)，底层会立即调用`sendto`向目标主机发送数据。此方法不会监听可写，`sendto`可能会因为缓存区已满而返会`false`，需要自行处理，或者使用`send`方法。
 
 ```php
 Swoole\Coroutine\Socket->sendto(string $addr, int $port, string $data): int|false
 ```
 
-  * **参数** 
+通过 `SOCK_DGRAM` 套接字发送一个数据报。IPv4 和 IPv6 套接字接受 IP 地址或主机名。传入主机名时会尝试解析对应地址族的地址。Unix 域数据报套接字使用路径，端口传 `0`。名称解析和等待写入都可能挂起当前协程。
 
-    * **`string $addr`**
-      * **功能**：目标主机的`IP`地址或[unixSocket](/learn?id=什么是IPC)路径【`sendto`不支持域名，使用`AF_INET`或`AF_INET6`时，必须传入合法的`IP`地址，否则发送会返回失败】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`int $port`**
-      * **功能**：目标主机的端口【发送广播时可以为`0`】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`string $data`**
-      * **功能**：发送的数据【可以为文本或二进制内容，请注意`SOCK_DGRAM`发送包的最大长度为`64K`】
-      * **默认值**：无
-      * **其它值**：无
-
-  * **返回值** 
-
-    * 发送成功返回发送的字节数
-    * 发送失败返回`false`，并设置`errCode`属性
-
-  * **示例** 
-
-```php
-$socket = new Swoole\Coroutine\Socket(AF_INET, SOCK_DGRAM, 0);
-$socket->sendto('127.0.0.1', 9601, 'Hello');
-```
+成功返回发送的字节数。空数据报成功时返回 `0`。失败返回 `false` 并更新 `errCode`。请用 `=== false` 判断失败。参见 [recvfrom()](/coroutine_client/socket?id=recvfrom) 的收发示例。
 
 ### getsockname()
 

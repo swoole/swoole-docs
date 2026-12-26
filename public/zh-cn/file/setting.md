@@ -16,8 +16,9 @@ if (defined('SWOOLE_IOURING_DEFAULT')) {
     $options['iouring_flag'] = SWOOLE_IOURING_DEFAULT;
 }
 swoole_async_set($options);
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_FILE]);
 Swoole\Coroutine\run(function () {
-    var_dump(Swoole\Coroutine\System::readFile(__FILE__) !== false);
+    var_dump(file_get_contents(__FILE__) !== false);
 });
 ```
 
@@ -39,11 +40,11 @@ Swoole\Coroutine\run(function () {
 
 ### iouring_entries
 
-io_uring 队列深度。默认值为 `8192`。指定正数时，Swoole 从 `64` 开始向上取整到足以容纳该值的最小二次幂。设置过大可能导致队列初始化失败。
+io_uring 提交队列深度。省略或传入非正数时使用默认值 `8192`。正数从 `64` 起向上取整为二次幂，例如 `65` 对应 `128`。队列过大可能导致初始化失败。
 
 ### iouring_workers
 
-为正数时，使用 `io_uring_register_iowq_max_workers()` 设置内核的两类工作线程上限。省略或传入 `0` 时不调用该接口，由内核管理。
+正数分别设置内核 io-wq 的有界和无界工作线程上限。例如 `16` 表示向 `io_uring_register_iowq_max_workers()` 传入 `[16, 16]`。省略或传入非正数时不调用该接口，由内核管理。此项独立于 `aio_worker_num`。
 
 ### iouring_flag
 

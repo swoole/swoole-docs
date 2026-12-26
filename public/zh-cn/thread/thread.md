@@ -24,11 +24,12 @@ php --ri swoole
 将以下代码保存为 PHP 文件并用 CLI 运行。主线程的 `getArguments()` 返回 `null`。从 `v6.3.0` 起也支持[内置函数入口和线程返回值](/thread/info?id=getresult)。
 
 ```php
+<?php
 use Swoole\Thread;
 
-$args = Thread::getArguments();
-if ($args !== null) {
-    echo "Worker ", $args[0], PHP_EOL;
+if (!Thread::getInfo()['is_main_thread']) {
+    $args = Thread::getArguments();
+    echo "Worker {$args[0]}\n";
     return;
 }
 
@@ -41,6 +42,8 @@ foreach ($threads as $thread) {
 }
 ```
 
+各线程的输出顺序不固定。
+
 `isAlive()` 检查线程是否正在运行，`joinable()` 检查能否等待它结束。`detach()` 后无法再调用 `join()`。完整的方法和常量见 [Thread API](/thread/info)。
 
 ### 线程与异步服务端 :id=thread-server
@@ -48,6 +51,7 @@ foreach ($threads as $thread) {
 `SWOOLE_THREAD` 使用线程运行 Worker、Task Worker 和用户进程。通过 [bootstrap](/server/setting?id=bootstrap) 指定线程入口，用 [init_arguments](/server/setting?id=init_arguments) 传入共享对象。`addProcess()` 不支持重定向标准输入输出。
 
 ```php
+<?php
 use Swoole\Http\Server;
 use Swoole\Thread;
 use Swoole\Thread\Map;

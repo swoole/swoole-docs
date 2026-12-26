@@ -1,16 +1,15 @@
-# 进程/线程间无锁计数器 Atomic
+# 进程和线程间的原子计数器
 
-`Atomic`是`Swoole`底层提供的原子计数操作类，可以方便整数的无锁原子增减。
+使用原子计数器在多个进程或线程间共享整数。每次加减或比较并更新都作为一个原子操作执行。
 
-* 使用共享内存，可以在不同的进程之间操作计数
-* 基于`gcc/clang`提供的`CPU`原子指令，无需加锁
-* 在服务器程序中必须在`Server->start`前创建才能在`Worker`进程中使用
-* 默认使用`32`位无符号类型，如需要`64`有符号整型，可使用`Swoole\Atomic\Long`
-* 多线程模式需要使用`Swoole\Thread\Atomic`和`Swoole\Thread\Atomic\Long`，除了命名空间不同，其接口与 `Swoole\Atomic` 、`Swoole\Atomic\Long` 完全一致。
+| 使用场景 | 32 位无符号 | 64 位有符号 |
+| --- | --- | --- |
+| 进程 | `Swoole\Atomic` | `Swoole\Atomic\Long` |
+| 线程 | `Swoole\Thread\Atomic` | `Swoole\Thread\Atomic\Long` |
 
-!> 请勿在[onReceive](/server/events?id=onreceive)等回调函数中创建计数器，否则内存会持续增长，造成内存泄漏。
+四种计数器都支持构造、加减、读写和比较更新。只有 32 位计数器支持 [wait()](/memory/atomic?id=wait) 和 [wakeup()](/memory/atomic?id=wakeup)。
 
-!> 支持`64`位有符号长整型原子计数，需要使用`new Swoole\Atomic\Long`来创建。`Atomic\Long` 不支持`wait`和`wakeup`方法。
+进程间共享的计数器在 `Server->start()` 前创建。底层计数值从全局共享内存池分配，请勿在每次请求中反复创建。线程间共享时，将[线程资源对象](/thread/transfer)作为参数传入。
 
 ## 完整示例
 
@@ -42,173 +41,112 @@ echo $counter->get(), PHP_EOL;
 
 ### __construct()
 
-构造函数。创建一个原子计数对象。
-
 ```php
 Swoole\Atomic->__construct(int $value = 0)
 ```
 
-  * **参数** 
-
-    * **`int $value`**
-      * **功能**：指定初始化的数值
-      * **默认值**：`0`
-      * **其它值**：无
-
-!> -`Atomic`只能操作`32`位无符号整数，最大支持`42`亿，不支持负数；  
--在`Server`中使用原子计数器，必须在`Server->start`前创建；  
--在[Process](/process/process)中使用原子计数器，必须在`Process->start`前创建。
+初始值默认为 `0`。`Atomic` 将输入转换为 32 位无符号整数，取值范围为 `0` 至 `4294967295`。超出范围时只保留低 32 位。需要负数或更大计数时，在 64 位 PHP 上使用 `Atomic\Long`。
 
 ### add()
-
-增加计数。
 
 ```php
 Swoole\Atomic->add(int $add_value = 1): int
 ```
 
-  * **参数** 
-
-    * **`int $add_value`**
-      * **功能**：要增加的数值【必须为正整数】
-      * **默认值**：`1`
-      * **其它值**：无
-
-  * **返回值**
-
-    * `add`方法操作成功后返回结果数值
-
-!> 与原值相加如果超过`42`亿，将会溢出，高位数值会被丢弃。
+原子地增加计数，返回增加后的值。默认加 `1`。
 
 ### sub()
-
-减少计数。
 
 ```php
 Swoole\Atomic->sub(int $sub_value = 1): int
 ```
 
-  * **参数** 
+原子地减少计数，返回减少后的值。默认减 `1`。以下示例在 64 位 PHP 上展示两种计数器的边界行为。
 
-    * **`int $sub_value`**
-      * **功能**：要减少的数值【必须为正整数】
-      * **默认值**：`1`
-      * **其它值**：无
+```php
+<?php
+$counter = new Swoole\Atomic();
+var_dump($counter->sub()); // int(4294967295)
+var_dump($counter->add()); // int(0)
 
-  * **返回值**
-
-    * `sub`方法操作成功后返回结果数值
-
-!> 与原值相减如果低于0将会溢出，高位数值会被丢弃。
+$signed = new Swoole\Atomic\Long();
+var_dump($signed->sub()); // int(-1)
+```
 
 ### get()
-
-获取当前计数的值。
 
 ```php
 Swoole\Atomic->get(): int
 ```
 
-  * **返回值**
-
-    * 返回当前的数值
+读取当前值。其他进程或线程可能在读取后立即修改计数器。
 
 ### set()
-
-将当前值设置为指定的数字。
 
 ```php
 Swoole\Atomic->set(int $value): void
 ```
 
-  * **参数** 
-
-    * **`int $value`**
-      * **功能**：指定要设置的目标数值
-      * **默认值**：无
-      * **其它值**：无
+写入新值。并发计数时使用 `add()` 或 `sub()`。分别调用 `get()` 和 `set()` 可能覆盖其他执行者的更新。
 
 ### cmpset()
-
-如果当前数值等于参数`1`，则将当前数值设置为参数`2`。   
 
 ```php
 Swoole\Atomic->cmpset(int $cmp_value, int $new_value): bool
 ```
 
-  * **参数** 
-
-    * **`int $cmp_value`**
-      * **功能**：如果当前数值等于`$cmp_value`返回`true`，并将当前数值设置为`$new_value`，如果不等于返回`false`【必须为小于`42`亿的整数】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`int $new_value`**
-      * **功能**：如果当前数值等于`$cmp_value`返回`true`，并将当前数值设置为`$new_value`，如果不等于返回`false`【必须为小于`42`亿的整数】
-      * **默认值**：无
-      * **其它值**：无
+原子地比较并更新。当前值等于 `$cmp_value` 时写入 `$new_value` 并返回 `true`，否则保留原值并返回 `false`。对于 32 位计数器，两个参数都按无符号 32 位整数转换。
 
 ### wait()
 
-设置为wait状态。
-
-!> 当原子计数的值为0时程序进入等待状态。另外一个进程调用`wakeup`可以再次唤醒程序。底层基于`Linux Futex`实现，使用此特性，可以仅用`4`字节内存实现一个等待、通知、锁的功能。在不支持`Futex`的平台下，底层会使用循环`usleep(1000)`模拟实现。
-
 ```php
 Swoole\Atomic->wait(float $timeout = 1.0): bool
+Swoole\Thread\Atomic->wait(float $timeout = 1.0): bool
 ```
 
-  * **参数** 
+将初始值为 `0` 的独立计数器用于通知。`wait()` 等待值变为 `1`，成功时将它改回 `0` 并返回 `true`。`$timeout` 的单位为秒，默认等待 `1` 秒。传入 `0` 或负数会一直等待，直到收到通知或发生错误。
 
-    * **`float $timeout`**
-      * **功能**：指定超时时间【设置为`-1`时表示永不超时，会持续等待直到有其他进程唤醒】
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：`1`
-      * **其它值**：无
+在 Linux 上，返回 `false` 后可立即调用 `swoole_errno()` 区分以下情况。
 
-  * **返回值** 
+| 条件 | 错误码 |
+| --- | --- |
+| 等待超时 | `ETIMEDOUT` |
+| 值大于 `1`，立即失败 | `EAGAIN` |
 
-    * 超时返回`false`，错误码为`EAGAIN`，可使用`swoole_errno`函数获取
-    * 成功返回`true`，表示有其他进程通过`wakeup`成功唤醒了当前的锁
-
-  * **协程环境**
-
-  `wait`会阻塞整个进程而不是协程，因此请勿在协程环境中使用`Atomic->wait()`避免引起进程挂起。
-
-!> -使用`wait/wakeup`特性时，原子计数的值只能为`0`或`1`，否则会导致无法正常使用；  
--当然原子计数的值为`1`时，表示不需要进入等待状态，资源当前就是可用。`wait`函数会立即返回`true`。
-
-  * **使用示例**
-
-    ```php
-    $n = new Swoole\Atomic;
-    if (pcntl_fork() > 0) {
-        echo "master start\n";
-        $n->wait(1.5);
-        echo "master end\n";
-    } else {
-        echo "child start\n";
-        sleep(1);
-        $n->wakeup();
-        echo "child end\n";
-    }
-    ```
+!> `wait()` 会阻塞调用线程，包括该线程中的其他协程。协程之间可使用 [Channel](/coroutine/channel)。
 
 ### wakeup()
 
-唤醒处于wait状态的其他进程。
-
 ```php
 Swoole\Atomic->wakeup(int $count = 1): bool
+Swoole\Thread\Atomic->wakeup(int $count = 1): bool
 ```
 
-  * **参数** 
+在 Linux 上，`wakeup()` 将 `0` 改为 `1` 并尝试唤醒最多 `$count` 个等待者，默认唤醒一个。成功返回 `true`，失败返回 `false`。即使当前没有等待者，下次 `wait()` 也能立即成功。值已为 `1` 时，重复调用不会累积通知。
 
-    * **`int $count`**
-      * **功能**：唤醒的进程数量
-      * **默认值**：无
-      * **其它值**：无
+一次通知只能被一个等待者消费。即使 `$count` 大于 `1`，其他被唤醒的等待者也可能返回 `false`。所有线程都要到达同一同步点时，请使用 [Thread\Barrier](/thread/barrier)。
 
-* 当前原子计数如果为`0`时，表示没有进程正在`wait`，`wakeup`会立即返回`true`；
-* 当前原子计数如果为`1`时，表示当前有进程正在`wait`，`wakeup`会唤醒等待的进程，并返回`true`；
-* 被唤醒的进程返回后，会将原子计数设置为`0`，这时可以再次调用`wakeup`唤醒其他正在`wait`的进程。
+以下示例将同一个文件作为主线程和子线程的入口。即使子线程先发出通知，主线程也能收到。
+
+```php
+<?php
+use Swoole\Thread;
+use Swoole\Thread\Atomic;
+
+$args = Thread::getArguments();
+if ($args !== null) {
+    $args[0]->wakeup();
+    return;
+}
+
+$ready = new Atomic(0);
+$worker = new Thread(__FILE__, $ready);
+try {
+    var_dump($ready->wait(2));
+    var_dump($ready->get());
+} finally {
+    $worker->join();
+}
+```
+
+收到通知时，依次输出 `bool(true)` 和 `int(0)`。

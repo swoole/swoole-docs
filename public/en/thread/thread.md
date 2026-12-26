@@ -24,11 +24,12 @@ Each thread runs a separate PHP request. Reload files, register autoloaders and 
 Save this as a PHP script and run it from the CLI. `getArguments()` returns `null` on the main thread. Since `v6.3.0` you can also use [internal function entry points and thread results](/thread/info?id=getresult).
 
 ```php
+<?php
 use Swoole\Thread;
 
-$args = Thread::getArguments();
-if ($args !== null) {
-    echo "Worker ", $args[0], PHP_EOL;
+if (!Thread::getInfo()['is_main_thread']) {
+    $args = Thread::getArguments();
+    echo "Worker {$args[0]}\n";
     return;
 }
 
@@ -41,6 +42,8 @@ foreach ($threads as $thread) {
 }
 ```
 
+The order of the worker lines can vary.
+
 `isAlive()` checks whether the thread is running. `joinable()` checks whether it can be joined. After `detach()` you can no longer call `join()`. See the [Thread API](/thread/info) for methods and constants.
 
 ### Threaded asynchronous servers :id=thread-server
@@ -48,6 +51,7 @@ foreach ($threads as $thread) {
 `SWOOLE_THREAD` runs workers, task workers and user processes as threads. Set [bootstrap](/server/setting?id=bootstrap) to the entry script and use [init_arguments](/server/setting?id=init_arguments) to pass shared objects. `addProcess()` does not support standard I/O redirection.
 
 ```php
+<?php
 use Swoole\Http\Server;
 use Swoole\Thread;
 use Swoole\Thread\Map;

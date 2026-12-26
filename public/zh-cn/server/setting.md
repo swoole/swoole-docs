@@ -455,7 +455,7 @@ $server->start();
 | --- | --- | --- |
 | `1` | `SWOOLE_DISPATCH_ROUND` | 轮流分配 |
 | `2` | `SWOOLE_DISPATCH_FDMOD` | 按文件描述符取模，同一连接固定分配 |
-| `3` | `SWOOLE_DISPATCH_IDLE_WORKER` | 优先选择空闲 Worker |
+| `3` | `SWOOLE_DISPATCH_IDLE_WORKER` | 轮询查找空闲 Worker。未找到时仍投递给最后检查的 Worker |
 | `4` | `SWOOLE_DISPATCH_IPMOD` | 按来源地址分配 |
 | `5` | `SWOOLE_DISPATCH_UIDMOD` | 按 [bind()](/server/methods?id=bind) 绑定的 UID 取模，绑定前按文件描述符分配 |
 | `8` | `SWOOLE_DISPATCH_CO_CONN_LB` | 首次选择协程数最少的 Worker，后续沿用该连接的选择 |

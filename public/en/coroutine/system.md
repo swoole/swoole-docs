@@ -163,37 +163,31 @@ Swoole\Coroutine\run(function () {
 ```
 ### sleep()
 
-Enters a waiting state.
-
-Equivalent to the `sleep` function in `PHP`, the difference is that `Coroutine::sleep` is implemented by the coroutine scheduler. The underlying operation will `yield` the current coroutine, relinquishing the time slice, and add an asynchronous timer. When the timeout period is reached, it will `resume` the current coroutine to continue execution.
-
-Using the `sleep` interface can easily implement timeout waiting functionality.
-
 ```php
 Swoole\Coroutine\System::sleep(float $seconds): bool
 ```
 
-  * **Parameters** 
+Suspend the current coroutine so others can run. The duration is in seconds with a minimum of `0.001`. A smaller value raises a warning and returns `false`. The method returns `true` when the delay completes normally.
 
-    * **`float $seconds`**
-      * **Function**: The time to sleep for【Must be greater than `0`, with a maximum limit of one day (`86400` seconds)】.
-      * **Unit**: Seconds, with a minimum precision of milliseconds (`0.001` seconds).
-      * **Default Value**: None.
-      * **Other Values**: None.
+When [Coroutine::cancel()](/coroutine/coroutine?id=cancel) interrupts the delay without requesting an exception, `sleep()` returns `false`. With io_uring in 6.3.3, `swoole_last_error()` may retain its previous value. Check `Coroutine::isCanceled()` in the interrupted coroutine.
 
-  * **Usage Example**  
+```php
+<?php
+use Swoole\Coroutine;
+use Swoole\Coroutine\System;
 
-    ```php
-    $server = new Swoole\Http\Server("127.0.0.1", 9502);
-
-    $server->on('Request', function($request, $response) {
-        // Wait for 200ms before sending a response to the browser
-        Swoole\Coroutine\System::sleep(0.2);
-        $response->end("<h1>Hello Swoole!</h1>");
+Coroutine\run(function () {
+    $cid = Coroutine::getCid();
+    Coroutine::create(function () use ($cid) {
+        System::sleep(0.01);
+        Coroutine::cancel($cid);
     });
+    var_dump(System::sleep(2), Coroutine::isCanceled());
+});
+```
 
-    $server->start();
-    ```  
+The example prints `bool(false)` and `bool(true)`.
+
 ### exec()
 
 Execute a shell command. Automatically performs [coroutine scheduling](/coroutine?id=coroutine-scheduling) at the underlying level.
@@ -393,95 +387,54 @@ Swoole\Coroutine\System::dnsLookup(string $domain_name, float $timeout = 60, int
     ```  
 ### wait()
 
-Corresponding to the original [Process::wait](/process/process?id=wait), the difference is that this API is a coroutine version, which will suspend the coroutine. It can replace the `Swoole\Process::wait` and `pcntl_wait` functions.
-
-!> Available in Swoole version >= `v4.5.0`
+?> Swoole >= `v4.5.0`
 
 ```php
 Swoole\Coroutine\System::wait(float $timeout = -1): array|false
 ```
 
-* **Parameters** 
+Wait for any child process to exit in a coroutine on the main thread. Other coroutines can run while it waits. The timeout is in seconds and defaults to `-1` for no deadline. Success returns an array with `pid`, `code` (exit status) and `signal` (terminating signal). A timeout or failure returns `false`.
 
-    * **`float $timeout`**
-      * **Function**: Timeout time, negative indicates no timeout
-      * **Unit**: Seconds, with minimum precision of milliseconds (`0.001` seconds)
-      * **Default Value**: `-1`
-      * **Other Values**: None
+Start child processes before entering the coroutine context. Each child's exit status can be collected only once. A timeout leaves the child running, so arrange to reap it later.
 
-* **Return Value**
+!> In ZTS builds of 6.3.3, use `wait()`, `waitPid()` and `waitSignal()` only on the main thread. In a child thread these methods return `true` immediately and set `SWOOLE_ERROR_OPERATION_NOT_SUPPORT`. This result differs from the declared return type.
 
-  * If successful, it will return an array containing the child process's `PID`, exit status code, and which `KILL` signal was used
-  * If failed, it returns `false`
-
-!> After each child process is started, the parent process must dispatch a coroutine to call `wait()` (or `waitPid()`) to collect it, otherwise the child process will become a zombie process, wasting the operating system's process resources.  
-If coroutines are used, processes must be created first, then coroutines should be started within processes. It should not be the other way around, otherwise forking with coroutines will become very complex, making it very difficult for the underlying system to handle.
-
-* **Example**
-
-```php
-use Swoole\Coroutine;
-use Swoole\Coroutine\System;
-use Swoole\Process;
-
-$process = new Process(function () {
-    echo 'Hello Swoole';
-});
-$process->start();
-
-Coroutine\run(function () use ($process) {
-    $status = System::wait();
-    assert($status['pid'] === $process->pid);
-    var_dump($status);
-});
-```
 ### waitPid()
 
-This API is basically similar to the `wait` method mentioned above, but it allows specifying a specific process to wait for.
-
-!> Available in Swoole version `v4.5.0` and later.
+?> Swoole >= `v4.5.0`
 
 ```php
 Swoole\Coroutine\System::waitPid(int $pid, float $timeout = -1): array|false
 ```
 
-* **Parameters**
-
-    * **`int $pid`**
-      * **Description**: Process ID
-      * **Default value**: `-1` (represents any process, equivalent to `wait` in this case)
-      * **Other values**: Any natural number
-
-    * **`float $timeout`**
-      * **Description**: Timeout value, negative values mean no timeout
-      * **Unit**: Seconds with millisecond precision (e.g., `0.001` seconds)
-      * **Default value**: `-1`
-      * **Other values**: None
-
-* **Return Value**
-
-  * If the operation is successful, an array containing the child process's `PID`, exit status code, and the signal causing the exit `KILL` will be returned
-  * If failed, it returns `false`
-
-!> After each child process is started, the parent process must dispatch a coroutine call to `wait()` (or `waitPid()`) for recovery. Otherwise, the child process will become a zombie process, wasting the operating system's process resources.
-
-* **Example**
+`$pid` is required. Pass a child PID to wait for that process, or `-1` for the equivalent of [wait()](/coroutine/system?id=wait). Values outside the signed 32-bit range raise a warning and return `false`. Timeout and return semantics match `wait()`.
 
 ```php
+<?php
 use Swoole\Coroutine;
 use Swoole\Coroutine\System;
 use Swoole\Process;
 
-$process = new Process(function () {
-    echo 'Hello Swoole';
-});
-$process->start();
+$child = new Process(static function () {
+    usleep(50000);
+    exit(3);
+}, false, 0);
+$pid = $child->start();
+if ($pid === false) {
+    throw new RuntimeException('start failed');
+}
 
-Coroutine\run(function () use ($process) {
-    $status = System::waitPid($process->pid);
-    var_dump($status);
+Coroutine\run(function () use ($pid) {
+    $status = System::waitPid($pid);
+    if ($status === false) {
+        throw new RuntimeException('wait failed');
+    }
+    var_dump($status['pid'] === $pid, $status['code']);
 });
 ```
+
+The example prints `bool(true)` and `int(3)`. With io_uring in 6.3.3, both `Coroutine::cancel()` and the interrupted wait can return `false`. This does not establish that the child has exited.
+
 ### waitSignal()
 
 Wait for one of the specified signals in a coroutine on the main thread.

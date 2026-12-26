@@ -89,25 +89,33 @@ scl enable devtoolset-7 bash
 ```
 ## fatal error: 'openssl/ssl.h' file not found
 
-Please specify the path to the openssl library by adding the [--with-openssl-dir](/environment?id=general-parameters) parameter during compilation.
+Swoole 6.3 builds SSL/TLS support by default. This error means the compiler cannot find the OpenSSL headers. Install `libssl-dev` on Debian or Ubuntu, or `openssl-devel` on Fedora, then rerun `./configure` and `make`.
 
-!> When installing Swoole using [pecl](/environment?id=pecl), if you want to enable openssl, you can also add the [--with-openssl-dir](/environment?id=general-parameters) parameter, like this: `enable openssl support? [no] : yes --with-openssl-dir=/opt/openssl/`
-### Unable to execute `make` or `make install`
-
-NOTICE: PHP message: PHP Warning: PHP Startup: swoole: Unable to initialize module  
-Module compiled with module API=20090626  
-PHP compiled with module API=20121212  
-These options need to match  
-in Unknown on line 0  
-
-The PHP version does not match the versions used when compiling with `phpize` and `php-config`. You need to compile using absolute paths and execute PHP using absolute paths.
+If the header is at `/opt/openssl/include/openssl/ssl.h`, specify the installation prefix. Swoole 6.3.3 does not recognize `--enable-openssl`.
 
 ```shell
-/usr/local/php-5.4.17/bin/phpize
-./configure --with-php-config=/usr/local/php-5.4.17/bin/php-config
-
-/usr/local/php-5.4.17/bin/php server.php
+./configure --with-openssl-dir=/opt/openssl
 ```
+
+## PHP cannot load the compiled Swoole module :id=module-api
+
+If you see `Module compiled with module API` or `These options need to match`, check that `php`, `phpize` and `php-config` come from the same installation. ZTS and NTS builds require separate extensions even for the same PHP version.
+
+This example assumes PHP is installed in `/opt/php-zts`. Substitute your installation path and run the commands in a clean Swoole source directory.
+
+```shell
+PHP_BIN=/opt/php-zts/bin
+"$PHP_BIN/php" -v
+"$PHP_BIN/phpize" --version
+"$PHP_BIN/php-config" --version
+"$PHP_BIN/phpize"
+./configure --with-php-config="$PHP_BIN/php-config" --enable-swoole-thread
+make
+"$PHP_BIN/php" -d extension="$PWD/modules/swoole.so" --ri swoole
+```
+
+For a `conflicting module` warning, check whether a loaded PHP extension conflicts with Swoole's [FTP or SSH2 support](/environment).
+
 ## Installing xdebug
 
 ```shell

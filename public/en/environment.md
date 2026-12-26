@@ -79,7 +79,7 @@ Use an external nghttp2 installation, for example `--with-nghttp2-dir=/opt/nghtt
 
 #### --with-swoole-ssh2
 
-Enable [coroutine SSH2](/ssh2) with `libssh2 >= 1.9.0`.
+Enable [coroutine SSH2](/ssh2) with `libssh2 >= 1.9.0`. Swoole registers the `ssh2_*` functions and conflicts with the standalone PHP `ssh2` extension. Disable that extension in the PHP environment running Swoole and keep the system `libssh2` library.
 
 #### --with-swoole-firebird
 
@@ -87,7 +87,9 @@ Use `--with-swoole-firebird[=DIR]` to build [PDO Firebird coroutine support](/ru
 
 #### --enable-swoole-ftp
 
-Enable FTP support.
+Swoole provides the `ftp_*` functions. Swoole cannot load if the PHP `ftp` extension is already loaded. Check `php -m` first. Disable a shared `ftp` extension in the corresponding PHP configuration. If `php -n -m` still lists `ftp`, use a PHP binary without built-in FTP or rebuild PHP without `--enable-ftp`.
+
+Check `FTP support` and `FTPS support` with `php --ri swoole`.
 
 #### --enable-swoole-curl
 

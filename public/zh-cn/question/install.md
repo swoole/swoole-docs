@@ -98,26 +98,32 @@ scl enable devtoolset-7 bash
 
 ## fatal error: 'openssl/ssl.h' file not found
 
-请在编译时增加[--with-openssl-dir](/environment?id=通用参数)参数指定 openssl 库的路径
+Swoole 6.3 默认编译 SSL/TLS 支持。此错误表示编译器找不到 OpenSSL 头文件。在 Debian 或 Ubuntu 上安装 `libssl-dev`，在 Fedora 上安装 `openssl-devel`，然后重新运行 `./configure` 和 `make`。
 
-!> 使用[pecl](/environment?id=pecl)安装Swoole时，如果要开启openssl也可以增加[--with-openssl-dir](/environment?id=通用参数)参数，如：`enable openssl support? [no] : yes --with-openssl-dir=/opt/openssl/`
-
-## make或make install无法执行或编译错误
-
-NOTICE: PHP message: PHP Warning:  PHP Startup: swoole: Unable to initialize module  
-Module compiled with module API=20090626  
-PHP    compiled with module API=20121212  
-These options need to match  
-in Unknown on line 0  
-   
-PHP版本和编译时使用的`phpize`和`php-config`不对应，需要使用绝对路径来进行编译，以及使用绝对路径来执行PHP。
+如果头文件位于 `/opt/openssl/include/openssl/ssl.h`，请指定安装前缀。`--enable-openssl` 不是 Swoole 6.3.3 的配置选项。
 
 ```shell
-/usr/local/php-5.4.17/bin/phpize
-./configure --with-php-config=/usr/local/php-5.4.17/bin/php-config
-
-/usr/local/php-5.4.17/bin/php server.php
+./configure --with-openssl-dir=/opt/openssl
 ```
+
+## PHP 无法加载编译好的 Swoole :id=module-api
+
+遇到 `Module compiled with module API` 或 `These options need to match` 时，先确认 `php`、`phpize` 和 `php-config` 来自同一套 PHP。PHP 版本相同的 ZTS 和 NTS 构建也不能混用扩展。
+
+以下示例使用安装在 `/opt/php-zts` 的 PHP。在干净的 Swoole 源码目录中执行，将路径替换为实际安装位置。
+
+```shell
+PHP_BIN=/opt/php-zts/bin
+"$PHP_BIN/php" -v
+"$PHP_BIN/phpize" --version
+"$PHP_BIN/php-config" --version
+"$PHP_BIN/phpize"
+./configure --with-php-config="$PHP_BIN/php-config" --enable-swoole-thread
+make
+"$PHP_BIN/php" -d extension="$PWD/modules/swoole.so" --ri swoole
+```
+
+如果提示 `conflicting module`，请检查是否同时加载了与 [FTP 或 SSH2 支持](/environment) 冲突的 PHP 扩展。
 
 ## 安装xdebug
 

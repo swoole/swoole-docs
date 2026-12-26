@@ -14,20 +14,31 @@ php --ri swoole
 
 检查 `io_uring => enabled` 和 `uring_socket => enabled`。编译成功后，内核与容器策略仍需允许相应操作。文件读取成功本身不能证明使用了哪种后端。
 
+运行时加载的 `liburing` 主版本必须与编译时的头文件一致，次版本不能更低。例如使用 `2.13` 头文件编译后，运行时加载 `2.8` 会在初始化时失败。若编译时启用了 `FUTEX_WAIT`、`FUTEX_WAKE` 或 `FTRUNCATE`，初始化时还会检查运行内核是否支持对应操作。
+
 ## 读取文件
 
-保存为 PHP 文件后运行。[System::readFile()](/coroutine/system?id=readfile) 成功时返回内容，失败时返回 `false`。
+将以下代码保存为 `read.php`。在协程中启用 `SWOOLE_HOOK_FILE` 后，PHP 文件函数可通过 io_uring 读写本地文件。示例读取当前脚本并输出字节数。
 
 ```php
 <?php
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_FILE]);
 Swoole\Coroutine\run(function () {
-    $contents = Swoole\Coroutine\System::readFile(__FILE__);
+    $contents = file_get_contents(__FILE__);
     if ($contents === false) {
         throw new RuntimeException('read failed');
     }
     echo strlen($contents), PHP_EOL;
 });
 ```
+
+在 Linux 上可用 `strace` 检查这次运行。`io_uring_setup` 创建队列，默认模式下 `io_uring_enter` 提交请求或等待完成。
+
+```shell
+strace -f -e trace=io_uring_setup,io_uring_register,io_uring_enter php read.php
+```
+
+[System::readFile()](/coroutine/system?id=readfile) 和 [System::writeFile()](/coroutine/system?id=writefile) 在 6.3.3 中把整个操作交给异步线程池。要验证文件 Hook 的 io_uring 路径，请使用上面的 PHP 文件函数。
 
 ## 文件和套接字
 

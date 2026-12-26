@@ -1,8 +1,6 @@
 # Thread Synchronization Barrier
 
-`Thread\Barrier` is a mechanism for thread synchronization. It allows multiple threads to synchronize at a specific point, ensuring that all threads have completed their tasks before reaching a critical point (barrier). Only when all participating threads reach this barrier can they continue executing subsequent code.
-
-For example, let's create `4` threads that we want to start executing their tasks together after all are ready. This is like the starting pistol in a race, where all runners start at the same time after the signal is given. This can be achieved using `Thread\Barrier`.
+`Thread\Barrier` lets a group of threads wait at the same point. All participants can continue once the last one arrives.
 
 ## Example
 
@@ -32,24 +30,19 @@ echo "done\n";
 ## Methods
 
 ### __construct()
-Constructor
 
 ```php
 Swoole\Thread\Barrier->__construct(int $count)
 ```
 
-  * **Parameters**
-      * `int $count`
-          * Function: The number of threads, which must be greater than `1`.
-          * Default value: None.
-          * Other values: None.
-  
-The number of threads executing the `wait` operation must match the set count; otherwise, all threads will block.
+`$count` specifies how many threads must call `wait()` in each round. Include the main thread if it also waits. A value below `2` throws `Swoole\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`. Calling the constructor again on the same instance throws `Error`.
 
 ### wait()
-
-Block and wait for other threads; once all threads are in a `wait` state, they will be awakened simultaneously and continue executing downstream.
 
 ```php
 Swoole\Thread\Barrier->wait(): void
 ```
+
+Blocks the calling thread until `$count` threads reach the barrier in this round. The same barrier can be reused. `wait()` has no timeout. If a participant exits early, the other threads may wait indefinitely.
+
+When threads update a shared array in rounds, call `wait()` after writing so every write finishes before reads begin. Call it again after reading to prevent the next round from overwriting values that other threads are still reading.

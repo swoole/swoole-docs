@@ -89,37 +89,35 @@ Swoole\Thread::getId(): int
 Swoole\Thread::getArguments(): ?array
 ```
 
-Returns `null` in the main thread. A worker running a script can retrieve the arguments passed to its constructor. The example uses the same file as the entry point for both threads.
+A script entry can read its constructor arguments here. Both the main thread and a child started without arguments can get `null`. When the same script runs in both threads, use `Thread::getInfo()['is_main_thread']` to prevent the child from starting another thread.
 
 ```php
 <?php
 use Swoole\Thread;
 
-$args = Thread::getArguments();
-if ($args !== null) {
-    echo $args[0], PHP_EOL;
+if (!Thread::getInfo()['is_main_thread']) {
+    var_dump(Thread::getArguments());
     return;
 }
-$worker = new Thread(__FILE__, 'child');
-$worker->join();
-echo "main\n";
+(new Thread(__FILE__))->join();
+(new Thread(__FILE__, 'child'))->join();
 ```
 
+The first child prints `NULL`. The second prints an array containing only `'child'`.
+
 ### getInfo()
-Static method to get information about the current multi-threaded environment.
 
 ```php
 Swoole\Thread::getInfo(): array
 ```
-The returned array contains the following information:
 
+| Key | Meaning |
+| --- | --- |
+| `is_main_thread` | Whether the caller is the main thread |
+| `is_shutdown` | Whether PHP's thread-safe resource manager has shut down |
+| `thread_num` | Active thread count, including the main thread |
 
-
-- `is_main_thread`: Whether the current thread is the main thread
-
-- `is_shutdown`: Whether the thread has been shut down
-- `thread_num`: The number of active threads
-
+Use [isAlive()](/thread/info?id=isalive) to check whether a specific child is still running.
 
 ### activeCount()
 
@@ -135,7 +133,7 @@ Returns the number of active threads, including the main thread.
 Swoole\Thread::yield(): void
 ```
 
-Yield the current thread to the operating system scheduler.
+Hints to the operating system that another runnable thread may run. The calling thread may resume immediately. Use [join()](/thread/info?id=join) to wait for a child thread to exit.
 
 ### getPriority()
 Static method to get the scheduling information of the current thread
@@ -172,31 +170,39 @@ var_dump(Thread::setPriority($current['priority'], $current['policy']));
 ```
 
 ### getAffinity()
-Static method to get the CPU affinity of the current thread
 
 ```php
 Swoole\Thread::getAffinity(): array
 ```
-The returned value is an array with elements representing the number of CPU cores, for example: `[0, 1, 3, 4]` indicates that this thread will be scheduled to run on CPU cores `0/1/3/4`.
 
+Returns the CPU IDs on which the current thread may run. IDs can have gaps and need not start at `0`. Both `getAffinity()` and `setAffinity()` require a build with CPU affinity support.
 
 ### setAffinity()
-Static method to set the CPU affinity of the current thread
 
 ```php
 Swoole\Thread::setAffinity(array $cpu_settings): bool
 ```
 
-* **Parameters**
-    * `array $cpu_settings`
-        * Function: List of CPU cores, for example `[0, 1, 3, 4]`
-        * Default value: None.
-        * Other values: None.
+Sets the allowed CPUs for the calling thread and returns `true` on success. An empty array returns `false`. An invalid CPU ID, an oversized list or a failed system call raises a warning and returns `false`.
 
-* **Return value**
-    * Returns `true` on success
-    * Returns `false` on failure, use `swoole_last_error()` to get error information
+This example binds the thread to the first allowed CPU and restores the original list afterwards.
 
+```php
+<?php
+use Swoole\Thread;
+
+if (!method_exists(Thread::class, 'getAffinity')) {
+    exit("CPU affinity unavailable\n");
+}
+$cpus = Thread::getAffinity();
+if ($cpus && Thread::setAffinity([$cpus[0]])) {
+    try {
+        var_dump(Thread::getAffinity() === [$cpus[0]]);
+    } finally {
+        Thread::setAffinity($cpus);
+    }
+}
+```
 
 ### setName()
 Static method to set the name of the current thread. This provides a more friendly display when using tools like `ps` and `gdb` for viewing and debugging.
@@ -230,16 +236,12 @@ $ ps -T -p 2226813
 
 
 ### getNativeId()
-Get the system `ID` of the thread, returning an integer similar to the process's `PID`.
 
 ```php
 Swoole\Thread::getNativeId(): int
 ```
 
-This function calls the `gettid()` system call on `Linux` systems to obtain a system thread `ID`, which is a short integer. It may be reclaimed by the operating system when the process thread is destroyed.
-
-This `ID` can be used for debugging with `gdb` and `strace`, for example `gdb -p $tid`. Additionally, you can read `/proc/{PID}/task/{ThreadNativeId}` to get information about the thread's execution.
-
+Returns the current thread ID assigned by the operating system. On Linux this is the result of `gettid()` and identifies the thread in `/proc/<pid>/task/<tid>`. The system may reuse the ID after the thread exits. See [getId()](/thread/info?id=getid).
 
 ## Properties
 

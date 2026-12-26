@@ -82,7 +82,7 @@ php -r 'echo swoole_version(), PHP_EOL;'
 
 #### --with-swoole-ssh2
 
-启用[协程 SSH2](/ssh2)，需要 `libssh2 >= 1.9.0`。
+启用[协程 SSH2](/ssh2)，需要 `libssh2 >= 1.9.0`。Swoole 会注册 `ssh2_*` 函数，与独立的 PHP `ssh2` 扩展冲突。请在运行 Swoole 的 PHP 环境中停用该扩展，保留系统的 `libssh2` 库。
 
 #### --with-swoole-firebird
 
@@ -90,7 +90,9 @@ php -r 'echo swoole_version(), PHP_EOL;'
 
 #### --enable-swoole-ftp
 
-启用 FTP 支持。
+由 Swoole 提供 `ftp_*` 函数。若 PHP 已加载 `ftp` 扩展，Swoole 将无法加载。先用 `php -m` 检查模块列表。动态加载的 `ftp` 可在对应的 PHP 配置中停用。若 `php -n -m` 仍列出 `ftp`，请选择未静态编入 FTP 的 PHP，或重新编译 PHP 时省略 `--enable-ftp`。
+
+通过 `php --ri swoole` 检查 `FTP support` 和 `FTPS support`。
 
 #### --enable-swoole-curl
 

@@ -174,37 +174,30 @@ Swoole\Coroutine\run(function () {
 
 ### sleep()
 
-进入等待状态。
-
-相当于`PHP`的`sleep`函数，不同的是`Coroutine::sleep`是[协程调度](/coroutine?id=协程调度)器实现的，底层会`yield`当前协程，让出时间片，并添加一个异步定时器，当超时时间到达时重新`resume`当前协程，恢复运行。
-
-使用`sleep`接口可以方便地实现超时等待功能。
-
 ```php
 Swoole\Coroutine\System::sleep(float $seconds): bool
 ```
 
-  * **参数** 
+挂起当前协程，让其他协程继续运行。`$seconds` 单位为秒，最小值为 `0.001`。小于该值时发出警告并返回 `false`。正常等待结束返回 `true`。
 
-    * **`float $seconds`**
-      * **功能**：睡眠的时间【必须大于`0`，最大不得超过一天时间（`86400`秒）】
-      * **值单位**：秒，最小精度为毫秒（`0.001`秒）
-      * **默认值**：无
-      * **其它值**：无
+如果通过 [Coroutine::cancel()](/coroutine/coroutine?id=cancel) 取消等待且未要求抛出异常，`sleep()` 返回 `false`。在 6.3.3 的 io_uring 环境中，`swoole_last_error()` 可能保留原值。请在被取消的协程中调用 `Coroutine::isCanceled()` 确认。
 
-  * **使用示例**  
+```php
+<?php
+use Swoole\Coroutine;
+use Swoole\Coroutine\System;
 
-    ```php
-    $server = new Swoole\Http\Server("127.0.0.1", 9502);
-
-    $server->on('Request', function($request, $response) {
-        //等待200ms后向浏览器发送响应
-        Swoole\Coroutine\System::sleep(0.2);
-        $response->end("<h1>Hello Swoole!</h1>");
+Coroutine\run(function () {
+    $cid = Coroutine::getCid();
+    Coroutine::create(function () use ($cid) {
+        System::sleep(0.01);
+        Coroutine::cancel($cid);
     });
+    var_dump(System::sleep(2), Coroutine::isCanceled());
+});
+```
 
-    $server->start();
-    ```
+示例输出 `bool(false)` 和 `bool(true)`。
 
 ### exec()
 
@@ -409,96 +402,53 @@ Swoole\Coroutine\System::dnsLookup(string $domain_name, float $timeout = 60, int
 
 ### wait()
 
-对应原有的[Process::wait](/process/process?id=wait)，不同的是此API是协程版本, 会造成协程挂起，可替换 `Swoole\Process::wait` 和 `pcntl_wait` 函数。
-
-!> Swoole版本 >= `v4.5.0` 可用
+?> Swoole >= `v4.5.0`
 
 ```php
 Swoole\Coroutine\System::wait(float $timeout = -1): array|false
 ```
 
-* **参数** 
+在主线程的协程中等待任意一个子进程退出，等待期间其他协程可以运行。`$timeout` 单位为秒，默认 `-1` 表示不限时。成功时返回包含 `pid`、`code`（退出状态码）和 `signal`（终止信号）的数组。超时或失败返回 `false`。
 
-    * **`float $timeout`**
-      * **功能**：超时时间，负数表示永不超时
-      * **值单位**：秒，最小精度为毫秒（`0.001`秒）
-      * **默认值**：`-1`
-      * **其它值**：无
+在进入协程环境前启动子进程。每个子进程的退出状态只能回收一次。超时不会终止子进程，仍需安排后续回收。
 
-* **返回值**
-
-  * 操作成功会返回一个数组包含子进程的`PID`、退出状态码、被哪种信号`KILL`
-  * 失败返回`false`
-
-!> 每个子进程启动后，父进程必须都要派遣一个协程调用`wait()`(或`waitPid()`)进行回收，否则子进程会变成僵尸进程，会浪费操作系统的进程资源。  
-如果使用了协程，必须是先创建进程，进程里面再开协程。而不是反过来，否则就是带着协程 fork 情况会非常复杂，导致底层很难处理。
-
-* **示例**
-
-```php
-use Swoole\Coroutine;
-use Swoole\Coroutine\System;
-use Swoole\Process;
-
-$process = new Process(function () {
-    echo 'Hello Swoole';
-});
-$process->start();
-
-Coroutine\run(function () use ($process) {
-    $status = System::wait();
-    assert($status['pid'] === $process->pid);
-    var_dump($status);
-});
-```
+!> 在 6.3.3 的 ZTS 构建中，`wait()`、`waitPid()` 和 `waitSignal()` 只能在主线程使用。子线程调用时不会等待，实际返回 `true` 并设置 `SWOOLE_ERROR_OPERATION_NOT_SUPPORT`。该返回值与声明的类型不一致。
 
 ### waitPid()
 
-和上述wait方法基本一致, 不同的是此API可以指定等待特定的进程
-
-!> Swoole版本 >= `v4.5.0` 可用
+?> Swoole >= `v4.5.0`
 
 ```php
 Swoole\Coroutine\System::waitPid(int $pid, float $timeout = -1): array|false
 ```
 
-* **参数** 
-
-    * **`int $pid`**
-      * **功能**：进程id
-      * **默认值**：`-1` (表示任意进程, 此时等价于wait方法)
-      * **其它值**：任意自然数
-
-    * **`float $timeout`**
-      * **功能**：超时时间，负数表示永不超时
-      * **值单位**：秒，最小精度为毫秒（`0.001`秒）
-      * **默认值**：`-1`
-      * **其它值**：无
-
-* **返回值**
-
-  * 操作成功会返回一个数组包含子进程的`PID`、退出状态码、被哪种信号`KILL`
-  * 失败返回`false`
-
-!> 每个子进程启动后，父进程必须都要派遣一个协程调用`wait()`(或`waitPid()`)进行回收，否则子进程会变成僵尸进程，会浪费操作系统的进程资源。
-
-* **示例**
+`$pid` 为必填参数。传入子进程的 PID 等待指定进程，传入 `-1` 等同于 [wait()](/coroutine/system?id=wait)。超出有符号 32 位整数范围时发出警告并返回 `false`。超时和返回值与 `wait()` 相同。
 
 ```php
+<?php
 use Swoole\Coroutine;
 use Swoole\Coroutine\System;
 use Swoole\Process;
 
-$process = new Process(function () {
-    echo 'Hello Swoole';
-});
-$process->start();
+$child = new Process(static function () {
+    usleep(50000);
+    exit(3);
+}, false, 0);
+$pid = $child->start();
+if ($pid === false) {
+    throw new RuntimeException('start failed');
+}
 
-Coroutine\run(function () use ($process) {
-    $status = System::waitPid($process->pid);
-    var_dump($status);
+Coroutine\run(function () use ($pid) {
+    $status = System::waitPid($pid);
+    if ($status === false) {
+        throw new RuntimeException('wait failed');
+    }
+    var_dump($status['pid'] === $pid, $status['code']);
 });
 ```
+
+示例输出 `bool(true)` 和 `int(3)`。在 6.3.3 的 io_uring 环境中，取消等待时可能出现 `Coroutine::cancel()` 与等待调用都返回 `false` 的情况。不要据此认定子进程已经退出。
 
 ### waitSignal()
 
