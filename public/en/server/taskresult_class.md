@@ -1,33 +1,37 @@
 # Swoole\Server\TaskResult
 
-This is a detailed introduction to `Swoole\Server\TaskResult`.
+With [event_object](/server/setting?id=event_object) enabled, this object represents the asynchronous task result passed to [onFinish](/server/events?id=onfinish) or the completion callback supplied to [task()](/server/methods?id=task).
 
 ## Properties
 
 ### $task_id
-Returns the id of the `Reactor` thread where the task is located. This property is an integer of type `int`.
+
+`int`. Task ID returned by `$server->task()`, matching [Task::$id](/server/task_class?id=id).
 
 ```php
 Swoole\Server\TaskResult->task_id
 ```
 
 ### $task_worker_id
-Returns the id of the `task` process from which the execution result comes. This property is an integer of type `int`.
+
+`int`. ID of the task worker that returned the result. IDs include the event workers. With one event worker, the first task worker has ID `1` and is selected with `$taskWorkerIndex` set to `0`.
 
 ```php
 Swoole\Server\TaskResult->task_worker_id
 ```
 
 ### $dispatch_time
-Returns the data carried by the connection, which is of type `?string`.
+
+`float`. Result dispatch timestamp in seconds. See [Task::$dispatch_time](/server/task_class?id=dispatch_time) for the original task dispatch time.
 
 ```php
 Swoole\Server\TaskResult->dispatch_time
 ```
 
 ### $data
-Returns the data carried by the connection, which is of type `string`.
+
+`mixed`. Value returned by the task or passed to `finish()`. Its type depends on the task.
 
 ```php
-Swoole\Server\StatusInfo->data
+Swoole\Server\TaskResult->data
 ```

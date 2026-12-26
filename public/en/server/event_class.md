@@ -1,32 +1,36 @@
 # Swoole\Server\Event
 
-Here is a detailed introduction to `Swoole\Server\Event`.
+With [event_object](/server/setting?id=event_object) enabled, [onConnect](/server/events?id=onconnect), [onReceive](/server/events?id=onreceive) and [onClose](/server/events?id=onclose) use this object for stream connection events.
 
 ## Properties
 
 ### $reactor_id
-Returns the ID of the `Reactor` thread it belongs to. This property is an `int` type integer.
+
+`int`. ID of the reactor that handled the event.
 
 ```php
 Swoole\Server\Event->reactor_id
 ```
 
 ### $fd
-Returns the file descriptor `fd` of the connection. This property is an `int` type integer.
+
+`int`. Connection session ID for [send()](/server/methods?id=send) or [close()](/server/methods?id=close). This is distinct from the operating system file descriptor.
 
 ```php
 Swoole\Server\Event->fd
 ```
 
 ### $dispatch_time
-Returns the time the request data arrived (`dispatch_time`). This property is a `double` type. This property is only non-zero in the `onReceive` event.
+
+`float`. Event dispatch timestamp in seconds. It can be `0.0` for connection and close events.
 
 ```php
 Swoole\Server\Event->dispatch_time
 ```
 
 ### $data
-Returns the data sent by the client (`data`). This property is a `string` type string. This property is not `null` only in the `onReceive` event.
+
+`?string`. Bytes received in a `Receive` event. This is `null` for `Connect` and `Close`.
 
 ```php
 Swoole\Server\Event->data

@@ -1,25 +1,36 @@
 # Swoole\Server\PipeMessage
 
-这里是对`Swoole\Server\PipeMessage`的详细介绍。
+开启 [event_object](/server/setting?id=event_object) 后，此对象表示[onPipeMessage](/server/events?id=onpipemessage) 收到的进程间消息。
 
 ## 属性
 
 ### $source_worker_id
-返回数据来源方的`worker`进程id，该属性是一个`int`类型的整数。
+
+`int`。发送消息的 Worker 编号。
 
 ```php
 Swoole\Server\PipeMessage->source_worker_id
 ```
 
+### $worker_id
+
+`int`。与 `source_worker_id` 相同。接收方的编号可通过 `$server->worker_id` 获取。
+
+```php
+Swoole\Server\PipeMessage->worker_id
+```
+
 ### $dispatch_time
-返回该请求数据到达时间`dispatch_time`，该属性是一个`double`类型。
+
+`float`。消息分发时间戳，单位为秒。
 
 ```php
 Swoole\Server\PipeMessage->dispatch_time
 ```
 
 ### $data
-返回该连接携带的数据`data`，该属性是一个`string`类型的字符串。
+
+`mixed`。[sendMessage()](/server/methods?id=sendmessage) 传递的数据。除字符串外，也可以是数组或可序列化的对象。
 
 ```php
 Swoole\Server\PipeMessage->data

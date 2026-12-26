@@ -1,121 +1,97 @@
 # Swoole\Server\Task
 
-这里是对`Swoole\Server\Task`的详细介绍。这个类很简单，但是你也不能够通过`new Swoole\Server\Task()`来获得一个`Task`对象，这种对象完全不包含任何服务端的信息，并且你执行`Swoole\Server\Task`任意的方法都会有一个致命错误。
-
-```shell
-Invalid instance of Swoole\Server\Task in /home/task.php on line 3
-```
-
+开启 [task_use_object](/server/setting?id=task_use_object)、[task_enable_coroutine](/server/setting?id=task_enable_coroutine) 或 [event_object](/server/setting?id=event_object) 后，[onTask](/server/events?id=ontask) 的第二个参数为此对象。使用回调收到的实例。自行创建的实例没有关联任务，不能调用 `finish()`。
 
 ## 属性
 
 ### $data
-`worker`进程传递给`task`进程的数据`data`，该属性是一个`string`类型的字符串。
+
+`mixed`。投递的任务数据。字符串按原样传递，数组等其他值经序列化后传递。
 
 ```php
 Swoole\Server\Task->data
 ```
 
 ### $dispatch_time
-返回该数据到达`task`进程的时间`dispatch_time`，该属性是一个`double`类型。
+
+`float`。任务分发时间戳，单位为秒。
 
 ```php
 Swoole\Server\Task->dispatch_time
 ```
 
 ### $id
-返回该数据到达`task`进程的时间`dispatch_time`，该属性是一个`int`类型的整数。
+
+`int`。任务编号，与 [task()](/server/methods?id=task) 的成功返回值对应。`0` 是有效编号。6.3.3 在同一服务的 Worker 间共享计数器，不要假定编号连续或跨服务重启保持唯一。
 
 ```php
 Swoole\Server\Task->id
 ```
 
 ### $worker_id
-返回该数据来自哪一个`worker`进程，该属性是一个`int`类型的整数。
+
+`int`。投递任务的源 Worker 编号。执行任务的 Worker 编号可在 `onTask` 中通过 `$server->worker_id` 获取。
 
 ```php
 Swoole\Server\Task->worker_id
 ```
 
 ### $flags
-该异步任务的一些标志位信息`flags`，该属性是一个`int`类型的整数。
+
+`int`。多个标志可以组合。用 `($task->flags & SWOOLE_TASK_CALLBACK) !== 0` 判断是否指定了独立完成回调。
 
 ```php
 Swoole\Server\Task->flags
 ```
 
-?> `flags`返回的结果是以下几种类型：  
-  - SWOOLE_TASK_NOREPLY | SWOOLE_TASK_NONBLOCK 表示这不是`Worker`进程发送给`task`进程的，此时如果在`onTask`事件中调用`Swoole\Server::finish()`的话，将会有一个警告发出。  
-  - SWOOLE_TASK_CALLBACK | SWOOLE_TASK_NONBLOCK 表示`Swoole\Server::finish()`中最后一个回调函数不是null，`onFinish`事件将不会执行，而只会执行这个回调函数。 
-  - SWOOLE_TASK_COROUTINE | SWOOLE_TASK_NONBLOCK 表示将会通过协程的形式处理任务。 
-  - SW_TASK_NONBLOCK 默认值，当以上三种情况都没有的时候。
+常用标志 | 含义
+---|---
+`SWOOLE_TASK_NONBLOCK` | 使用非阻塞投递
+`SWOOLE_TASK_CALLBACK` | 结果交给 `task()` 指定的回调
+`SWOOLE_TASK_NOREPLY` | 发送方不接收结果，不应调用 `finish()`
+`SWOOLE_TASK_COROUTINE` | 结果用于恢复等待的协程，与 Task Worker 是否启用协程是两个独立设置
+`SWOOLE_TASK_SERIALIZE` | 传输前对数据进行了序列化
+`SWOOLE_TASK_TMPFILE` | 大数据通过临时文件传递
 
 ## 方法
 
 ### finish()
 
-用于在 [Task进程](/learn?id=taskworker进程)中通知`Worker`进程，投递的任务已完成。此函数可以传递结果数据给`Worker`进程。
-
 ```php
 Swoole\Server\Task->finish(mixed $data): bool
 ```
 
-  * **参数**
+在 `onTask` 中向投递方发送结果。成功返回 `true`，失败返回 `false`。开启 `task_enable_coroutine` 时，必须显式调用 `$task->finish()` 才能发送结果，调用 `$server->finish()` 会触发致命错误。
 
-    * `mixed $data`
-
-      * 功能：任务处理的结果内容
-      * 默认值：无
-      * 其它值：无
-
-  * **提示**
-    * `finish`方法可以连续多次调用，`Worker`进程会多次触发[onFinish](/server/events?id=onfinish)事件
-    * 在[onTask](/server/events?id=ontask)回调函数中调用过`finish`方法后，`return`数据依然会触发[onFinish](/server/events?id=onfinish)事件
-    * `Swoole\Server\Task->finish`是可选的。如果`Worker`进程不关心任务执行的结果，不需要调用此函数
-    * 在[onTask](/server/events?id=ontask)回调函数中`return`字符串，等同于调用`finish`
-
-  * **注意**
-
-  !> 使用`Swoole\Server\Task->finish`函数必须为`Server`设置[onFinish](/server/events?id=onfinish)回调函数。此函数只可用于 [Task进程](/learn?id=taskworker进程)的[onTask](/server/events?id=ontask)回调中
-
+!> 同步执行 `onTask` 时，若只需发送一次结果，调用 `$task->finish($data)` 后应直接结束回调。写成 `return $task->finish($data)` 会把布尔返回值也作为结果发送。`task()` 指定的独立回调只处理第一个结果。
 
 ### pack()
-
-将给定的数据序列化。
 
 ```php
 Swoole\Server\Task::pack(mixed $data): string|false
 ```
 
-  * **参数**
-
-    * `mixed $data`
-
-      * 功能：任务处理的结果内容
-      * 默认值：无
-      * 其它值：无
-
-  * **返回值**
-    * 调用成功返回序列化后的结果。 
+将数据封装为 Swoole 二进制任务包。成功返回字符串，打包失败返回 `false`。大数据包可能引用本地临时文件。
 
 ### unpack()
-
-将给定的数据反序列化。
 
 ```php
 Swoole\Server\Task::unpack(string $data): mixed
 ```
 
-  * **参数**
+解包 `pack()` 生成的字符串并还原原始值。空包或截断的包会触发警告并返回 `false`。原始值本身也可以是 `false`。
 
-    * `string $data`
+```php
+<?php
+use Swoole\Server\Task;
 
-      * 功能：需要反序列化的数据
-      * 默认值：无
-      * 其它值：无
-
-  * **返回值**
-    * 调用成功返回反序列化后的结果。 
+$data = ['id' => 7, 'body' => "a\0b"];
+$packet = Task::pack($data);
+if ($packet === false) {
+    throw new RuntimeException('Cannot pack task');
+}
+var_dump(Task::unpack($packet) === $data); // bool(true)
+```
 
 ## 使用示例
 ```php

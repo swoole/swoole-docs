@@ -21,29 +21,25 @@ echo $server->setting['worker_num'];
 
 ### $connections
 
-A `TCP` connection iterator, which can be used to iterate over all current connections on the server. The functionality of this property is consistent with the [Server->getClientList](/server/methods?id=getclientlist) method, but it is more user-friendly.
-
-The elements iterated over are the `fd` of individual connections.
+Connection iterator for the server. A `foreach` loop yields session IDs. In `SWOOLE_BASE` mode the iterator sees only the current process’s connections. For pagination, see [getClientList()](/server/methods?id=getclientlist).
 
 ```php
 Swoole\Server->connections
 ```
 
-> `$connections` is an iterator object, not a PHP array, so it cannot be accessed using `var_dump` or array indices. It can only be traversed using a `foreach` loop.
+Use `count()`, `isset($server->connections[$fd])` or a session ID as an offset. Reading an offset calls [getClientInfo()](/server/methods?id=getclientinfo) and returns `false` if the session has been retired. Assigning or unsetting an offset does not create or close connections.
 
-* **Base Mode**
-
-    * In [SWOOLE_BASE](/learn?id=swoole_base) mode, cross-process operations on `TCP` connections are not supported. Therefore, in `BASE` mode, the `$connections` iterator can only be used within the current process.
-
-* **Example**
+Print the connection count and peer addresses inside a `Receive` callback.
 
 ```php
+echo count($server->connections), PHP_EOL;
 foreach ($server->connections as $fd) {
-  var_dump($fd);
+    $info = $server->connections[$fd];
+    if ($info !== false) {
+        echo $fd, ' ', $info['remote_ip'], PHP_EOL;
+    }
 }
-echo "Current server has " . count($server->connections) . " connections\n";
 ```
-
 
 ### $host
 
@@ -96,34 +92,31 @@ Swoole\Server->ssl
 
 ### $mode
 
-Returns the process mode of the current server. This property is an integer of type `int`.
+`int`. The server’s [operating mode](/server/methods?id=__construct). Defaults to `SWOOLE_BASE`. Other choices are `SWOOLE_PROCESS` and, when built with thread support, `SWOOLE_THREAD`. A `SWOOLE_BASE` server can also run multiple workers.
 
 ```php
 Swoole\Server->mode
 ```
 
-> This property returns one of the following values:
-
-- `SWOOLE_BASE` single-process mode
-- `SWOOLE_PROCESS` multi-process mode
-
-
 ### $ports
 
-An array of listening ports. If the server is listening on multiple ports, you can iterate over `Server::$ports` to obtain all `Swoole\Server\Port` objects.
-
-The first element of `swoole_server::$ports` is the main server port set in the constructor method.
-
-* **Example**
+An array of [Swoole\Server\Port](/server/port) objects in listener order. Index `0` is the primary port created by the constructor. The two ports below reply with `main` and `extra` respectively.
 
 ```php
-$ports = $server->ports;
-$ports[0]->set($settings);
-$ports[1]->on('Receive', function () {
-    //callback
+<?php
+$server = new Swoole\Server('127.0.0.1', 9501);
+$server->set(['worker_num' => 1]);
+if ($server->listen('127.0.0.1', 9502, SWOOLE_SOCK_TCP) === false) {
+    throw new RuntimeException('Cannot add port');
+}
+$server->on('Receive', function ($server, $fd) {
+    $server->send($fd, 'main');
 });
+$server->ports[1]->on('Receive', function ($server, $fd) {
+    $server->send($fd, 'extra');
+});
+$server->start();
 ```
-
 
 ### $master_pid
 
@@ -138,7 +131,8 @@ Swoole\Server->master_pid
 * **Example**
 
 ```php
-$server = new Swoole\Server("127.0.0.1", 9501);
+$server = new Swoole\Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$server->set(['worker_num' => 1]);
 $server->on('start', function ($server){
     echo $server->master_pid;
 });
@@ -163,7 +157,8 @@ Swoole\Server->manager_pid
 * **Example**
 
 ```php
-$server = new Swoole\Server("127.0.0.1", 9501);
+$server = new Swoole\Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$server->set(['worker_num' => 1]);
 $server->on('start', function ($server){
     echo $server->manager_pid;
 });
@@ -236,3 +231,15 @@ Gets the operating system process ID of the current `Worker` process. It is the 
 ```php
 Swoole\Server->worker_pid
 ```
+
+### $stats_timer
+
+`int|null`. With [stats_file](/server/setting?id=stats_file) enabled, worker 0 stores the statistics timer ID here. The value is `null` when no timer exists. The built-in library manages this timer.
+
+### $admin_server
+
+`Swoole\Coroutine\Http\Server|null`. The built-in library stores the HTTP server object here when starting the management service. Defaults to `null`. Set its listening address with [admin_server](/server/setting?id=admin_server).
+
+### $bootstrap
+
+`string`. Available only in builds with thread support. The entry script loaded by workers in `SWOOLE_THREAD` mode. See [bootstrap](/server/setting?id=bootstrap).

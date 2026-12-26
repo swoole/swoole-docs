@@ -1,47 +1,55 @@
 # Swoole\Server\Packet
 
-Here is a detailed introduction to `Swoole\Server\Packet`.
+With [event_object](/server/setting?id=event_object) enabled, this object represents a datagram delivered to [onPacket](/server/events?id=onpacket). To reply over UDP, pass `address`, `port` and `server_socket` to [sendto()](/server/methods?id=sendto).
 
 ## Properties
 
 ### $server_socket
-Returns the server file descriptor `fd`, which is an integer of type `int`.
+
+`int`. Descriptor of the server socket that received the datagram.
 
 ```php
 Swoole\Server\Packet->server_socket
 ```
 
 ### $server_port
-Returns the server listening port `server_port`, which is an integer of type `int`.
+
+`int`. Local UDP port on the server.
 
 ```php
 Swoole\Server\Packet->server_port
 ```
 
 ### $dispatch_time
-Returns the time the request data arrived `dispatch_time`, which is a double type.
+
+`float`. Datagram dispatch timestamp in seconds.
 
 ```php
 Swoole\Server\Packet->dispatch_time
 ```
 
 ### $address
-Returns the client address `address`, which is a string type.
+
+`string`. Sender’s IPv4 or IPv6 address, or the sender’s socket path for Unix datagrams.
 
 ```php
 Swoole\Server\Packet->address
 ```
 
 ### $port
-Returns the client listening port `port`, which is an integer of type `int`.
+
+`int`. Source UDP port. Unix datagrams have no network port and use `0`.
 
 ```php
 Swoole\Server\Packet->port
 ```
 
 ### $data
-Returns the data passed by the client `data`, which is a string type.
+
+`string`. Datagram payload, which can include binary data.
 
 ```php
 Swoole\Server\Packet->data
 ```
+
+!> Version 6.3.3 adds this property dynamically when receiving a datagram. PHP 8.3 with `E_ALL` reports `E_DEPRECATED`. If you do not need object mode, leave `event_object` set to `false` and read the payload from the second argument to [onPacket](/server/events?id=onpacket). See the [UDP example](/server/methods?id=sendto).

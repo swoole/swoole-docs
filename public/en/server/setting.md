@@ -287,56 +287,27 @@ Each worker in this example handles between `1001` and `1100` requests before re
   ```
 ### task_worker_num
 
-Configure the number of [Task processes](/learn?id=taskworker-process) to run.
+Number of task workers. The default is `0`, which disables task workers. For a positive count, register [onTask](/server/events?id=ontask) before `start()`. Task workers run synchronously by default and cannot submit more tasks with `$server->task()`.
 
-By setting this parameter, the `task` functionality will be enabled. Therefore, the `Server` must register the [onTask](/server/events?id=ontask) and [onFinish](/server/events?id=onfinish) event callback functions. If these are not registered, the server program will fail to start.
+Estimate the number of synchronous task workers from the arrival rate and processing time. If each task takes 100 milliseconds, one worker processes about 10 tasks per second. Allow for bursts and downstream concurrency limits.
 
-  * **Tips**
+To receive asynchronous results from `task()`, register [onFinish](/server/events?id=onfinish) or supply a per-task callback. Methods that wait for results, such as `taskwait()`, do not require `onFinish`.
 
-    * [Task processes](/learn?id=taskworker-process) are synchronous and blocking.
-    
-    * The maximum value should not exceed [swoole_cpu_num()](/functions?id=swoole_cpu_num) * 1000.
-    
-    * **Calculation**
-    
-      * If each `task` takes `100ms` to process, then one process can handle `1/0.1=10` tasks in one second.
-      
-      * If `2000` tasks are created per second.
-      
-      * `2000/10=200`, therefore set `task_worker_num => 200` to enable `200` Task processes.
-
-  * **Note**
-  
-    !> - The `Swoole\Server->task` method cannot be used within [Task processes](/learn?id=taskworker-process).
 ### task_ipc_mode
 
-?> **Set the method of communication between the [Task worker](/learn?id=taskworker-process) and the `Worker` processes.**【Default value: `1`】 
+Select how event workers dispatch tasks to task workers. Defaults to `1`.
 
-?> Please read about [IPC communication under Swoole](/learn?id=what-is-ipc) first.
+Value | Transport | Scheduling
+---|---|---
+`1` | Unix datagram sockets | Automatic selection or a specific task worker index
+`2` | System V message queue | A specific task worker index can be selected
+`3` | Shared System V message queue | Available task workers compete for tasks. A particular worker is not guaranteed
+`4` | Unix stream socket | Task workers accept tasks on a shared listener
 
-Mode | Description
----|---
-1 | Use `Unix Socket` communication【Default mode】
-2 | Use `sysvmsg` message queue communication
-3 | Use `sysvmsg` message queue communication and set to grab mode
+In modes `1` and `2`, the `$taskWorkerIndex` argument to [task()](/server/methods?id=task) and [taskwait()](/server/methods?id=taskwait) starts at `0`. Use `-1` for automatic selection.
 
-  * **Tips**
+!> Modes `2` and `3` require System V message queues. Dispatch can block when the queue fills. Both modes are incompatible with [task_enable_coroutine](/server/setting?id=task_enable_coroutine). See [message_queue_key](/server/setting?id=message_queue_key) for queue lifetime.
 
-    * **Mode `1`**
-      * When using mode `1`, it supports targeted delivery. You can use `dst_worker_id` in the [task](/server/methods?id=task) and [taskwait](/server/methods?id=taskwait) methods to specify the target `Task worker`.
-      * When `dst_worker_id` is set to `-1`, the underlying system will determine the status of each [Task worker] and deliver tasks to the currently idle worker.
-
-    * **Modes `2`, `3`**
-      * Message queue mode uses memory queues provided by the operating system to store data. If the `message_queue_key` is not specified, a private queue will be used, which will be deleted after the `Server` program terminates.
-      * If a message queue `Key` is specified, the data in the message queue will not be deleted after the `Server` program terminates, allowing processes to retrieve the data even after a restart.
-      * You can manually delete message queue data using `ipcrm -q` with the message queue `ID`.
-      * The difference between `Mode 2` and `Mode 3` is that `Mode 2` supports targeted delivery. `$serv->task($data, $task_worker_id)` can specify which [Task worker] to deliver to. `Mode 3` is a complete grab mode where the [Task workers] will grab tasks from the queue, making targeted delivery impossible. Even if `$task_worker_id` is specified, it will be ignored under `Mode 3`.
-
-  * **Note**
-
-    !> - Mode 3 will affect the [sendMessage](/server/methods?id=sendmessage) method, causing messages sent by [sendMessage](/server/methods?id=sendmessage) to be randomly picked up by a specific [Task worker].
-    - When using message queue communication, if the processing capability of the `Task worker` is lower than the delivery speed, it may cause the `Worker` processes to block.
-    - After using message queue communication, task workers cannot support coroutines (enabling [task_enable_coroutine](/server/setting?id=task_enable_coroutine)).
 ### task_max_request
 
 ?> **Set the maximum number of tasks for [task processes](/learn?id=taskworker-process).** 【Default value: `0`】
@@ -362,63 +333,42 @@ Set this together with `task_max_request`. It applies only to task workers and u
     !> If creation fails, `Server->start` will fail.
 ### task_enable_coroutine
 
-?> **Enable `Task` coroutine support.** 【Default value: `false`】, supported since v4.2.12
+Available since `v4.2.12`. Defaults to `false`. When enabled, each `onTask` callback runs in a coroutine and receives a [Task](/server/task_class) as its second argument. This setting is independent of [enable_coroutine](/server/setting?id=enable_coroutine) in event workers.
 
-?> When enabled, automatically creates coroutines and a coroutine scheduler in the [onTask](/server/events?id=ontask) callback, allowing PHP code to directly use the coroutine `API`.
+!> Enabling this option with `task_ipc_mode` set to `2` or `3` causes `set()` to throw `Swoole\Exception`.
 
-  * **Example**
+Use this handler on a server with `task_worker_num` and `task_enable_coroutine` configured. Send the result with `$task->finish()`. The coroutine’s return value is not forwarded to the caller.
 
 ```php
-$server->on('Task', function ($serv, Swoole\Server\Task $task) {
-    // Which Worker process the task came from
-    $task->worker_id;
-    // Task ID
-    $task->id;
-    // Task type, taskwait, task, taskCo, taskWaitMulti may use different flags
-    $task->flags;
-    // Task data
-    $task->data;
-    // Delivery time, added in v4.6.0
-    $task->dispatch_time;
-    // Coroutine API
-    co::sleep(0.2);
-    // Complete the task, finish and return data
-    $task->finish([123, 'hello']);
+$server->on('Task', function (Swoole\Server $server, Swoole\Server\Task $task) {
+    Swoole\Coroutine::sleep(0.01);
+    $task->finish(['id' => $task->id, 'data' => $task->data]);
 });
 ```
 
-  * **Note**
-
-    !> - `task_enable_coroutine` can only be used when [enable_coroutine](/server/setting?id=enable_coroutine) is `true`  
-    - When `task_enable_coroutine` is enabled, `Task` worker processes support coroutines  
-    - When `task_enable_coroutine` is not enabled, only synchronous blocking is supported
 ### task_use_object/task_object :id=task_use_object
 
-?> **Task callback format using object-oriented style.** 【Default value: `false`】
+Defaults to `false`. When enabled, [onTask](/server/events?id=ontask) receives a [Task](/server/task_class) object. Other events keep their original arguments. This option does not enable coroutines. The alias `task_object` was added in `v4.6.0`. If both keys are present, `task_use_object` takes precedence.
 
-?> Set to `true`, the [onTask](/server/events?id=ontask) callback will switch to object mode.
-
-  * **Example**
+This example keeps the default synchronous task worker. Send `hello` to `127.0.0.1:9501` to receive `HELLO`.
 
 ```php
 <?php
+use Swoole\Server;
+use Swoole\Server\Task;
 
-$server = new Swoole\Server('127.0.0.1', 9501);
-$server->set([
-    'worker_num'      => 1,
-    'task_worker_num' => 3,
-    'task_use_object' => true,
-//    'task_object' => true, // Alias added in version 4.6.0
-]);
-$server->on('receive', function (Swoole\Server $server, $fd, $tid, $data) {
-    $server->task(['fd' => $fd,]);
+$server = new Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$server->set(['worker_num' => 1, 'task_worker_num' => 1, 'task_use_object' => true]);
+$server->on('Receive', function (Server $server, int $fd, int $reactorId, string $data) {
+    $result = $server->taskwait($data, 1.0);
+    $server->send($fd, $result === false ? 'failed' : $result);
 });
-$server->on('Task', function (Swoole\Server $server, Swoole\Server\Task $task) {
-    // Here $task is an instance of Swoole\Server\Task object
-    $server->send($task->data['fd'], json_encode($server->stats()));
+$server->on('Task', function (Server $server, Task $task) {
+    return strtoupper($task->data);
 });
 $server->start();
 ```
+
 ### dispatch_mode
 
 Selects how [SWOOLE_PROCESS](/learn?id=swoole_process) assigns work to workers. Defaults to `SWOOLE_DISPATCH_FDMOD`. In `SWOOLE_BASE` the receiving process handles the connection directly.
@@ -476,16 +426,12 @@ $server->start();
 
 ### message_queue_key
 
-?> **Set the `KEY` of the message queue.**【Default value: `ftok($php_script_file, 1)`】
+Set the System V message queue key for [task_ipc_mode](/server/setting?id=task_ipc_mode) `2` or `3`. The default is `0` (`IPC_PRIVATE`). Negative values become `0`. A positive value outside the range of the unsigned counterpart of the system’s `key_t` causes `set()` to throw `Swoole\Exception`.
 
-?> Used only when [task_ipc_mode](/server/setting?id=task_ipc_mode) = 2/3. The set `Key` is only used as the `KEY` of the `Task` task queue, refer to [IPC Communication in Swoole](/learn?id=what-is-ipc).
+* The default private queue is removed on normal shutdown.
+* A queue with a nonzero key can persist after shutdown. At startup, a queue that meets the ownership, creator and permission checks can be reused with its pending messages.
+* Version 6.3.3 sets task queue permissions to `0600`. If the existing queue allows group or other users to write, or if the owner or creator fails validation, the server attempts to replace it. Replacement discards pending messages. Use a separate key for each service.
 
-?> The `task` queue will not be destroyed after the `server` ends. When the program is restarted, [task processes](/learn?id=taskworker-process) will continue to process tasks in the queue. If you do not want the program to execute old `Task` tasks after restarting, you can manually delete this message queue.
-
-```shell
-ipcs -q 
-ipcrm -Q [msgkey]
-```
 ### daemonize
 
 ?> **Daemonize**【default: `false`】
@@ -1424,18 +1370,28 @@ $server->set([
 !> Available in Swoole version >= `v4.5.3-alpha`
 ### stats_file
 
-?> **Specify the file path where the content of [stats()](/server/methods?id=stats) will be written. After setting this, a timer will be automatically set on [onWorkerStart](/server/events?id=onworkerstart) to periodically write the content of [stats()](/server/methods?id=stats) into the specified file.**
+Available since `v4.5.5`. File output is disabled by default. With a nonempty path, worker 0 starts a timer that overwrites the file with the latest [stats()](/server/methods?id=stats) snapshot. Use a writable directory.
+
+File suffix | Contents
+---|---
+`.json` | JSON object
+`.php` | PHP script returning the statistics array
+Other | One `key: value` per line
 
 ```php
 $server->set([
-    'stats_file' => __DIR__ . '/stats.log',
+    'stats_file' => __DIR__ . '/stats.json',
+    'stats_timer_interval' => 1000,
 ]);
 ```
 
-!> Available in Swoole version >= `v4.5.5`
+### stats_timer_interval
+
+Interval between statistics file writes in milliseconds. Defaults to `1000`. Setting `0` also selects the default. Requires [stats_file](/server/setting?id=stats_file). In worker 0, [$server->stats_timer](/server/properties?id=stats_timer) holds the timer ID.
+
 ### event_object
 
-?> **When this option is set, the event callback will use [object style](/server/events?id=object-oriented-style).** 【Default value: `false`】
+Available since `v4.6.0`. Defaults to `false`. When enabled, the second argument of each [affected callback](/server/events?id=object-oriented-style) is an event object.
 
 ```php
 $server->set([
@@ -1443,7 +1399,8 @@ $server->set([
 ]);
 ```
 
-!> Available in Swoole version >= `v4.6.0`
+Setting `event_object => true` enables task objects even if the same `set()` call includes `task_use_object => false`. Both `Finish` and a per-task completion callback passed to `task()` receive a [TaskResult](/server/taskresult_class).
+
 ### start_session_id
 
 ?> **Set the starting session ID**
@@ -1479,15 +1436,20 @@ $server->set([
 !> Available in Swoole version >= `v4.5.0`
 ### admin_server
 
-?> **Set up the admin_server service to view service information in [Swoole Dashboard](http://dashboard.swoole.com/).**
+Available since `v4.8.0` and disabled by default. In 6.3.3, the management server address takes the form `access_name:access_secret@host:port`. Supplying only a host and port or leaving the name or secret empty causes `InvalidArgumentException` during management server startup. Paths beginning with `unix:/` are unsupported.
+
+Read the configuration from environment variables before calling `start()`. This example listens on loopback only. Use a dedicated access secret and avoid logging `$server->setting` because it contains the secret.
 
 ```php
+$name = getenv('SWOOLE_ADMIN_NAME');
+$secret = getenv('SWOOLE_ADMIN_SECRET');
+if ($name === false || $name === '' || $secret === false || $secret === '') {
+    throw new RuntimeException('Set SWOOLE_ADMIN_NAME and SWOOLE_ADMIN_SECRET');
+}
 $server->set([
-    'admin_server' => '0.0.0.0:9502',
+    'admin_server' => "{$name}:{$secret}@127.0.0.1:9502",
 ]);
 ```
-
-!> Available for Swoole version >= `v4.8.0`
 
 ### bootstrap
 

@@ -101,57 +101,24 @@ function onShutdown(Swoole\Server $server);
 There is no longer a coroutine environment at this point. If developers need to use coroutine-related `API`, they need to manually call `Co\run` to create a [coroutine container](/coroutine?id=what-is-a-coroutine-container).
 ## onWorkerStart
 
-?> **This event occurs when the Worker process/ [Task process](/learn?id=taskworker-process) starts, objects created here can be used throughout the process lifecycle.**
+Called when each event worker or task worker starts, including replacements after a reload or abnormal exit. Its order relative to `onStart` is unspecified.
 
 ```php
 function onWorkerStart(Swoole\Server $server, int $workerId);
 ```
 
-  * **Parameters** 
-
-    * **`Swoole\Server $server`**
-      * **Function**: Swoole\Server object
-      * **Default value**: N/A
-      * **Other values**: N/A
-
-    * **`int $workerId`**
-      * **Function**: `Worker` process `id` (not PID of the process)
-      * **Default value**: N/A
-      * **Other values**: N/A
-
-  * `onWorkerStart/onStart` are executed concurrently without a specific order
-  * You can determine if the current process is a `Worker` process or a [Task process](/learn?id=taskworker-process) by checking the `$server->taskworker` attribute
-  * When `worker_num` and `task_worker_num` are set to more than `1`, each process will trigger the `onWorkerStart` event once, and you can distinguish different working processes by checking the [$worker_id](/server/properties?id=worker_id)
-  * Tasks sent from `worker` processes to `task` processes are handled by the `task` processes, and after all tasks are completed, the `worker` process is notified through the [onFinish](/server/events?id=onfinish) callback function. For example, when sending notification emails to hundreds of thousands of users in the background, the status of the operation displays as "sending" until all emails are sent, then the status automatically changes to "sent".
-
-  The following example is used to rename the Worker process/ [Task process](/learn?id=taskworker-process).
+The `$workerId` argument matches [$server->worker_id](/server/properties?id=worker_id). Check `$server->taskworker` to distinguish task workers from event workers and use `getmypid()` for the OS PID. This snippet sets the process title.
 
 ```php
-$server->on('WorkerStart', function ($server, $worker_id){
-    global $argv;
-    if($worker_id >= $server->setting['worker_num']) {
-        swoole_set_process_name("php {$argv[0]} task worker");
-    } else {
-        swoole_set_process_name("php {$argv[0]} event worker");
-    }
+$server->on('WorkerStart', function (Swoole\Server $server, int $workerId) {
+    $role = $server->taskworker ? 'task' : 'event';
+    swoole_set_process_name("php $role worker $workerId");
 });
 ```
 
-  If you want to implement code reloading using the [Reload](/server/methods?id=reload) mechanism, you must `require` your business files in `onWorkerStart` instead of the file header. Files included before the `onWorkerStart` call will not be reloaded.
+* In process mode, load application files here if they must be refreshed by [reload()](/server/methods?id=reload). Files loaded before startup are not refreshed by a worker reload.
+* [enable_coroutine](/server/setting?id=enable_coroutine) controls whether this callback runs in a coroutine in event workers. Task workers use [task_enable_coroutine](/server/setting?id=task_enable_coroutine).
 
-  You can place common, immutable PHP files before `onWorkerStart`. While code reloading is not possible, all Workers share this data, eliminating the need for additional memory to store this data.
-Code after `onWorkerStart` needs to be stored in memory for each process
-
-  * `$worker_id` represents the `ID` of this `Worker` process, with the range referred to in [$worker_id](/server/properties?id=worker_id)
-  * [$worker_id](/server/properties?id=worker_id) is unrelated to the process `PID`, and `posix_getpid` function can be used to obtain the `PID`
-
-  * **Coroutine Support**
-
-    * Coroutines are automatically created in the `onWorkerStart` callback, so coroutine APIs can be called in `onWorkerStart`
-
-  * **Note**
-
-    !> If a fatal error occurs or `exit` is called in the code, the `Worker/Task` process will exit, and the manager process will create new processes. This may lead to a loop of continuously creating and destroying processes
 ## onWorkerStop
 
 ?> **This event occurs when the `Worker` process terminates. Resources allocated by the `Worker` process can be reclaimed in this function.**
@@ -219,7 +186,7 @@ function onConnect(Swoole\Server $server, int $fd, int $reactorId);
       * **Other values**: None
 
     * **`int $fd`**
-      * **Description**: File descriptor of the connection
+      * **Description**: Session ID of the connection
       * **Default**: None
       * **Other values**: None
 
@@ -253,7 +220,7 @@ function onReceive(Swoole\Server $server, int $fd, int $reactorId, string $data)
       * **Other values**: None
 
     * **`int $fd`**
-      * **Functionality**: File descriptor of the connection
+      * **Functionality**: Session ID of the connection
       * **Default value**: None
       * **Other values**: None
 
@@ -276,25 +243,30 @@ function onReceive(Swoole\Server $server, int $fd, int $reactorId, string $data)
 
     By default, the same `fd` will be allocated to the same `Worker`, so data can be concatenated. When using `dispatch_mode = 3`, request data is preemptive, and data from the same `fd` might be assigned to different processes, thus the previously mentioned data packet concatenation method cannot be used.
 
-  * **Multiple port listening, refer to [this section](/server/port)**
+**Multiple listeners**
 
-    When the main server has protocols set, additional ports listened to will inherit the settings of the main server by default. You need to explicitly call the `set` method to reset the protocol for the port.    
+An additional port inherits the primary port’s protocol by default. On an HTTP server, registering `Receive` alone does not switch the new port to plain TCP. Disable HTTP parsing explicitly with [Port->set()](/server/port?id=set-network-protocol). Port `9501` below serves HTTP and port `9502` echoes TCP data.
 
-    ```php
-    $server = new Swoole\Http\Server("127.0.0.1", 9501);
-    $port2 = $server->listen('127.0.0.1', 9502, SWOOLE_SOCK_TCP);
-    $port2->on('receive', function (Swoole\Server $server, $fd, $reactor_id, $data) {
-        echo "[#".$server->worker_id."]\tClient[$fd]: $data\n";
-    });
-    ```
+```php
+<?php
+$server = new Swoole\Http\Server('127.0.0.1', 9501);
+$server->set(['worker_num' => 1]);
+$port = $server->listen('127.0.0.1', 9502, SWOOLE_SOCK_TCP);
+if ($port === false) {
+    throw new RuntimeException('Cannot add TCP port');
+}
+$port->set(['open_http_protocol' => false]);
+$port->on('Receive', function ($server, $fd, $reactorId, $data) {
+    $server->send($fd, $data);
+});
+$server->on('Request', function ($request, $response) {
+    $response->end('HTTP');
+});
+$server->start();
+```
 
-    Although the `on` method is called to register the callback function [onReceive](/server/events?id=onreceive), since the `set` method is not called to override the main server's protocol, the newly listened port `9502` still uses the `HTTP` protocol. When connecting to port `9502` with a `telnet` client and sending a string, the server won't trigger the [onReceive](/server/events?id=onreceive) event.
+Without framing, a read may contain part of a message or several messages. With framing enabled, [package_max_length](/server/setting?id=package_max_length) limits the size of each complete frame.
 
-  * **Note**
-
-    !> Without enabling automatic protocol selection, the maximum data received in a single [onReceive](/server/events?id=onreceive) event is `64K`  
-    With automatic protocol handling enabled, [onReceive](/server/events?id=onreceive) will receive complete data packets, with a maximum length not exceeding [package_max_length](/server/setting?id=package_max_length)  
-    Binary format is supported, `$data` might be binary data
 ## onPacket
 
 ?> **Callback this function when receiving `UDP` data packets, it occurs in the `worker` process.**
@@ -325,128 +297,60 @@ function onPacket(Swoole\Server $server, string $data, array $clientInfo);
     !> When the server listens on both `TCP/UDP` ports, receiving data of the `TCP` protocol will trigger [onReceive](/server/events?id=onreceive) callback; receiving `UDP` data packets will trigger the `onPacket` callback. The automatic protocol handling set by the server, such as `EOF` or `Length`, ([see TCP data packet boundary problem](/learn?id=tcp-packet-boundary-issue)), is invalid for the `UDP` port because `UDP` packets themselves have message boundaries and do not require additional protocol processing.
 ## onClose
 
-?> Since `v6.3.0`, after an active `close()`, PHP continues until it returns or yields to the event loop before `onClose` can run. Peer disconnects dispatch directly from the event notification. Neither path nests the callback inside `send()` or `close()`.
-
-
-?> **This function is called in the `Worker` process after a `TCP` client connection is closed.**
+The event worker can receive a `Close` notification when a connection closes. The `$fd` argument is the session ID. When PHP code calls `close()`, `$reactorId` is `-1`. With [event_object](/server/setting?id=event_object) enabled, the callback receives an [Event](/server/event_class) instead.
 
 ```php
 function onClose(Swoole\Server $server, int $fd, int $reactorId);
 ```
 
-  * **Parameters** 
+Since `v6.3.0`, after an explicit [close()](/server/methods?id=close), PHP continues until it returns or yields to the event loop. Only then does `onClose` run. For peer disconnects the event loop handles the notification directly. Neither case nests this callback inside `send()` or `close()`.
 
-    * **`Swoole\Server $server`**
-      * **Description**: Swoole\Server object
-      * **Default**: None
-      * **Other values**: None
+* On a peer disconnect, connection information is usually still available in the callback. After a server-initiated close the session may already have been retired, so [getClientInfo()](/server/methods?id=getclientinfo) can return `false`. Save any required data beforehand.
+* Release application resources in the callback without closing the connection again. Some [dispatch_mode](/server/setting?id=dispatch_mode) strategies disable connection events by default. See [enable_unsafe_event](/server/setting?id=enable_unsafe_event).
 
-    * **`int $fd`**
-      * **Description**: File descriptor of the connection
-      * **Default**: None
-      * **Other values**: None
+This snippet uses the default callback arguments.
 
-    * **`int $reactorId`**
-      * **Description**: From which `reactor` thread, negative for actively closed by `close`
-      * **Default**: None
-      * **Other values**: None
+```php
+$server->on('Close', function (Swoole\Server $server, int $fd, int $reactorId) {
+    $info = $server->getClientInfo($fd);
+    $address = $info === false ? 'unavailable' : $info['remote_ip'];
+    echo "closed $fd $address\n";
+});
+```
 
-  * **Tips**
-
-    * **Active Closing**
-
-      * When the server actively closes the connection, this parameter will be set to `-1`, which can be used to distinguish whether the close is initiated by the server or the client by checking `$reactorId < 0`.
-      * Only actively calling the `close` method in PHP code is considered as active closing.
-
-    * **Heartbeat Detection**
-
-      * [Heartbeat detection](/server/setting?id=heartbeat_check_interval) is notified to close by the heartbeat detection thread. When closed, the `$reactorId` parameter in [onClose](/server/events?id=onclose) is not `-1`.
-
-  * **Note**
-
-    !> If a fatal error occurs in the [onClose](/server/events?id=onclose) callback function, it will cause connection leaks. Using the `netstat` command will show a large number of `CLOSE_WAIT` state `TCP` connections.
-    -Whether `close` is initiated by the client or the server actively calls `$server->close()` to close the connection, this event will be triggered. Therefore, as long as the connection is closed, this function will always be called.  
-    -[getClientInfo](/server/methods?id=getClientInfo) method can still be called in [onClose](/server/events?id=onclose) to obtain connection information. The `TCP` connection will be closed only after the execution of [onClose](/server/events?id=onclose) callback function is completed.  
-    -When [onClose](/server/events?id=onclose) is called here, it means that the client connection has been closed, so there is no need to execute `$server->close($fd)`. Executing `$server->close($fd)` in the code will throw a PHP error warning.
 ## onTask
 
-?> **Called inside the `task` process. The `worker` process can use the [task](/server/methods?id=task) function to deliver new tasks to the `task_worker` process. The current [Task process](/learn?id=taskworker-process) switches to busy state when calling the [onTask](/server/events?id=ontask) callback function, meaning it will no longer receive new tasks. When the [onTask](/server/events?id=ontask) function returns, the process switches to idle state to continue receiving new tasks.**
+Handle a task submitted by [task()](/server/methods?id=task), [taskwait()](/server/methods?id=taskwait) or a batch method in a task worker. The default callback takes four arguments.
 
 ```php
 function onTask(Swoole\Server $server, int $task_id, int $src_worker_id, mixed $data);
 ```
 
-  * **Parameters** 
+* `$task_id` identifies the task. In 6.3.3, workers in a server allocate IDs from a shared counter.
+* `$src_worker_id` identifies the submitting worker. Use `$server->worker_id` for the worker executing the task.
+* `$data` is the submitted payload.
 
-    * **`Swoole\Server $server`**
-      * **Description**: Swoole\Server object
-      * **Default value**: None
-      * **Other values**: None
+With [task_use_object](/server/setting?id=task_use_object), [task_enable_coroutine](/server/setting?id=task_enable_coroutine) or [event_object](/server/setting?id=event_object) enabled, the callback receives a [Swoole\Server\Task](/server/task_class) object.
 
-    * **`int $task_id`**
-      * **Description**: ID of the `task` process executing the task. (`$task_id` and `$src_worker_id` combined are globally unique, tasks delivered by different `worker` processes may have the same `ID`)
-      * **Default value**: None
-      * **Other values**: None
+```php
+$server->on('Task', function (Swoole\Server $server, Swoole\Server\Task $task) {
+    $task->finish(['id' => $task->id, 'data' => $task->data]);
+});
+```
 
-    * **`int $src_worker_id`**
-      * **Description**: ID of the `worker` process delivering the task. (`$task_id` and `$src_worker_id` combined are globally unique, tasks delivered by different `worker` processes may have the same `ID`)
-      * **Default value**: None
-      * **Other values**: None
+In a synchronous `onTask` callback, returning a non-null value sends the result automatically. With `task_enable_coroutine` enabled, a return value alone sends no result. Call `$task->finish()`. If a task worker exits abnormally, its current task may be lost.
 
-    * **`mixed $data`**
-      * **Description**: Data content of the task
-      * **Default value**: None
-      * **Other values**: None
-
-  * **Tips**
-
-    * **Starting from v4.2.12, if [task_enable_coroutine](/server/setting?id=task_enable_coroutine) is enabled, the callback function prototype is**
-
-      ```php
-      $server->on('Task', function (Swoole\Server $server, Swoole\Server\Task $task) {
-          var_dump($task);
-          $task->finish([123, 'hello']); // Completes the task, ends it, and returns data
-      });
-      ```
-
-    * **Return the execution result to the `worker` process**
-    
-      * **In the [onTask](/server/events?id=ontask) function, `return` a string to send this content back to the `worker` process. This will trigger the [onFinish](/server/events?id=onfinish) function in the `worker` process, indicating that the delivered `task` has been completed. Alternatively, you can use `Swoole\Server->finish()` to trigger the [onFinish](/server/events?id=onfinish) function without needing to `return`.**
-
-      * The variable returned can be any non-`null` `PHP` variable.
-
-  * **Note**
-
-    !> If an error occurs and causes the [onTask](/server/events?id=ontask) function to exit fatally, or if it is forcibly killed by an external process, the current task will be discarded without affecting other tasks in the queue.
 ## onFinish
 
-?> **This callback function is triggered in the worker process when the task initiated by the worker process is completed in the task process. The [task process](/learn?id=taskworker-process) sends the result of the task processing to the worker process via the `Swoole\Server->finish()` method.**
+Runs in the event worker when an asynchronous task returns a result. The `$task_id` matches the return value of `task()` and `$data` contains the result.
 
 ```php
 function onFinish(Swoole\Server $server, int $task_id, mixed $data)
 ```
 
-  * **Parameters** 
+* With `event_object` enabled, the second argument is a [TaskResult](/server/taskresult_class). Neither `task_use_object` nor `task_enable_coroutine` alone changes the arguments of `onFinish`.
+* A completion callback supplied to `task()` receives the result with the same arguments as `onFinish`. The methods `taskwait()`, `taskWaitMulti()` and `taskCo()` return results directly. These paths bypass the global `onFinish` callback.
 
-    * **`Swoole\Server $server`**
-      * **Function** : Swoole\Server object
-      * **Default Value** : N/A
-      * **Other Values** : N/A
-
-    * **`int $task_id`**
-      * **Function** : The ID of the `task` process executing the task
-      * **Default Value** : N/A
-      * **Other Values** : N/A
-
-    * **`mixed $data`**
-      * **Function** : The result content of the task processing
-      * **Default Value** : N/A
-      * **Other Values** : N/A
-
-  * **Note**
-
-    !> - If the `finish` method is not called or no result is returned in the [onTask](/server/events?id=ontask) event of the [task process](/learn?id=taskworker-process), the [onFinish](/server/events?id=onfinish) event will not be triggered in the worker process.  
-    - The worker process executing the logic of [onFinish](/server/events?id=onfinish) and the worker process issuing the `task` tasks are the same process.
 ## onPipeMessage
 
 When a working process receives a message sent by `$server->sendMessage()` trigger the `onPipeMessage` event. Both `worker` and `task` processes may trigger the `onPipeMessage` event.
@@ -591,63 +495,85 @@ function onAfterReload(Swoole\Server $server);
 * The execution order of the `onStart/onManagerStart/onWorkerStart` events is indeterminate.
 ## Object-oriented Style
 
-When [event_object](/server/setting?id=event_object) is enabled, the following event callbacks will use object-oriented style.
-#### [Swoole\Server\Event](/server/event_class)
+Set [event_object](/server/setting?id=event_object) to `true` before `start()`. Each callback below receives `$server` followed by an object containing the event data.
 
-* [onConnect](/server/events?id=onconnect)
-* [onReceive](/server/events?id=onreceive)
-* [onClose](/server/events?id=onclose)
+Event | Second argument
+---|---
+`Connect`, `Receive`, `Close` | [Event](/server/event_class)
+`Packet` | [Packet](/server/packet_class)
+`PipeMessage` | [PipeMessage](/server/pipemessage_class)
+`WorkerError` | [StatusInfo](/server/statusinfo_class)
+`Task` | [Task](/server/task_class)
+`Finish` | [TaskResult](/server/taskresult_class)
+
+### TCP and asynchronous tasks
+
+Send `hello` to `127.0.0.1:9501`. The worker passes the connection ID and data to a task worker. The completion callback uses the ID from the returned array to send back `HELLO`.
 
 ```php
-$server->on('Connect', function (Swoole\Server $serv, Swoole\Server\Event $object) {
-    var_dump($object);
-});
+<?php
+use Swoole\Server;
+use Swoole\Server\Event;
+use Swoole\Server\Task;
+use Swoole\Server\TaskResult;
 
-$server->on('Receive', function (Swoole\Server $serv, Swoole\Server\Event $object) {
-    var_dump($object);
+$server = new Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$server->set(['worker_num' => 1, 'task_worker_num' => 1, 'event_object' => true]);
+$server->on('Connect', function (Server $server, Event $event) {
+    echo "connected {$event->fd}\n";
 });
-
-$server->on('Close', function (Swoole\Server $serv, Swoole\Server\Event $object) {
-    var_dump($object);
+$server->on('Receive', function (Server $server, Event $event) {
+    $id = $server->task(['fd' => $event->fd, 'body' => $event->data]);
+    if ($id === false) {
+        $server->close($event->fd);
+    }
 });
+$server->on('Task', function (Server $server, Task $task) {
+    $task->finish([$task->data['fd'], strtoupper($task->data['body'])]);
+});
+$server->on('Finish', function (Server $server, TaskResult $result) {
+    [$fd, $body] = $result->data;
+    $server->send($fd, $body);
+});
+$server->on('Close', function (Server $server, Event $event) {
+    echo "closed {$event->fd}\n";
+});
+$server->start();
 ```
-#### [Swoole\Server\Packet](/server/packet_class)
 
-* [onPacket](/server/events?id=onpacket)
+### UDP and inter-process messages
+
+!> On PHP 8.3 with Swoole 6.3.3, populating `Packet::$data` emits a dynamic property deprecation notice. To avoid it, use the default [array form](/server/methods?id=sendto) for UDP.
+
+Send a UDP datagram to `127.0.0.1:9502`. The receiving worker forwards an array of the fields needed for the reply to the other worker, which replies using the original listening socket. The type of `$message->data` depends on the value passed to [sendMessage()](/server/methods?id=sendmessage).
 
 ```php
-$server->on('Packet', function (Swoole\Server $serv, Swoole\Server\Packet $object) {
-    var_dump($object);
+<?php
+use Swoole\Server;
+use Swoole\Server\Packet;
+use Swoole\Server\PipeMessage;
+
+$server = new Server('127.0.0.1', 9502, SWOOLE_PROCESS, SWOOLE_SOCK_UDP);
+$server->set(['worker_num' => 2, 'event_object' => true]);
+$server->on('Packet', function (Server $server, Packet $packet) {
+    $reply = [$packet->address, $packet->port, $packet->data, $packet->server_socket];
+    $server->sendMessage($reply, 1 - $server->worker_id);
 });
-```
-#### [Swoole\Server\PipeMessage](/server/pipemessage_class)
-
-* [onPipeMessage](/server/events?id=onpipemessage)
-
-```php
-$server->on('PipeMessage', function (Swoole\Server $serv, Swoole\Server\PipeMessage $msg) {
-    var_dump($msg);
-    $object = $msg->data;
-    $serv->sendto($object->address, $object->port, $object->data, $object->server_socket);
+$server->on('PipeMessage', function (Server $server, PipeMessage $message) {
+    [$address, $port, $body, $socket] = $message->data;
+    echo "from worker {$message->source_worker_id}\n";
+    $server->sendto($address, $port, $body, $socket);
 });
+$server->start();
 ```
-#### [Swoole\Server\StatusInfo](/server/statusinfo_class)
 
-* [onWorkerError](/server/events?id=onworkererror)
+### Abnormal worker exit
+
+Register the following callback before `start()` in the first example to log the failed process’s PID, exit code and terminating signal.
 
 ```php
-$serv->on('WorkerError', function (Swoole\Server $serv, Swoole\Server\StatusInfo $info) {
-    var_dump($info);
-});
-```
-The `onTask` event occurs when a task is received by the server. In the provided PHP code snippet, the `onTask` event is being registered using an anonymous function that takes two parameters - an instance of `Swoole\Server` and an instance of `Swoole\Server\Task`. The `var_dump` function is used to output information about the task being processed by the server.
-#### [Swoole\Server\TaskResult](/server/taskresult_class)
-
-* [onFinish](/server/events?id=onfinish)
-
-```php
-$server->on('Finish', function (Swoole\Server $serv, Swoole\Server\TaskResult $result) {
-    var_dump($result);
+$server->on('WorkerError', function (Swoole\Server $server, Swoole\Server\StatusInfo $info) {
+    error_log("worker={$info->worker_id} pid={$info->worker_pid} code={$info->exit_code} signal={$info->signal}");
 });
 ```
 

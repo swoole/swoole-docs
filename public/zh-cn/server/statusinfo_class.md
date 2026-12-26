@@ -1,39 +1,44 @@
 # Swoole\Server\StatusInfo
 
-这里是对`Swoole\Server\StatusInfo`的详细介绍。
+开启 [event_object](/server/setting?id=event_object) 后，[onWorkerError](/server/events?id=onworkererror) 报告异常退出的 Worker 或 Task Worker。
 
 ## 属性
 
 ### $worker_id
-返回当前`worker`进程id，该属性是一个`int`类型的整数。
+
+`int`。异常退出的 Worker 编号。
 
 ```php
 Swoole\Server\StatusInfo->worker_id
 ```
 
 ### $worker_pid
-返回当前`worker`进程父进程id，该属性是一个`int`类型的整数。
+
+`int`。退出进程的操作系统 PID。重新启动的进程可以沿用相同的 Worker 编号，但 PID 会改变。
 
 ```php
 Swoole\Server\StatusInfo->worker_pid
 ```
 
 ### $status
-返回进程状态`status`，该属性是一个`int`类型的整数。
+
+`int`。回收子进程时取得的原始等待状态。判断退出原因时可直接读取下列两个字段。
 
 ```php
 Swoole\Server\StatusInfo->status
 ```
 
 ### $exit_code
-返回进程退出状态码`exit_code`，该属性是一个`int`类型的整数，范围是`0-255`。
+
+`int`。进程的退出码。因信号终止时为 `0`，此时应检查 `signal`。
 
 ```php
 Swoole\Server\StatusInfo->exit_code
 ```
 
 ### $signal
-进程退出的信号`signal`，该属性是一个`int`类型的整数。
+
+`int`。导致进程终止的信号编号。正常调用退出函数时为 `0`。
 
 ```php
 Swoole\Server\StatusInfo->signal

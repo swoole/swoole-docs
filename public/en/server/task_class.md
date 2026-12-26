@@ -1,119 +1,97 @@
 # Swoole\Server\Task
 
-Here is a detailed introduction to `Swoole\Server\Task`. This class is very simple, but you cannot obtain a `Task` object by using `new Swoole\Server\Task()`. This object does not contain any server information, and executing any method of `Swoole\Server\Task` will result in a fatal error.
-
-```shell
-Invalid instance of Swoole\Server\Task in /home/task.php on line 3
-```
+When [task_use_object](/server/setting?id=task_use_object), [task_enable_coroutine](/server/setting?id=task_enable_coroutine) or [event_object](/server/setting?id=event_object) is enabled, [onTask](/server/events?id=ontask) receives this object as its second argument. Use the instance supplied to the callback. A manually created instance has no associated task and cannot call `finish()`.
 
 ## Properties
 
 ### $data
-The data `data` passed from the `worker` process to the `task` process. This property is a string type.
+
+`mixed`. The submitted payload. Strings are passed as bytes. Other values such as arrays are serialized for transport.
 
 ```php
 Swoole\Server\Task->data
 ```
 
 ### $dispatch_time
-Returns the time `dispatch_time` when the data reaches the `task` process. This property is of type double.
+
+`float`. Task dispatch timestamp in seconds.
 
 ```php
 Swoole\Server\Task->dispatch_time
 ```
 
 ### $id
-Returns the time `dispatch_time` when the data reaches the `task` process. This property is an integer type.
+
+`int`. Task ID corresponding to a successful [task()](/server/methods?id=task) call. Zero is valid. In 6.3.3, workers in the same server share a counter. IDs can have gaps and may repeat after a server restart.
 
 ```php
 Swoole\Server\Task->id
 ```
 
 ### $worker_id
-Returns from which `worker` process the data comes. This property is an integer type.
+
+`int`. ID of the worker that submitted the task. In `onTask`, use `$server->worker_id` for the worker executing it.
 
 ```php
 Swoole\Server\Task->worker_id
 ```
 
 ### $flags
-Some flag information `flags` of the asynchronous task. This property is an integer type.
+
+`int`. Flags can be combined. Test `($task->flags & SWOOLE_TASK_CALLBACK) !== 0` to check for a per-task completion callback.
 
 ```php
 Swoole\Server\Task->flags
 ```
 
-?> The results returned by `flags` are of the following types:
-  - SWOOLE_TASK_NOREPLY | SWOOLE_TASK_NONBLOCK indicates that this is not sent from the `Worker` process to the `task` process. If `Swoole\Server::finish()` is called in the `onTask` event, a warning will be issued.
-  - SWOOLE_TASK_CALLBACK | SWOOLE_TASK_NONBLOCK indicates that the last callback function in `Swoole\Server::finish()` is not null, and the `onFinish` event will not be executed, only this callback function will be executed.
-  - SWOOLE_TASK_COROUTINE | SWOOLE_TASK_NONBLOCK indicates that the task will be processed by coroutine.
-  - SW_TASK_NONBLOCK is the default value when none of the above three conditions are met.
+Common flag | Meaning
+---|---
+`SWOOLE_TASK_NONBLOCK` | Nonblocking dispatch
+`SWOOLE_TASK_CALLBACK` | Deliver the result to the callback supplied to `task()`
+`SWOOLE_TASK_NOREPLY` | The sender expects no reply. Do not call `finish()`
+`SWOOLE_TASK_COROUTINE` | Resume a waiting coroutine with the result. This is independent of coroutine support in the task worker
+`SWOOLE_TASK_SERIALIZE` | The payload was serialized for transport
+`SWOOLE_TASK_TMPFILE` | A temporary file carries a large payload
 
 ## Methods
 
 ### finish()
 
-Used to notify the `Worker` process in the [Task process](/learn?id=taskworker-process) that the dispatched task has been completed. This function can pass result data to the `Worker` process.
-
 ```php
 Swoole\Server\Task->finish(mixed $data): bool
 ```
 
-  * **Parameters**
+Send a result to the caller from `onTask`. Returns `true` on success or `false` on failure. With `task_enable_coroutine` enabled, call `$task->finish()` explicitly to send a result. Calling `$server->finish()` in this mode causes a fatal error.
 
-    * `mixed $data`
-
-      * Functionality: Result content of the task processing
-      * Default value: None
-      * Other values: None
-
-  * **Tips**
-    * The `finish` method can be called multiple times in a row, and the `Worker` process will trigger the [onFinish](/server/events?id=onfinish) event multiple times.
-    * After calling the `finish` method in the `onTask` callback function, the `return` data will still trigger the [onFinish](/server/events?id=onfinish) event.
-    * `Swoole\Server\Task->finish` is optional. If the `Worker` process does not care about the task execution result, this function does not need to be called.
-    * In the [onTask](/server/events?id=ontask) callback function, `return` a string is equivalent to calling `finish`.
-
-  * **Note**
-
-  !> The `Swoole\Server\Task->finish` function must have the [onFinish](/server/events?id=onfinish) callback function set for the `Server`. This function can only be used in the [Task process](/learn?id=taskworker-process)'s [onTask](/server/events?id=ontask) callback.
+!> For a single reply from a synchronous `onTask` handler, end the callback after calling `$task->finish($data)`. Writing `return $task->finish($data)` also sends the boolean return value as a result. A per-task callback supplied to `task()` handles only the first result.
 
 ### pack()
-
-Serialize the given data.
 
 ```php
 Swoole\Server\Task::pack(mixed $data): string|false
 ```
 
-  * **Parameters**
-
-    * `mixed $data`
-
-      * Functionality: Result content of the task processing
-      * Default value: None
-      * Other values: None
-
-  * **Return value**
-    * Returns the serialized result if successful.
+Encode a value as a Swoole binary task packet. Returns a string on success or `false` on packing failure. A large packet can refer to a local temporary file.
 
 ### unpack()
-
-Deserialize the given data.
 
 ```php
 Swoole\Server\Task::unpack(string $data): mixed
 ```
 
-  * **Parameters**
+Decode a string from `pack()` to recover the original value. An empty or truncated packet emits a warning and returns `false`. A valid payload can itself be `false`.
 
-    * `string $data`
+```php
+<?php
+use Swoole\Server\Task;
 
-      * Functionality: Data to be deserialized
-      * Default value: None
-      * Other values: None
-
-  * **Return value**
-    * Returns the deserialized result if successful.
+$data = ['id' => 7, 'body' => "a\0b"];
+$packet = Task::pack($data);
+if ($packet === false) {
+    throw new RuntimeException('Cannot pack task');
+}
+var_dump(Task::unpack($packet) === $data); // bool(true)
+```
 
 ## Usage Example
 ```php

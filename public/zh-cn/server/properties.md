@@ -19,27 +19,24 @@ echo $server->setting['worker_num'];
 
 ### $connections
 
-`TCP`连接迭代器，可以使用`foreach`遍历服务器当前所有的连接，此属性的功能与[Server->getClientList](/server/methods?id=getclientlist)是一致的，但是更加友好。
-
-遍历的元素为单个连接的`fd`。
+当前服务端的连接迭代器。`foreach` 返回连接的会话 ID。`SWOOLE_BASE` 模式下只能遍历当前进程管理的连接。分页遍历见 [getClientList()](/server/methods?id=getclientlist)。
 
 ```php
 Swoole\Server->connections
 ```
 
-!> `$connections`属性是一个迭代器对象，不是PHP数组，所以不能用`var_dump`或者数组下标来访问，只能通过`foreach`进行遍历操作
+迭代器支持 `count()`、`isset($server->connections[$fd])` 和按会话 ID 读取连接信息。下标读取调用 [getClientInfo()](/server/methods?id=getclientinfo)，若连接已经回收会返回 `false`。写入或删除下标不会创建或关闭连接。
 
-  * **Base 模式**
-
-    * [SWOOLE_BASE](/learn?id=swoole_base) 模式下不支持跨进程操作`TCP`连接，因此在`BASE`模式中，只能在当前进程内使用`$connections`迭代器
-
-  * **示例**
+在 `Receive` 回调中打印连接总数和对端地址。
 
 ```php
+echo count($server->connections), PHP_EOL;
 foreach ($server->connections as $fd) {
-  var_dump($fd);
+    $info = $server->connections[$fd];
+    if ($info !== false) {
+        echo $fd, ' ', $info['remote_ip'], PHP_EOL;
+    }
 }
-echo "当前服务器共有 " . count($server->connections) . " 个连接\n";
 ```
 
 ### $host
@@ -83,30 +80,30 @@ Swoole\Server->ssl
 
 ### $mode
 
-返回当前服务器的进程模式`mode`，该属性是一个`int`类型的整数。
+`int`。当前服务的[运行模式](/server/methods?id=__construct)。默认 `SWOOLE_BASE`，也可使用 `SWOOLE_PROCESS`。编译了多线程支持时还可以选择 `SWOOLE_THREAD`。`SWOOLE_BASE` 也可配置多个 Worker。
 
 ```php
 Swoole\Server->mode
 ```
 
-!> 该属性返回会返回下列的值的其中一个
-- `SWOOLE_BASE` 单进程模式
-- `SWOOLE_PROCESS` 多进程模式
-
 ### $ports
 
-监听端口数组，如果服务器监听了多个端口可以遍历`Server::$ports`得到所有`Swoole\Server\Port`对象。
-
-其中`swoole_server::$ports[0]`为构造方法所设置的主服务器端口。
-
-  * **示例**
+按监听顺序排列的 [Swoole\Server\Port](/server/port) 对象数组。下标 `0` 对应构造函数创建的主端口。下面的服务在两个端口分别回复 `main` 和 `extra`。
 
 ```php
-$ports = $server->ports;
-$ports[0]->set($settings);
-$ports[1]->on('Receive', function () {
-    //callback
+<?php
+$server = new Swoole\Server('127.0.0.1', 9501);
+$server->set(['worker_num' => 1]);
+if ($server->listen('127.0.0.1', 9502, SWOOLE_SOCK_TCP) === false) {
+    throw new RuntimeException('Cannot add port');
+}
+$server->on('Receive', function ($server, $fd) {
+    $server->send($fd, 'main');
 });
+$server->ports[1]->on('Receive', function ($server, $fd) {
+    $server->send($fd, 'extra');
+});
+$server->start();
 ```
 
 ### $master_pid
@@ -122,7 +119,8 @@ Swoole\Server->master_pid
   * **示例**
 
 ```php
-$server = new Swoole\Server("127.0.0.1", 9501);
+$server = new Swoole\Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$server->set(['worker_num' => 1]);
 $server->on('start', function ($server){
     echo $server->master_pid;
 });
@@ -146,7 +144,8 @@ Swoole\Server->manager_pid
   * **示例**
 
 ```php
-$server = new Swoole\Server("127.0.0.1", 9501);
+$server = new Swoole\Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$server->set(['worker_num' => 1]);
 $server->on('start', function ($server){
     echo $server->manager_pid;
 });
@@ -217,3 +216,15 @@ Swoole\Server->taskworker
 ```php
 Swoole\Server->worker_pid
 ```
+
+### $stats_timer
+
+`int|null`。启用 [stats_file](/server/setting?id=stats_file) 后，Worker 0 保存统计写入定时器的 ID。未创建定时器时为 `null`。由内置库管理。
+
+### $admin_server
+
+`Swoole\Coroutine\Http\Server|null`。内置库在管理服务启动时保存的 HTTP 服务对象。默认 `null`。通过 [admin_server](/server/setting?id=admin_server) 配置监听地址。
+
+### $bootstrap
+
+`string`。仅编译了多线程支持时提供。`SWOOLE_THREAD` 模式下用于加载 Worker 的入口文件，参见 [bootstrap](/server/setting?id=bootstrap)。

@@ -312,54 +312,26 @@ $server->set(['max_request' => 1000, 'max_request_grace' => 100]);
 
 ### task_worker_num
 
-?> **配置 [Task进程](/learn?id=taskworker进程)的数量。**
+Task Worker 数量，默认为 `0`，即不启用任务进程。设为正数时，在 `start()` 前注册 [onTask](/server/events?id=ontask)。Task Worker 默认同步执行任务，不能再调用 `$server->task()` 投递任务。
 
-?> 配置此参数后将会启用`task`功能。所以`Server`务必要注册[onTask](/server/events?id=ontask)、[onFinish](/server/events?id=onfinish) 2 个事件回调函数。如果没有注册，服务器程序将无法启动。
+根据任务到达速率和处理时间估算同步 Task Worker 数量。例如每个任务耗时 100 毫秒，每个进程每秒约处理 10 个任务。实际部署时还要考虑突发流量和下游服务的并发限制。
 
-  * **提示**
-
-    *  [Task进程](/learn?id=taskworker进程)是同步阻塞的
-
-    * 最大值不得超过[swoole_cpu_num()](/functions?id=swoole_cpu_num) * 1000
-    
-    * **计算方法**
-      * 单个`task`的处理耗时，如`100ms`，那一个进程1秒就可以处理`1/0.1=10`个task
-      * `task`投递的速度，如每秒产生`2000`个`task`
-      * `2000/10=200`，需要设置`task_worker_num => 200`，启用`200`个Task进程
-
-  * **注意**
-
-    !> - [Task进程](/learn?id=taskworker进程)内不能使用`Swoole\Server->task`方法
+使用 `task()` 接收异步结果时，注册 [onFinish](/server/events?id=onfinish) 或传入独立完成回调。只使用 `taskwait()` 等等待结果的接口时无需注册 `onFinish`。
 
 ### task_ipc_mode
 
-?> **设置 [Task进程](/learn?id=taskworker进程)与`Worker`进程之间通信的方式。**【默认值：`1`】 
- 
-?> 请先阅读[Swoole下的IPC通讯](/learn?id=什么是IPC)。
+选择事件 Worker 向 Task Worker 投递任务的通信方式。默认值为 `1`。
 
-模式 | 作用
----|---
-1 | 使用`Unix Socket`通信【默认模式】
-2 | 使用`sysvmsg`消息队列通信
-3 | 使用`sysvmsg`消息队列通信，并设置为争抢模式
+值 | 通信方式 | 调度
+---|---|---
+`1` | Unix 数据报套接字 | 自动分配或指定 Task Worker 索引
+`2` | System V 消息队列 | 可指定 Task Worker 索引
+`3` | System V 共享消息队列 | 空闲 Task Worker 竞争获取任务，不保证由指定 Worker 执行
+`4` | Unix 流式套接字 | Task Worker 通过共享监听套接字接收任务
 
-  * **提示**
+模式 `1` 和 `2` 下，[task()](/server/methods?id=task) 和 [taskwait()](/server/methods?id=taskwait) 的 `$taskWorkerIndex` 从 `0` 开始，`-1` 表示自动分配。
 
-    * **模式`1`**
-      * 使用模式`1`时，支持定向投递，可在[task](/server/methods?id=task)和[taskwait](/server/methods?id=taskwait)方法中使用`dst_worker_id`，指定目标 `Task进程`。
-      * `dst_worker_id`设置为`-1`时，底层会判断每个 [Task进程](/learn?id=taskworker进程)的状态，向当前状态为空闲的进程投递任务。
-
-    * **模式`2`、`3`**
-      * 消息队列模式使用操作系统提供的内存队列存储数据，未指定 `mssage_queue_key` 消息队列`Key`，将使用私有队列，在`Server`程序终止后会删除消息队列。
-      * 指定消息队列`Key`后`Server`程序终止后，消息队列中的数据不会删除，因此进程重启后仍然能取到数据
-      * 可使用`ipcrm -q`消息队列`ID`手动删除消息队列数据
-      * `模式2`和`模式3`的不同之处是，`模式2`支持定向投递，`$serv->task($data, $task_worker_id)` 可以指定投递到哪个 [task进程](/learn?id=taskworker进程)。`模式3`是完全争抢模式， [task进程](/learn?id=taskworker进程)会争抢队列，将无法使用定向投递，`task/taskwait`将无法指定目标进程`ID`，即使指定了`$task_worker_id`，在`模式3`下也是无效的。
-
-  * **注意**
-
-    !> -`模式3`会影响[sendMessage](/server/methods?id=sendMessage)方法，使[sendMessage](/server/methods?id=sendMessage)发送的消息会随机被某一个 [task进程](/learn?id=taskworker进程)获取。  
-    -使用消息队列通信，如果 `Task进程` 处理能力低于投递速度，可能会引起`Worker`进程阻塞。  
-    -使用消息队列通信后task进程无法支持协程(开启[task_enable_coroutine](/server/setting?id=task_enable_coroutine))。  
+!> 模式 `2` 和 `3` 需要系统支持 System V 消息队列。队列写满时投递可能阻塞。这两种模式不能与 [task_enable_coroutine](/server/setting?id=task_enable_coroutine) 同时启用。队列生命周期见 [message_queue_key](/server/setting?id=message_queue_key)。
 
 ### task_max_request
 
@@ -388,61 +360,38 @@ $server->set(['max_request' => 1000, 'max_request_grace' => 100]);
 
 ### task_enable_coroutine
 
-?> **开启 `Task` 协程支持。**【默认值：`false`】，v4.2.12起支持
+从 `v4.2.12` 起支持，默认 `false`。设为 `true` 后，每个 `onTask` 回调都在协程内执行，第二个参数为 [Task](/server/task_class)。此选项独立于事件 Worker 的 [enable_coroutine](/server/setting?id=enable_coroutine)。
 
-?> 开启后自动在[onTask](/server/events?id=ontask)回调中创建协程和[协程容器](/coroutine/scheduler)，`PHP`代码可以直接使用协程`API`。
+!> `task_ipc_mode` 为 `2` 或 `3` 时开启此选项，`set()` 会抛出 `Swoole\Exception`。
 
-  * **示例**
+以下片段用于已设置 `task_worker_num` 和 `task_enable_coroutine` 的服务端。用 `$task->finish()` 发送结果。协程的返回值不会自动发送给投递方。
 
 ```php
-$server->on('Task', function ($serv, Swoole\Server\Task $task) {
-    //来自哪个 Worker 进程
-    $task->worker_id;
-    //任务的编号
-    $task->id;
-    //任务的类型，taskwait, task, taskCo, taskWaitMulti 可能使用不同的 flags
-    $task->flags;
-    //任务的数据
-    $task->data;
-    //投递时间，v4.6.0版本增加
-    $task->dispatch_time;
-    //协程 API
-    co::sleep(0.2);
-    //完成任务，结束并返回数据
-    $task->finish([123, 'hello']);
+$server->on('Task', function (Swoole\Server $server, Swoole\Server\Task $task) {
+    Swoole\Coroutine::sleep(0.01);
+    $task->finish(['id' => $task->id, 'data' => $task->data]);
 });
 ```
 
-  * **注意**
-
-    !> -`task_enable_coroutine`必须在[enable_coroutine](/server/setting?id=enable_coroutine)为`true`时才可以使用  
-    -开启`task_enable_coroutine`，`Task`工作进程支持协程  
-    -未开启`task_enable_coroutine`，仅支持同步阻塞
-
 ### task_use_object/task_object :id=task_use_object
 
-?> **使用面向对象风格的Task回调格式。**【默认值：`false`】
+默认 `false`。设为 `true` 时，[onTask](/server/events?id=ontask) 接收 [Task](/server/task_class) 对象，其他事件的参数不变。此选项不会自动开启协程。`task_object` 是 `v4.6.0` 增加的别名，同时指定时优先采用 `task_use_object`。
 
-?> 设置为`true`时，[onTask](/server/events?id=ontask)回调将变成对象模式。
-
-  * **示例**
+以下示例保持默认的同步 Task Worker。向 `127.0.0.1:9501` 发送 `hello`，客户端收到 `HELLO`。
 
 ```php
 <?php
+use Swoole\Server;
+use Swoole\Server\Task;
 
-$server = new Swoole\Server('127.0.0.1', 9501);
-$server->set([
-    'worker_num'      => 1,
-    'task_worker_num' => 3,
-    'task_use_object' => true,
-//    'task_object' => true, // v4.6.0版本增加的别名
-]);
-$server->on('receive', function (Swoole\Server $server, $fd, $tid, $data) {
-    $server->task(['fd' => $fd,]);
+$server = new Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$server->set(['worker_num' => 1, 'task_worker_num' => 1, 'task_use_object' => true]);
+$server->on('Receive', function (Server $server, int $fd, int $reactorId, string $data) {
+    $result = $server->taskwait($data, 1.0);
+    $server->send($fd, $result === false ? 'failed' : $result);
 });
-$server->on('Task', function (Swoole\Server $server, Swoole\Server\Task $task) {
-    //此处$task是Swoole\Server\Task对象
-    $server->send($task->data['fd'], json_encode($server->stats()));
+$server->on('Task', function (Server $server, Task $task) {
+    return strtoupper($task->data);
 });
 $server->start();
 ```
@@ -504,16 +453,11 @@ $server->start();
 
 ### message_queue_key
 
-?> **设置消息队列的`KEY`。**【默认值：`ftok($php_script_file, 1)`】
+指定 [task_ipc_mode](/server/setting?id=task_ipc_mode) 为 `2` 或 `3` 时使用的 System V 消息队列键。默认值为 `0`，对应 `IPC_PRIVATE`。负值按 `0` 处理，超出系统无符号 `key_t` 范围的正数会使 `set()` 抛出 `Swoole\Exception`。
 
-?> 仅在[task_ipc_mode](/server/setting?id=task_ipc_mode) = 2/3时使用。设置的`Key`仅作为`Task`任务队列的`KEY`，参考[Swoole下的IPC通讯](/learn?id=什么是IPC)。
-
-?> `task`队列在`server`结束后不会销毁，重新启动程序后， [task进程](/learn?id=taskworker进程)仍然会接着处理队列中的任务。如果不希望程序重新启动后执行旧的`Task`任务。可以手动删除此消息队列。
-
-```shell
-ipcs -q 
-ipcrm -Q [msgkey]
-```
+* 默认创建私有队列，服务正常退出时删除。
+* 使用非零键时，队列可在服务退出后保留。重新启动时，符合所有者、创建者和权限要求的已有队列可继续使用，待处理消息也会保留。
+* 6.3.3 会将任务队列权限设为 `0600`。如果已有队列允许组或其他用户写入，或所有者、创建者未通过检查，服务会尝试替换队列。替换会丢弃原有消息。请为不同服务使用独立的键。
 
 ### daemonize
 
@@ -1511,19 +1455,28 @@ $server->set([
 
 ### stats_file
 
-?> **指定[stats()](/server/methods?id=stats)内容写入的文件路径。设置后会自动在[onWorkerStart](/server/events?id=onworkerstart)时设置一个定时器，定时将[stats()](/server/methods?id=stats)的内容写入指定文件中**
+从 `v4.5.5` 起支持。默认不写文件。配置非空路径后，Worker 0 启动时创建定时器，定期将 [stats()](/server/methods?id=stats) 的最新快照覆盖写入该文件。请使用可写目录。
+
+文件名后缀 | 文件内容
+---|---
+`.json` | JSON 对象
+`.php` | 返回统计数组的 PHP 脚本
+其他 | 每行一个 `key: value`
 
 ```php
 $server->set([
-    'stats_file' => __DIR__ . '/stats.log',
+    'stats_file' => __DIR__ . '/stats.json',
+    'stats_timer_interval' => 1000,
 ]);
 ```
 
-!> Swoole版本 >= `v4.5.5` 可用
+### stats_timer_interval
+
+统计文件的写入间隔，单位为毫秒。默认 `1000`，设为 `0` 时仍使用默认值。需要设置 [stats_file](/server/setting?id=stats_file)。在 Worker 0 中可通过 [$server->stats_timer](/server/properties?id=stats_timer) 查看定时器 ID。
 
 ### event_object
 
-?> **设置此选项后，事件回调将使用[对象风格](/server/events?id=面向对象风格)。**【默认值：`false`】
+从 `v4.6.0` 起支持，默认 `false`。开启后，[事件回调](/server/events?id=面向对象风格) 的第二个参数为相应的事件对象。
 
 ```php
 $server->set([
@@ -1531,7 +1484,7 @@ $server->set([
 ]);
 ```
 
-!> Swoole版本 >= `v4.6.0` 可用
+同一次 `set()` 中的 `event_object => true` 会开启 Task 对象模式，即使同时传入 `task_use_object => false`。`Finish` 及 `task()` 指定的独立完成回调也会接收 [TaskResult](/server/taskresult_class)。
 
 ### start_session_id
 
@@ -1571,15 +1524,20 @@ $server->set([
 
 ### admin_server
 
-?> **设置admin_server服务，用于在 [Swoole Dashboard](http://dashboard.swoole.com/) 中查看服务信息等。**
+从 `v4.8.0` 起支持，默认关闭。6.3.3 的管理服务地址格式为 `access_name:access_secret@host:port`。只填写主机和端口，或名称、密钥为空时，启动管理服务会抛出 `InvalidArgumentException`。不支持 `unix:/` 地址。
+
+在调用 `start()` 前从环境变量读取配置。示例只监听本机。请使用独立的访问密钥，并避免将包含密钥的 `$server->setting` 写入日志。
 
 ```php
+$name = getenv('SWOOLE_ADMIN_NAME');
+$secret = getenv('SWOOLE_ADMIN_SECRET');
+if ($name === false || $name === '' || $secret === false || $secret === '') {
+    throw new RuntimeException('Set SWOOLE_ADMIN_NAME and SWOOLE_ADMIN_SECRET');
+}
 $server->set([
-    'admin_server' => '0.0.0.0:9502',
+    'admin_server' => "{$name}:{$secret}@127.0.0.1:9502",
 ]);
 ```
-
-!> Swoole版本 >= `v4.8.0` 可用
 
 ### bootstrap
 

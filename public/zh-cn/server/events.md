@@ -105,57 +105,23 @@ function onShutdown(Swoole\Server $server);
 
 ## onWorkerStart
 
-?> **此事件在 Worker进程/ [Task进程](/learn?id=taskworker进程) 启动时发生，这里创建的对象可以在进程生命周期内使用。**
+每个事件 Worker 和 Task Worker 启动时调用，包括重载或异常退出后启动的新 Worker。它与 `onStart` 的执行顺序不确定。
 
 ```php
 function onWorkerStart(Swoole\Server $server, int $workerId);
 ```
 
-  * **参数** 
-
-    * **`Swoole\Server $server`**
-      * **功能**：Swoole\Server对象
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`int $workerId`**
-      * **功能**：`Worker` 进程 `id`（非进程的 PID）
-      * **默认值**：无
-      * **其它值**：无
-
-  * `onWorkerStart/onStart`是并发执行的，没有先后顺序
-  * 可以通过`$server->taskworker`属性来判断当前是`Worker`进程还是 [Task进程](/learn?id=taskworker进程)
-  * 设置了`worker_num`和`task_worker_num`超过`1`时，每个进程都会触发一次`onWorkerStart`事件，可通过判断[$worker_id](/server/properties?id=worker_id)区分不同的工作进程
-  * 由 `worker` 进程向 `task` 进程发送任务，`task` 进程处理完全部任务之后通过[onFinish](/server/events?id=onfinish)回调函数通知 `worker` 进程。例如，在后台操作向十万个用户群发通知邮件，操作完成后操作的状态显示为发送中，这时可以继续其他操作，等邮件群发完毕后，操作的状态自动改为已发送。
-
-  下面的示例用于为 Worker 进程/ [Task进程](/learn?id=taskworker进程)重命名。
+`$workerId` 与 [$server->worker_id](/server/properties?id=worker_id) 相同。用 `$server->taskworker` 区分两类 Worker，用 `getmypid()` 获取操作系统 PID。下面的片段设置进程名称。
 
 ```php
-$server->on('WorkerStart', function ($server, $worker_id){
-    global $argv;
-    if($worker_id >= $server->setting['worker_num']) {
-        swoole_set_process_name("php {$argv[0]} task worker");
-    } else {
-        swoole_set_process_name("php {$argv[0]} event worker");
-    }
+$server->on('WorkerStart', function (Swoole\Server $server, int $workerId) {
+    $role = $server->taskworker ? 'task' : 'event';
+    swoole_set_process_name("php $role worker $workerId");
 });
 ```
 
-  如果想使用[Reload](/server/methods?id=reload)机制实现代码重载入，必须在`onWorkerStart`中`require`你的业务文件，而不是在文件头部。在`onWorkerStart`调用之前已包含的文件，不会重新载入代码。
-
-  可以将公用的、不易变的php文件放置到`onWorkerStart`之前。这样虽然不能重载入代码，但所有`Worker`是共享的，不需要额外的内存来保存这些数据。
-`onWorkerStart`之后的代码每个进程都需要在内存中保存一份
-
-  * `$worker_id`表示这个`Worker`进程的`ID`，范围参考[$worker_id](/server/properties?id=worker_id)
-  * [$worker_id](/server/properties?id=worker_id)和进程`PID`没有任何关系，可使用`posix_getpid`函数获取`PID`
-
-  * **协程支持**
-
-    * 在`onWorkerStart`回调函数中会自动创建协程，所以`onWorkerStart`可以调用协程`API`
-
-  * **注意**
-
-    !> 发生致命错误或者代码中主动调用`exit`时，`Worker/Task`进程会退出，管理进程会重新创建新的进程。这可能导致死循环，不停地创建销毁进程
+* 进程模式下，需通过 [reload()](/server/methods?id=reload) 更新的业务文件可在此处加载。启动前已经加载的文件不会随 Worker 重载。
+* 事件 Worker 是否在协程中执行此回调由 [enable_coroutine](/server/setting?id=enable_coroutine) 控制，Task Worker 则由 [task_enable_coroutine](/server/setting?id=task_enable_coroutine) 控制。
 
 ## onWorkerStop
 
@@ -226,7 +192,7 @@ function onConnect(Swoole\Server $server, int $fd, int $reactorId);
       * **其它值**：无
 
     * **`int $fd`**
-      * **功能**：连接的文件描述符
+      * **功能**：连接的会话 ID
       * **默认值**：无
       * **其它值**：无
 
@@ -261,7 +227,7 @@ function onReceive(Swoole\Server $server, int $fd, int $reactorId, string $data)
       * **其它值**：无
 
     * **`int $fd`**
-      * **功能**：连接的文件描述符
+      * **功能**：连接的会话 ID
       * **默认值**：无
       * **其它值**：无
 
@@ -284,25 +250,29 @@ function onReceive(Swoole\Server $server, int $fd, int $reactorId, string $data)
 
     默认情况下，同一个`fd`会被分配到同一个`Worker`中，所以数据可以拼接起来。使用[dispatch_mode](/server/setting?id=dispatch_mode) = 3时，请求数据是抢占式的，同一个`fd`发来的数据可能会被分到不同的进程，所以无法使用上述的数据包拼接方法。
 
-  * **多端口监听，参考[此节](/server/port)**
+**多端口监听**
 
-    当主服务器设置了协议后，额外监听的端口默认会继承主服务器的设置。需要显式调用`set`方法来重新设置端口的协议。    
+新增端口默认继承主端口的协议。在 HTTP 服务中，仅注册 `Receive` 回调无法把新端口改成普通 TCP 端口。使用 [Port->set()](/server/port?id=设置网络协议) 显式关闭 HTTP 解析。下面的 `9501` 端口响应 HTTP 请求，`9502` 端口原样返回 TCP 数据。
 
-    ```php
-    $server = new Swoole\Http\Server("127.0.0.1", 9501);
-    $port2 = $server->listen('127.0.0.1', 9502, SWOOLE_SOCK_TCP);
-    $port2->on('receive', function (Swoole\Server $server, $fd, $reactor_id, $data) {
-        echo "[#".$server->worker_id."]\tClient[$fd]: $data\n";
-    });
-    ```
+```php
+<?php
+$server = new Swoole\Http\Server('127.0.0.1', 9501);
+$server->set(['worker_num' => 1]);
+$port = $server->listen('127.0.0.1', 9502, SWOOLE_SOCK_TCP);
+if ($port === false) {
+    throw new RuntimeException('Cannot add TCP port');
+}
+$port->set(['open_http_protocol' => false]);
+$port->on('Receive', function ($server, $fd, $reactorId, $data) {
+    $server->send($fd, $data);
+});
+$server->on('Request', function ($request, $response) {
+    $response->end('HTTP');
+});
+$server->start();
+```
 
-    这里虽然调用了`on`方法注册了[onReceive](/server/events?id=onreceive)回调函数，但由于没有调用`set`方法覆盖主服务器的协议，新监听的`9502`端口依然使用`HTTP`协议。使用`telnet`客户端连接`9502`端口发送字符串时服务器不会触发[onReceive](/server/events?id=onreceive)。
-
-  * **注意**
-
-    !> 未开启自动协议选项，[onReceive](/server/events?id=onreceive)单次收到的数据最大为`64K`  
-    开启了自动协议处理选项，[onReceive](/server/events?id=onreceive)将收到完整的数据包，最大不超过 [package_max_length](/server/setting?id=package_max_length)  
-    支持二进制格式，`$data`可能是二进制数据
+未启用分包协议时，一次读取可能只包含消息的一部分，也可能包含多条消息。启用分包后，每次回调收到的完整包受 [package_max_length](/server/setting?id=package_max_length) 限制。
 
 ## onPacket
 
@@ -335,130 +305,59 @@ function onPacket(Swoole\Server $server, string $data, array $clientInfo);
 
 ## onClose
 
-?> 自 `v6.3.0` 起，主动调用 `close()` 后，当前 PHP 代码会继续执行，直到返回或让出事件循环，随后才执行 `onClose`。对端断开时，回调直接从事件循环的通知中执行。两种情况都不会在 `send()` 或 `close()` 内嵌套调用。
-
-
-?> **`TCP`客户端连接关闭后，在`Worker`进程中回调此函数。**
+连接关闭时，事件 Worker 可收到 `Close` 通知。`$fd` 为会话 ID。PHP 代码主动调用 `close()` 时，`$reactorId` 为 `-1`。启用 [event_object](/server/setting?id=event_object) 后改为接收 [Event](/server/event_class)。
 
 ```php
 function onClose(Swoole\Server $server, int $fd, int $reactorId);
 ```
 
-  * **参数** 
+从 `v6.3.0` 起，主动调用 [close()](/server/methods?id=close) 后，当前 PHP 代码会继续执行，直到返回或让出事件循环，随后才执行 `onClose`。对端断开时，事件循环直接处理通知。两种情况都不会在 `send()` 或 `close()` 内嵌套执行回调。
 
-    * **`Swoole\Server $server`**
-      * **功能**：Swoole\Server对象
-      * **默认值**：无
-      * **其它值**：无
+* 对端断开时，回调中通常仍可读取连接信息。服务端主动关闭时，会话可能在回调执行前已被回收，[getClientInfo()](/server/methods?id=getclientinfo) 此时返回 `false`。需要保留的数据应提前保存。
+* 在回调中释放应用持有的资源，无需再次关闭连接。部分 [dispatch_mode](/server/setting?id=dispatch_mode) 策略默认禁用连接事件，参见 [enable_unsafe_event](/server/setting?id=enable_unsafe_event)。
 
-    * **`int $fd`**
-      * **功能**：连接的文件描述符
-      * **默认值**：无
-      * **其它值**：无
+以下片段适用于默认参数形式。
 
-    * **`int $reactorId`**
-      * **功能**：来自哪个`reactor`线程，主动`close`关闭时为负数
-      * **默认值**：无
-      * **其它值**：无
-
-  * **提示**
-
-    * **主动关闭**
-
-      * 当服务器主动关闭连接时，底层会设置此参数为`-1`，可以通过判断`$reactorId < 0`来分辨关闭是由服务器端还是客户端发起的。
-      * 只有在`PHP`代码中主动调用`close`方法被视为主动关闭
-
-    * **心跳检测**
-
-      * [心跳检测](/server/setting?id=heartbeat_check_interval)是由心跳检测线程通知关闭的, 关闭时[onClose](/server/events?id=onclose)的`$reactorId`参数不为`-1`
-
-  * **注意**
-
-    !> -[onClose](/server/events?id=onclose) 回调函数如果发生了致命错误，会导致连接泄漏。通过 `netstat` 命令会看到大量 `CLOSE_WAIT` 状态的 `TCP` 连接。
-    -无论由客户端发起`close`还是服务器端主动调用`$server->close()`关闭连接，都会触发此事件。因此只要连接关闭，就一定会回调此函数。  
-    -[onClose](/server/events?id=onclose)中依然可以调用[getClientInfo](/server/methods?id=getClientInfo)方法获取到连接信息，在[onClose](/server/events?id=onclose)回调函数执行完毕后才会调用`close`关闭`TCP`连接。  
-    -这里回调[onClose](/server/events?id=onclose)时表示客户端连接已经关闭，所以无需执行`$server->close($fd)`。代码中执行`$server->close($fd)`会抛出`PHP`错误警告。
+```php
+$server->on('Close', function (Swoole\Server $server, int $fd, int $reactorId) {
+    $info = $server->getClientInfo($fd);
+    $address = $info === false ? 'unavailable' : $info['remote_ip'];
+    echo "closed $fd $address\n";
+});
+```
 
 ## onTask
 
-?> **在`task`进程内被调用。`worker`进程可以使用[task](/server/methods?id=task)函数向`task_worker`进程投递新的任务。当前的 [Task进程](/learn?id=taskworker进程)在调用[onTask](/server/events?id=ontask)回调函数时会将进程状态切换为忙碌，这时将不再接收新的Task，当[onTask](/server/events?id=ontask)函数返回时会将进程状态切换为空闲然后继续接收新的`Task`。**
+在 Task Worker 中处理 [task()](/server/methods?id=task)、[taskwait()](/server/methods?id=taskwait) 或批量接口投递的任务。默认回调有四个参数。
 
 ```php
 function onTask(Swoole\Server $server, int $task_id, int $src_worker_id, mixed $data);
 ```
 
-  * **参数** 
+* `$task_id` 是任务编号。在 6.3.3 中，同一服务的各个 Worker 通过共享计数器分配编号。
+* `$src_worker_id` 是投递任务的 Worker 编号。用 `$server->worker_id` 获取执行任务的 Worker 编号。
+* `$data` 是投递时传入的数据。
 
-    * **`Swoole\Server $server`**
-      * **功能**：Swoole\Server对象
-      * **默认值**：无
-      * **其它值**：无
+启用 [task_use_object](/server/setting?id=task_use_object)、[task_enable_coroutine](/server/setting?id=task_enable_coroutine) 或 [event_object](/server/setting?id=event_object) 后，回调接收 [Swoole\Server\Task](/server/task_class) 对象。
 
-    * **`int $task_id`**
-      * **功能**：执行任务的 `task` 进程 `id`【`$task_id`和`$src_worker_id`组合起来才是全局唯一的，不同的`worker`进程投递的任务`ID`可能会有相同】
-      * **默认值**：无
-      * **其它值**：无
+```php
+$server->on('Task', function (Swoole\Server $server, Swoole\Server\Task $task) {
+    $task->finish(['id' => $task->id, 'data' => $task->data]);
+});
+```
 
-    * **`int $src_worker_id`**
-      * **功能**：投递任务的 `worker` 进程 `id`【`$task_id`和`$src_worker_id`组合起来才是全局唯一的，不同的`worker`进程投递的任务`ID`可能会有相同】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`mixed $data`**
-      * **功能**：任务的数据内容
-      * **默认值**：无
-      * **其它值**：无
-
-  * **提示**
-
-    * **v4.2.12起如果开启了 [task_enable_coroutine](/server/setting?id=task_enable_coroutine) 则回调函数原型是**
-
-      ```php
-      $server->on('Task', function (Swoole\Server $server, Swoole\Server\Task $task) {
-          var_dump($task);
-          $task->finish([123, 'hello']); //完成任务，结束并返回数据
-      });
-      ```
-
-    * **返回执行结果到`worker`进程**
-
-      * **在[onTask](/server/events?id=ontask)函数中 `return` 字符串，表示将此内容返回给 `worker` 进程。`worker` 进程中会触发 [onFinish](/server/events?id=onfinish) 函数，表示投递的 `task` 已完成，当然你也可以通过 `Swoole\Server->finish()` 来触发 [onFinish](/server/events?id=onfinish) 函数，而无需再 `return`**
-
-      * `return` 的变量可以是任意非 `null` 的 `PHP` 变量
-
-  * **注意**
-
-    !> [onTask](/server/events?id=ontask)函数执行时遇到致命错误退出，或者被外部进程强制`kill`，当前的任务会被丢弃，但不会影响其他正在排队的`Task`
+同步执行 `onTask` 时，返回非 `null` 值会自动发送结果。开启 `task_enable_coroutine` 时，单独 `return` 不会发送结果，应调用 `$task->finish()`。Task Worker 异常退出时，正在执行的任务可能丢失。
 
 ## onFinish
 
-?> **此回调函数在worker进程被调用，当`worker`进程投递的任务在`task`进程中完成时， [task进程](/learn?id=taskworker进程)会通过`Swoole\Server->finish()`方法将任务处理的结果发送给`worker`进程。**
+事件 Worker 收到异步任务的结果时触发。`$task_id` 对应 `task()` 的返回值，`$data` 是任务结果。
 
 ```php
 function onFinish(Swoole\Server $server, int $task_id, mixed $data)
 ```
 
-  * **参数** 
-
-    * **`Swoole\Server $server`**
-      * **功能**：Swoole\Server对象
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`int $task_id`**
-      * **功能**：执行任务的 `task` 进程 `id`
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`mixed $data`**
-      * **功能**：任务处理的结果内容
-      * **默认值**：无
-      * **其它值**：无
-
-  * **注意**
-
-    !> - 如果[task进程](/learn?id=taskworker进程)的[onTask](/server/events?id=ontask)事件中没有调用`finish`方法或者`return`结果，则`worker`进程不会触发[onFinish](/server/events?id=onfinish)  
-    - 执行[onFinish](/server/events?id=onfinish)逻辑的`worker`进程与下发`task`任务的`worker`进程是同一个进程
+* 开启 `event_object` 后，回调的第二个参数是 [TaskResult](/server/taskresult_class)。单独开启 `task_use_object` 或 `task_enable_coroutine` 不会改变 `onFinish` 的参数。
+* `task()` 指定独立完成回调时，结果交给该回调，参数格式与 `onFinish` 一致。`taskwait()`、`taskWaitMulti()` 和 `taskCo()` 直接返回结果。上述情况均不触发全局 `onFinish`。
 
 ## onPipeMessage
 
@@ -611,77 +510,87 @@ function onAfterReload(Swoole\Server $server);
 
 ## 面向对象风格
 
-启用[event_object](/server/setting?id=event_object)后，以下事件回调的参数将有所改变。
+在 `start()` 前设置 [event_object](/server/setting?id=event_object) 为 `true`。下列回调的第一个参数仍是 `$server`，第二个参数包含事件数据。
 
-* 客户端连接 [onConnect](/server/events?id=onconnect)
+事件 | 第二个参数
+---|---
+`Connect`、`Receive`、`Close` | [Event](/server/event_class)
+`Packet` | [Packet](/server/packet_class)
+`PipeMessage` | [PipeMessage](/server/pipemessage_class)
+`WorkerError` | [StatusInfo](/server/statusinfo_class)
+`Task` | [Task](/server/task_class)
+`Finish` | [TaskResult](/server/taskresult_class)
+
+### TCP 和异步任务
+
+向 `127.0.0.1:9501` 发送 `hello`。Worker 将连接 ID 和数据一同投递给 Task Worker。完成回调收到数组后，用其中的连接 ID 发回 `HELLO`。
+
 ```php
-$server->on('Connect', function (Swoole\Server $serv, Swoole\Server\Event $object) {
-    var_dump($object);
+<?php
+use Swoole\Server;
+use Swoole\Server\Event;
+use Swoole\Server\Task;
+use Swoole\Server\TaskResult;
+
+$server = new Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$server->set(['worker_num' => 1, 'task_worker_num' => 1, 'event_object' => true]);
+$server->on('Connect', function (Server $server, Event $event) {
+    echo "connected {$event->fd}\n";
 });
+$server->on('Receive', function (Server $server, Event $event) {
+    $id = $server->task(['fd' => $event->fd, 'body' => $event->data]);
+    if ($id === false) {
+        $server->close($event->fd);
+    }
+});
+$server->on('Task', function (Server $server, Task $task) {
+    $task->finish([$task->data['fd'], strtoupper($task->data['body'])]);
+});
+$server->on('Finish', function (Server $server, TaskResult $result) {
+    [$fd, $body] = $result->data;
+    $server->send($fd, $body);
+});
+$server->on('Close', function (Server $server, Event $event) {
+    echo "closed {$event->fd}\n";
+});
+$server->start();
 ```
 
-* 接收数据 [onReceive](/server/events?id=onreceive)
+### UDP 和进程间消息
+
+!> 在 PHP 8.3 和 Swoole 6.3.3 上，扩展填充 `Packet::$data` 时会出现动态属性弃用提示。若需避免该提示，使用默认的[数组形式](/server/methods?id=sendto)接收 UDP 数据。
+
+向 `127.0.0.1:9502` 发送 UDP 数据报。收到数据报的 Worker 把回复所需的字段组成数组转发给另一个 Worker，后者使用原监听套接字回复。`$message->data` 的类型取决于 [sendMessage()](/server/methods?id=sendmessage) 传入的值。
+
 ```php
-$server->on('Receive', function (Swoole\Server $serv, Swoole\Server\Event $object) {
-    var_dump($object);
+<?php
+use Swoole\Server;
+use Swoole\Server\Packet;
+use Swoole\Server\PipeMessage;
+
+$server = new Server('127.0.0.1', 9502, SWOOLE_PROCESS, SWOOLE_SOCK_UDP);
+$server->set(['worker_num' => 2, 'event_object' => true]);
+$server->on('Packet', function (Server $server, Packet $packet) {
+    $reply = [$packet->address, $packet->port, $packet->data, $packet->server_socket];
+    $server->sendMessage($reply, 1 - $server->worker_id);
 });
+$server->on('PipeMessage', function (Server $server, PipeMessage $message) {
+    [$address, $port, $body, $socket] = $message->data;
+    echo "from worker {$message->source_worker_id}\n";
+    $server->sendto($address, $port, $body, $socket);
+});
+$server->start();
 ```
 
-* 连接关闭 [onClose](/server/events?id=onclose)
+### Worker 异常退出
+
+在第一个示例的 `start()` 之前注册以下回调，记录退出进程的 PID、退出码和终止信号。
+
 ```php
-$server->on('Close', function (Swoole\Server $serv, Swoole\Server\Event $object) {
-    var_dump($object);
+$server->on('WorkerError', function (Swoole\Server $server, Swoole\Server\StatusInfo $info) {
+    error_log("worker={$info->worker_id} pid={$info->worker_pid} code={$info->exit_code} signal={$info->signal}");
 });
 ```
-
-
-* UDP收包 [onPacket](/server/events?id=onpacket)
-```php
-$server->on('Packet', function (Swoole\Server $serv, Swoole\Server\Packet $object) {
-    var_dump($object);
-});
-```
-
-
-* 进程间通信 [onPipeMessage](/server/events?id=onpipemessage)
-```php
-$server->on('PipeMessage', function (Swoole\Server $serv, Swoole\Server\PipeMessage $msg) {
-    var_dump($msg);
-    $object = $msg->data;
-    $serv->sendto($object->address, $object->port, $object->data, $object->server_socket);
-});
-```
-
-
-* 进程发生异常 [onWorkerError](/server/events?id=onworkererror)
-```php
-$serv->on('WorkerError', function (Swoole\Server $serv, Swoole\Server\StatusInfo $info) {
-    var_dump($info);
-});
-```
-
-
-* task进程接受任务 [onTask](/server/events?id=ontask)
-```php
-$server->on('Task', function (Swoole\Server $serv, Swoole\Server\Task $task) {
-    var_dump($task);
-});
-```
-
-
-* worker进程接收task进程的处理结果 [onFinish](/server/events?id=onfinish)
-```php
-$server->on('Finish', function (Swoole\Server $serv, Swoole\Server\TaskResult $result) {
-    var_dump($result);
-});
-```
-
-* [Swoole\Server\Event](/server/event_class)
-* [Swoole\Server\Packet](/server/packet_class)
-* [Swoole\Server\PipeMessage](/server/pipemessage_class)
-* [Swoole\Server\StatusInfo](/server/statusinfo_class)
-* [Swoole\Server\Task](/server/task_class)
-* [Swoole\Server\TaskResult](/server/taskresult_class)
 
 ## onBufferFull
 
