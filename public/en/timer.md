@@ -52,7 +52,7 @@ Set an interval clock timer.
 Different from the `after` timer, the `tick` timer will continue to trigger until it is cleared by calling [Timer::clear](/timer?id=clear).
 
 ```php
-Swoole\Timer::tick(int $msec, callable $callback_function, ...$params): int
+Swoole\Timer::tick(int $ms, callable $callback, mixed ...$params): false|int
 ```
 
 !> 1. The timer is only valid within the current process space.
@@ -61,13 +61,13 @@ Swoole\Timer::tick(int $msec, callable $callback_function, ...$params): int
 
   * **Parameters** 
 
-    * **`int $msec`**
+    * **`int $ms`**
       * **Function**: Specify the time.
       * **Value unit**: Milliseconds [e.g. `1000` represents `1` second, for versions below `v4.2.10` the maximum value should not exceed `86400000`]
       * **Default value**: None
       * **Other values**: None
 
-    * **`callable $callback_function`**
+    * **`callable $callback`**
       * **Function**: Function to be executed after the time expires, must be callable.
       * **Default value**: None
       * **Other values**: None
@@ -91,7 +91,7 @@ Swoole\Timer::tick(int $msec, callable $callback_function, ...$params): int
         * **Other values**: None
 
       * **`...$params`**
-        * **Function**: The third parameter `$param` passed by `Timer::tick`.
+        * **Function**: All arguments after the callback are forwarded in order after the timer ID.
         * **Default value**: None
         * **Other values**: None
 
@@ -146,18 +146,18 @@ Execute the function after a specified time. The `Swoole\Timer::after` function 
 This function is non-blocking as opposed to the `sleep` function provided by the PHP standard library. Calling `after` will not block the current process, while `sleep` will cause the current process to enter a blocked state, preventing it from handling new requests.
 
 ```php
-Swoole\Timer::after(int $msec, callable $callback_function, ...$params): int
+Swoole\Timer::after(int $ms, callable $callback, mixed ...$params): false|int
 ```
 
   * **Parameters** 
 
-    * **`int $msec`**
+    * **`int $ms`**
       * **Purpose**: Specifies the time
       * **Unit**: Milliseconds [e.g.,`1000` for `1` second, in versions below `v4.2.10`, the maximum cannot exceed `86400000`]
       * **Default**: None
       * **Other Values**: None
 
-    * **`callable $callback_function`**
+    * **`callable $callback`**
       * **Purpose**: The function to be executed when the time is up, must be callable.
       * **Default**: None
       * **Other Values**: None
@@ -189,6 +189,14 @@ Swoole\Timer::after(1000, function() use ($str) {
     echo "Hello, $str\n";
 });
 ```
+### exists()
+
+```php
+Swoole\Timer::exists(int $timer_id): bool
+```
+
+Check whether a timer ID is still active in this process. Returns `false` after the timer is cleared or a one-shot callback has completed.
+
 ### clear()
 
 Use the timer `ID` to delete the timer.
@@ -235,12 +243,14 @@ Returns information about a `timer`.
 !> Available for Swoole version >= `v4.4.0`
 
 ```php
-Swoole\Timer::info(int $timer_id): array
+Swoole\Timer::info(int $timer_id): ?array
 ```
+
+Returns an array for an existing timer. Although 6.3.3 declares `?array`, the implementation returns `false` before the timer system is initialized and `null` for an unknown ID after initialization. Check `is_array($info)` before reading fields.
 
   * **Return Value**
 
-```php
+```text
 array(5) {
   ["exec_msec"]=>
   int(6000)
@@ -283,7 +293,7 @@ Swoole\Timer::stats(): array
 
   * **Return Value**
 
-```php
+```text
 array(3) {
   ["initialized"]=>
   bool(true)
@@ -295,19 +305,16 @@ array(3) {
 ```
 ### set()
 
-Set the parameters related to the timer.
+6.3.3 has no `Timer::set()` method. The coroutine settings of the execution environment determine whether timer callbacks run in coroutines.
+
+## Disable timer coroutines :id=close-timer-co
+
+Disabling automatic coroutine creation in the [server settings](/server/setting?id=enable_coroutine) also affects other event callbacks. In a standalone script, call `swoole_async_set()` before creating the event loop.
 
 ```php
-Swoole\Timer::set(array $array): void
-```
-
-!> This method has been marked as deprecated since version `v4.6.0`.
-## Close Coroutine: ID=close-timer-co
-
-By default, when a timer is triggered, a coroutine is automatically created to execute the callback function. You can disable coroutine creation for timers by setting it separately.
-
-```php
-swoole_async_set([
-  'enable_coroutine' => false,
-]);
+swoole_async_set(['enable_coroutine' => false]);
+Swoole\Timer::after(10, function () {
+    var_dump(Swoole\Coroutine::getCid());
+});
+Swoole\Event::wait();
 ```

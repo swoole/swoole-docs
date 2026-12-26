@@ -27,30 +27,19 @@ Swoole **v4.1.0** 版本及以上直接支持了在`协程`、`服务事件循�
 `Swoole\ExitException`继承于`Exception`且新增了两个方法`getStatus`和`getFlags`:
 
 ```php
-namespace Swoole;
-
-class ExitException extends \Exception
-{
-	public function getStatus(): mixed
-	public function getFlags(): int
-}
+Swoole\ExitException->getStatus(): mixed
+Swoole\ExitException->getFlags(): int
 ```
 
 #### getStatus()
 
 获取exit($status)退出时的传入的`status`参数，支持任意的变量类型。
 
-```php
-public function getStatus(): mixed
-```
 
 #### getFlags()
 
 获取exit退出时所处的环境信息掩码。
 
-```php
-public function getFlags(): int
-```
 
 目前有以下掩码：
 

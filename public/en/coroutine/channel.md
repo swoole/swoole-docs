@@ -43,17 +43,17 @@ run(function(){
 Channel constructor method.
 
 ```php
-Swoole\Coroutine\Channel::__construct(int $capacity = 1)
+Swoole\Coroutine\Channel->__construct(int $size = 1)
 ```
 
   * **Parameters** 
 
-    * **`int $capacity`**
+    * **`int $size`**
       * **Functionality**: set the capacity [must be an integer greater than or equal to `1`]
       * **Default value**: `1`
       * **Other values**: N/A
 
-!> The underlying uses PHP reference counting to save variables, the cache area only needs to occupy `$capacity * sizeof(zval)` bytes of memory, where `zval` is `16` bytes in PHP7. For example, when `$capacity = 1024`, `Channel` will occupy a maximum of `16K` memory.
+!> The underlying uses PHP reference counting to save variables, the cache area only needs to occupy `$size * sizeof(zval)` bytes of memory, where `zval` is `16` bytes in PHP7. For example, when `$size = 1024`, `Channel` will occupy a maximum of `16K` memory.
 
 !> It must be created after [onWorkerStart](/server/events?id=onworkerstart) when used in `Server`.
 ### push()

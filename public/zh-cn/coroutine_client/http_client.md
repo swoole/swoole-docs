@@ -65,7 +65,7 @@ Swoole\Coroutine\Http\Client->statusCode: int
 构造方法。
 
 ```php
-Swoole\Coroutine\Http\Client::__construct(string $host, int $port, bool $ssl = false);
+Swoole\Coroutine\Http\Client->__construct(string $host, int $port = 0, bool $ssl = false)
 ```
 
   * **参数** 
@@ -111,7 +111,7 @@ run(function () {
 设置客户端参数。
 
 ```php
-Swoole\Coroutine\Http\Client->set(array $options);
+Swoole\Coroutine\Http\Client->set(array $settings): bool
 ```
 
 此方法与`Swoole\Client->set`接收的参数完全一致，可参考 [Swoole\Client->set](/client?id=set) 方法的文档。
@@ -157,7 +157,7 @@ $http->set(['websocket_mask' => false]);
 
 为`true`时**允许**对帧进行zlib压缩，具体是否能够压缩取决于服务端是否能够处理压缩（根据握手信息决定，参见`RFC-7692`）
 
-需要配合flags参数`SWOOLE_WEBSOCKET_FLAG_COMPRESS`来真正地对具体的某个帧进行压缩，具体使用方法[见此节](/websocket_server?id=websocket帧压缩-（rfc-7692）)
+需要配合flags参数`SWOOLE_WEBSOCKET_FLAG_COMPRESS`来真正地对具体的某个帧进行压缩，具体使用方法[见此节](/websocket_server?id=frame-compression)
 
 ```php
 $http->set(['websocket_compression' => true]);
@@ -180,12 +180,54 @@ $cli->set(['write_func' => function ($client, $data) {
 $cli->get('/');
 ```
 
+### setDefer()
+
+```php
+Swoole\Coroutine\Http\Client->setDefer(bool $defer = true): bool
+Swoole\Coroutine\Http\Client->getDefer(): bool
+```
+
+`setDefer()` 开启延迟接收，`get()`、`post()` 或 `execute()` 发出请求后返回。用 `recv()` 等待响应，再读取 `statusCode` 和 `body`。`getDefer()` 返回当前设置。
+
+### setBasicAuth()
+
+```php
+Swoole\Coroutine\Http\Client->setBasicAuth(string $username, string $password): void
+```
+
+为后续请求设置 HTTP Basic 认证，使用 HTTPS 保护传输中的凭据。
+
+### getHeaderOut()
+
+```php
+Swoole\Coroutine\Http\Client->getHeaderOut(): false|string
+```
+
+获取已发送的请求头，无法获取时返回 `false`。请求头可能包含认证信息。
+
+### getPeerCert()
+
+```php
+Swoole\Coroutine\Http\Client->getPeerCert(): false|string
+```
+
+获取 TLS 对端证书字符串，失败返回 `false`。
+
+### getsockname()
+
+```php
+Swoole\Coroutine\Http\Client->getsockname(): array|false
+Swoole\Coroutine\Http\Client->getpeername(): array|false
+```
+
+分别获取本地地址和对端地址。成功返回数组，失败返回 `false`。
+
 ### setMethod()
 
 设置请求方法。仅在当前请求有效，发送请求后会立刻清除method设置。
 
 ```php
-Swoole\Coroutine\Http\Client->setMethod(string $method): void
+Swoole\Coroutine\Http\Client->setMethod(string $method): bool
 ```
 
   * **参数** 
@@ -208,7 +250,7 @@ $http->setMethod("PUT");
 设置HTTP请求头。
 
 ```php
-Swoole\Coroutine\Http\Client->setHeaders(array $headers): void
+Swoole\Coroutine\Http\Client->setHeaders(array $headers): bool
 ```
 
   * **参数** 
@@ -225,7 +267,7 @@ Swoole\Coroutine\Http\Client->setHeaders(array $headers): void
 设置`Cookie`, 值将会被进行`urlencode`编码, 若想保持原始信息, 请自行用`setHeaders`设置名为`Cookie`的`header`。
 
 ```php
-Swoole\Coroutine\Http\Client->setCookies(array $cookies): void
+Swoole\Coroutine\Http\Client->setCookies(array $cookies): bool
 ```
 
   * **参数** 
@@ -241,24 +283,48 @@ Swoole\Coroutine\Http\Client->setCookies(array $cookies): void
 
 ### setData()
 
-设置HTTP请求的包体。
+设置下一次请求的包体。多次调用会覆盖上次的值。`post($path, $data)` 也会替换已配置的包体。
 
 ```php
-Swoole\Coroutine\Http\Client->setData(string|array $data): void
+/** @param array|string|resource $data */
+Swoole\Coroutine\Http\Client->setData($data, ?int $length = null): bool
 ```
 
-  * **参数** 
+| `$data` | 单独使用 | 与 `addFile()` 或 `addData()` 组合 |
+| --- | --- | --- |
+| `string` | 原始请求体 | 忽略字符串，只发送上传项 |
+| `array` | URL 编码的表单 | 作为普通字段加入 multipart 表单 |
+| `resource` | 可读 PHP 流，从当前位置发送 | 抛出 `ValueError` |
 
-    * **`string|array $data`**
-      * **功能**：设置请求的包体
-      * **默认值**：无
-      * **其它值**：无
+#### 流式上传
 
-  * **提示**
+`v6.3.0` 起支持流。`$length` 仅用于流，单位为字节。省略时推断无过滤器、可定位的普通文件或 `php://temp` 等流的剩余长度。管道和带读过滤器的流须显式指定长度。`0` 表示空请求体，负数会抛出 `ValueError`。
 
-    * 设置`$data`后并且未设置`$method`，底层会自动设置为POST
-    * 如果`$data`为数组时且`Content-Type`为`urlencoded`格式, 底层将会自动进行`http_build_query`
-    * 如果使用了`addFile`或`addData`导致启用了`form-data`格式, `$data`值为字符串时将会被忽略(因为格式不同), 但为数组时底层将会以`form-data`格式追加数组中的字段
+先启动[HTTP 示例服务器](/start/start_http_server)，确认监听 `127.0.0.1:9501`，再执行下列脚本。
+
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    $client = new Swoole\Coroutine\Http\Client('127.0.0.1', 9501);
+    $stream = fopen('php://temp', 'w+b');
+    try {
+        fwrite($stream, 'skip:data');
+        fseek($stream, 5);
+        $client->setMethod('PUT');
+        $client->setHeaders(['Content-Type' => 'application/octet-stream']);
+        $client->setData($stream, 4);
+        if (!$client->execute('/upload')) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
+        }
+        echo $client->statusCode, PHP_EOL;
+    } finally {
+        fclose($stream);
+        $client->close();
+    }
+});
+```
+
+实际发送 `data`。`execute()` 开始时确定位置和长度，客户端生成 `Content-Length`，每次最多读取 64 KiB。不要设置 `Transfer-Encoding`。流由调用者关闭，再次发送前请自行定位。提前到达 EOF 会放弃连接。
 
 ### addFile()
 
@@ -267,7 +333,7 @@ Swoole\Coroutine\Http\Client->setData(string|array $data): void
 !> 使用`addFile`会自动将`POST`的`Content-Type`将变更为`form-data`。`addFile`底层基于`sendfile`，可支持异步发送超大文件。
 
 ```php
-Swoole\Coroutine\Http\Client->addFile(string $path, string $name, string $mimeType = null, string $filename = null, int $offset = 0, int $length = 0): void
+Swoole\Coroutine\Http\Client->addFile(string $path, string $name, ?string $type = null, ?string $filename = null, int $offset = 0, int $length = 0): bool
 ```
 
   * **参数** 
@@ -282,7 +348,7 @@ Swoole\Coroutine\Http\Client->addFile(string $path, string $name, string $mimeTy
       * **默认值**：无
       * **其它值**：无
 
-    * **`string $mimeType`**
+    * **`string $type`**
       * **功能**：文件的`MIME`格式，【可选参数，底层会根据文件的扩展名自动推断】
       * **默认值**：无
       * **其它值**：无
@@ -328,12 +394,12 @@ run(function () {
 !> `addData`在 `v4.1.0` 以上版本可用
 
 ```php
-Swoole\Coroutine\Http\Client->addData(string $data, string $name, string $mimeType = null, string $filename = null): void
+Swoole\Coroutine\Http\Client->addData(string $path, string $name, ?string $type = null, ?string $filename = null): bool
 ```
 
   * **参数** 
 
-    * **`string $data`**
+    * **`string $path`**
       * **功能**：数据内容【必选参数，最大长度不得超过[buffer_output_size](/server/setting?id=buffer_output_size)】
       * **默认值**：无
       * **其它值**：无
@@ -343,7 +409,7 @@ Swoole\Coroutine\Http\Client->addData(string $data, string $name, string $mimeTy
       * **默认值**：无
       * **其它值**：无
 
-    * **`string $mimeType`**
+    * **`string $type`**
       * **功能**：文件的`MIME`格式【可选参数，默认为`application/octet-stream`】
       * **默认值**：无
       * **其它值**：无
@@ -377,7 +443,7 @@ run(function () {
 发起 GET 请求。
 
 ```php
-Swoole\Coroutine\Http\Client->get(string $path): void
+Swoole\Coroutine\Http\Client->get(string $path): bool
 ```
 
   * **参数** 
@@ -411,10 +477,12 @@ run(function () {
 
 ### post()
 
+`v6.3.0` 起可传入可推断剩余长度的流。需要指定字节数时使用 [setData()](/coroutine_client/http_client?id=setdata) 和 `execute()`。
+
 发起 POST 请求。
 
 ```php
-Swoole\Coroutine\Http\Client->post(string $path, mixed $data): void
+Swoole\Coroutine\Http\Client->post(string $path, mixed $data): bool
 ```
 
   * **参数** 
@@ -492,134 +560,51 @@ run(function () {
 
 ### push()
 
-向`WebSocket`服务器推送消息。
-
-!> `push`方法必须在`upgrade`成功之后才能执行  
-`push`方法不会产生[协程调度](/coroutine?id=协程调度)，写入发送缓存区后会立即返回
+升级为 WebSocket 后发送消息。成功返回 `true`，失败返回 `false`。`$data` 可以是字符串或 `WebSocket\Frame` 对象。发送二进制数据时使用 `WEBSOCKET_OPCODE_BINARY`。
 
 ```php
-Swoole\Coroutine\Http\Client->push(mixed $data, int $opcode = WEBSOCKET_OPCODE_TEXT, bool $finish = true): bool
+Swoole\Coroutine\Http\Client->push(mixed $data, int $opcode = SWOOLE_WEBSOCKET_OPCODE_TEXT, int $flags = SWOOLE_WEBSOCKET_FLAG_FIN): bool
 ```
 
-  * **参数** 
-
-    * **`mixed $data`**
-      * **功能**：要发送的数据内容【默认为`UTF-8`文本格式，如果为其他格式编码或二进制数据，请使用`WEBSOCKET_OPCODE_BINARY`】
-      * **默认值**：无
-      * **其它值**：无
-
-      !> Swoole版本 >= v4.2.0 `$data` 可以使用 [Swoole\WebSocket\Frame](/websocket_server?id=swoolewebsocketframe)对象, 支持发送各种帧类型
-
-    * **`int $opcode`**
-      * **功能**：操作类型
-      * **默认值**：`WEBSOCKET_OPCODE_TEXT`
-      * **其它值**：无
-
-      !> `$opcode`必须为合法的`WebSocket OPCode`，否则会返回失败，并打印错误信息`opcode max 10`
-
-    * **`int|bool $finish`**
-      * **功能**：操作类型
-      * **默认值**：`SWOOLE_WEBSOCKET_FLAG_FIN`
-      * **其它值**：无
-
-      !> 自`v4.4.12`版本起，`finish`参数（`bool`型）改为`flags`（`int`型）以支持`WebSocket`压缩，`finish`对应`SWOOLE_WEBSOCKET_FLAG_FIN`值为`1`，原有`bool`型值会隐式转换为`int`型，此改动向下兼容无影响。 此外压缩`flag`为`SWOOLE_WEBSOCKET_FLAG_COMPRESS`。
-
-  * **返回值**
-
-    * 发送成功，返回`true`
-    * 连接不存在、已关闭、未完成`WebSocket`，发送失败返回`false`
-
-  * **错误码**
-
-错误码 | 说明
----|---
-8502 | 错误的OPCode
-8503 | 未连接到服务器或连接已被关闭
-8504 | 握手失败
+默认标记为最后一帧。分片发送时，中间帧不设置 `FIN`，最后一帧设置 `FIN`。
 
 ### recv()
 
-接收消息。只为`WebSocket`使用，需要配合`upgrade()`使用，见示例
-
 ```php
-Swoole\Coroutine\Http\Client->recv(float $timeout = 0)
+Swoole\Coroutine\Http\Client->recv(float $timeout = 0): bool|Swoole\WebSocket\Frame|string
 ```
 
-  * **参数** 
+`$timeout` 单位为秒。传入 `0` 沿用客户端的超时设置。
 
-    * **`float $timeout`**
-      * **功能**：调用`upgrade()`升级为`WebSocket`连接时此参数才有效
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-      * **其它值**：无
+* HTTP 延迟接收模式下，成功返回 `true`，此时可以读取 `statusCode`、`headers` 和 `body`。失败返回 `false`，可检查 `errCode`
+* WebSocket 握手完成后，收到消息返回 `Frame`，对端关闭连接时可能返回空字符串，接收失败返回 `false`
 
-      !> 设置超时，优先使用指定的参数，其次使用`set`方法中传入的`timeout`配置
-  
-  * **返回值**
-
-    * 执行成功返回frame对象
-    * 失败返回`false`，并检查`Swoole\Coroutine\Http\Client`的`errCode`属性，协程客户端没有`onClose`回调，连接被关闭recv时返回false并且errCode=0
- 
-  * **示例**
+以下示例在协程内运行，依赖[入门 HTTP 服务](/start/start_http_server)。
 
 ```php
-use Swoole\Coroutine;
-use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
-
-run(function () {
-    $client = new Client('127.0.0.1', 9501);
-    $ret = $client->upgrade('/');
-    if ($ret) {
-        while(true) {
-            $client->push('hello');
-            var_dump($client->recv());
-            Coroutine::sleep(0.1);
-        }
-    }
-});
+$client = new Swoole\Coroutine\Http\Client('127.0.0.1', 9501);
+$client->setDefer();
+if ($client->get('/') && $client->recv(2.0)) {
+    echo $client->body;
+}
+$client->close();
 ```
 
 ### ping()
-发送`WebSocket`心跳包。
 
 ```php
-Swoole\Coroutine\Http\Client->ping(string $data = ''): bool
+Swoole\Coroutine\Http\Client->ping(string $data = ""): bool
 ```
-  * **参数** 
 
-    * **`string $data`**
-      * **功能**：心跳包数据内容
-      * **默认值**：空字符串
-      * **其它值**：无
-
-  * **返回值**
-
-    * 发送成功返回`true`
-    * 连接不存在、已关闭、未完成`WebSocket`，发送失败返回`false`
+在完成握手后发送 Ping 控制帧。成功返回 `true`，连接已关闭或发送失败时返回 `false`。
 
 ### disconnect()
-关闭`WebSocket`连接。
 
 ```php
-Swoole\Coroutine\Http\Client->disconnect(int $code = 1000, string $reason = ''): bool
+Swoole\Coroutine\Http\Client->disconnect(int $code = SWOOLE_WEBSOCKET_CLOSE_NORMAL, string $reason = ""): bool
 ```
-  * **参数** 
 
-    * **`int $code`**
-      * **功能**：关闭码
-      * **默认值**：`1000`
-      * **其它值**：无
-
-    * **`string $reason`**
-      * **功能**：关闭原因
-      * **默认值**：空字符串
-      * **其它值**：无
-
-  * **返回值**
-
-    * 关闭成功返回`true`
-    * 连接不存在、已关闭、未完成`WebSocket`，关闭失败返回`false`
+发送关闭帧并断开 WebSocket 连接。`$code` 默认为 `1000`，可用 `$reason` 说明原因。成功返回 `true`，失败返回 `false`。
 
 ### download()
 
@@ -628,7 +613,7 @@ Swoole\Coroutine\Http\Client->disconnect(int $code = 1000, string $reason = ''):
 !> download与get方法的不同是download收到数据后会写入到磁盘，而不是在内存中对HTTP Body进行拼接。因此download仅使用小量内存，就可以完成超大文件的下载。
 
 ```php
-Swoole\Coroutine\Http\Client->download(string $path, string $filename,  int $offset = 0): bool
+Swoole\Coroutine\Http\Client->download(string $path, string $file, int $offset = 0): bool
 ```
 
   * **参数** 
@@ -638,7 +623,7 @@ Swoole\Coroutine\Http\Client->download(string $path, string $filename,  int $off
       * **默认值**：无
       * **其它值**：无
 
-    * **`string $filename`**
+    * **`string $file`**
       * **功能**：指定下载内容写入的文件路径【会自动写入到`downloadFile`属性】
       * **默认值**：无
       * **其它值**：无
@@ -680,7 +665,7 @@ run(function () {
 获取`HTTP`响应的`cookie`内容。
 
 ```php
-Swoole\Coroutine\Http\Client->getCookies(): array|false
+Swoole\Coroutine\Http\Client->getCookies(): null|array|false
 ```
 
 !> Cookie信息将经过urldecode解码, 想要获取原始Cookie信息请按照下文自行解析
@@ -693,18 +678,20 @@ var_dump($client->set_cookie_headers);
 
 ### getHeaders()
 
-返回`HTTP`响应的头信息。
+获取响应头，返回类型为 `array|false|null`。`v6.3.0` 起响应头名称总是小写，可用 `$client->headers['content-type'] ?? null` 读取。移除旧的 `lowercase_header` 配置。
 
 ```php
-Swoole\Coroutine\Http\Client->getHeaders(): array|false
+Swoole\Coroutine\Http\Client->getHeaders(): null|array|false
 ```
+
+`body_decompression` 默认开启，仅自动解码一层受支持的内容编码。带响应体且有多层编码时请求失败，错误码为 `SWOOLE_ERROR_HTTP_INVALID_PROTOCOL`。若需自行处理编码，在请求前将此配置设为 `false`。
 
 ### getStatusCode()
 
 获取`HTTP`响应的状态码。
 
 ```php
-Swoole\Coroutine\Http\Client->getStatusCode(): int|false
+Swoole\Coroutine\Http\Client->getStatusCode(): false|int
 ```
 
   * **提示**
@@ -723,7 +710,7 @@ Swoole\Coroutine\Http\Client->getStatusCode(): int|false
 获取`HTTP`响应的包体内容。
 
 ```php
-Swoole\Coroutine\Http\Client->getBody(): string|false
+Swoole\Coroutine\Http\Client->getBody(): false|string
 ```
 
 ### close()
@@ -762,57 +749,37 @@ run(function () {
 
 ## 函数
 
-为了方便 `Coroutine\Http\Client` 的使用，增加了三个函数：
-
-!> Swoole版本 >= `v4.6.4` 可用
+内置库在 `Swoole\Coroutine\Http` 命名空间提供以下函数。它们返回 `ClientProxy` 对象。请求失败时可能抛出 `Swoole\Coroutine\Http\Client\Exception`。
 
 ### request()
 
-发起一个指定请求方式的请求。
+指定请求方法，`$data` 为请求体。
 
 ```php
-function request(string $url, string $method, $data = null, array $options = null, array $headers = null, array $cookies = null)
+function request(string $url, string $method, mixed $data = null, ?array $options = null, ?array $headers = null, ?array $cookies = null): ClientProxy
 ```
 
 ### post()
 
-用于发起一个 `POST` 请求。
-
 ```php
-function post(string $url, $data, array $options = null, array $headers = null, array $cookies = null)
+function post(string $url, mixed $data, ?array $options = null, ?array $headers = null, ?array $cookies = null): ClientProxy
 ```
 
 ### get()
 
-用于发起一个 `GET` 请求。
-
 ```php
-function get(string $url, array $options = null, array $headers = null, array $cookies = null)
+function get(string $url, ?array $options = null, ?array $headers = null, ?array $cookies = null): ClientProxy
 ```
 
 ### 使用示例
 
-```php
-use function Swoole\Coroutine\go;
-use function Swoole\Coroutine\run;
-use function Swoole\Coroutine\Http\get;
-use function Swoole\Coroutine\Http\post;
-use function Swoole\Coroutine\Http\request;
+先启动[入门 HTTP 服务](/start/start_http_server)。
 
-run(function () {
-    go(function () {
-        $data = get('http://httpbin.org/get?hello=world');
-        $body = json_decode($data->getBody());
-        assert($body->headers->Host === 'httpbin.org');
-        assert($body->args->hello === 'world');
-    });
-    go(function () {
-        $random_data = base64_encode(random_bytes(128));
-        $data = post('http://httpbin.org/post?hello=world', ['random_data' => $random_data]);
-        $body = json_decode($data->getBody());
-        assert($body->headers->Host === 'httpbin.org');
-        assert($body->args->hello === 'world');
-        assert($body->form->random_data === $random_data);
-    });
+```php
+use function Swoole\Coroutine\Http\get;
+
+Swoole\Coroutine\run(function () {
+    $result = get('http://127.0.0.1:9501/');
+    echo $result->getBody();
 });
 ```

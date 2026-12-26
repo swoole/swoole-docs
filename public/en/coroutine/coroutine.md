@@ -7,14 +7,14 @@
 Coroutine setting, setting coroutine-related options.
 
 ```php
-Swoole\Coroutine::set(array $options);
+Swoole\Coroutine::set(array $options): void
 ```
 
 Parameter | Stable After This Version | Function 
 ---|---|---
 max_coroutine | - | Set the global maximum number of coroutines. When exceeded, the underlying layer will be unable to create new coroutines, and it will be overridden by [server->max_coroutine](/server/setting?id=max_coroutine) under the `Server`.
 stack_size/c_stack_size | - | Set the memory size of the initial C stack of a single coroutine, default is 2M.
-log_level | v4.0.0 | Log level, see [details](/consts?id=logging-level).
+log_level | v4.0.0 | Log level, see [details](/consts?id=log-levels).
 trace_flags | v4.0.0 | Trace flags, see [details](/consts?id=trace-flags).
 socket_connect_timeout | v4.2.10 | Connection establishment timeout, **refer to [client timeout rules](/coroutine_client/init?id=timeout-rules)**.
 socket_read_timeout | v4.3.0 | Read timeout, **refer to [client timeout rules](/coroutine_client/init?id=timeout-rules)**.
@@ -39,20 +39,20 @@ Get the coroutine related options that have been set.
 !> Available only in Swoole version >= `v4.6.0`
 
 ```php
-Swoole\Coroutine::getOptions(): null|array;
+Swoole\Coroutine::getOptions(): ?array
 ```
 ### create()
 
 Create a new coroutine and execute it immediately.
 
 ```php
-Swoole\Coroutine::create(callable $function, ...$args): int|false
+Swoole\Coroutine::create(callable $func, mixed ...$param): int|false
 go(callable $function, ...$args): int|false // Refer to the use_shortname configuration in php.ini
 ```
 
 * **Parameters**
 
-    * **`callable $function`**
+    * **`callable $func`**
       * **Description**: The code to be executed by the coroutine, must be a `callable`. The total number of coroutines the system can create is limited by the [server->max_coroutine](/server/setting?id=max_coroutine) setting.
       * **Default**: None
       * **Other values**: None
@@ -100,7 +100,7 @@ go(callable $function, ...$args): int|false // Refer to the use_shortname config
 !> Swoole version >= 4.2.9
 
 ```php
-Swoole\Coroutine::defer(callable $function);
+Swoole\Coroutine::defer(callable $callback): void
 defer(callable $function); // Short API
 ```
 
@@ -120,7 +120,7 @@ go(function () {
 Checks whether the specified coroutine exists.
 
 ```php
-Swoole\Coroutine::exists(int $cid = 0): bool
+Swoole\Coroutine::exists(int $cid): bool
 ```
 
 !> Swoole version >= v4.3.0
@@ -159,7 +159,7 @@ Swoole\Coroutine::getCid(): int
 Get the parent `ID` of the current coroutine.
 
 ```php
-Swoole\Coroutine::getPcid([$cid]): int
+Swoole\Coroutine::getPcid(int $cid = 0): false|int
 ```
 
 !> Swoole version >= v4.3.0
@@ -235,7 +235,7 @@ Calling `getPcid` inside non-coroutine will return `false` (no parent coroutine)
 Get the context object of the current coroutine.
 
 ```php
-Swoole\Coroutine::getContext([int $cid = 0]): Swoole\Coroutine\Context
+Swoole\Coroutine::getContext(int $cid = 0): Swoole\Coroutine\Context|null
 ```
 
 !> Swoole version >= v4.3.0
@@ -360,12 +360,12 @@ Manually resume a coroutine to allow it to continue running, not based on IO [co
 !> When the current coroutine is suspended, another coroutine can use `resume` to awaken the current coroutine again.
 
 ```php
-Swoole\Coroutine::resume(int $coroutineId);
+Swoole\Coroutine::resume(int $cid): bool
 ```
 
 * **Parameters**
 
-    * **`int $coroutineId`**
+    * **`int $cid`**
       * **Function**: The `ID` of the coroutine to be resumed
       * **Default**: None
       * **Other values**: None
@@ -402,7 +402,7 @@ Traverse all coroutines within the current process.
 
 ```php
 Swoole\Coroutine::list(): Swoole\Coroutine\Iterator
-Swoole\Coroutine::listCoroutines(): Swoole\Coroitine\Iterator
+Swoole\Coroutine::listCoroutines(): Swoole\Coroutine\Iterator
 ```
 
 !> Prior to `v4.3.0`, use `listCoroutines`, the abbreviated method name and alias for `listCoroutines` were introduced in newer versions. `list` method is available starting from `v4.1.0`.
@@ -443,12 +443,14 @@ coroutine_last_cid | id of the last created coroutine
 
 ```php
 var_dump(Swoole\Coroutine::stats());
+```
 
-array(1) {
+```text
+array(3) {
   ["c_stack_size"]=>
   int(2097152)
   ["coroutine_num"]=>
-  int(132)
+  int(1)
   ["coroutine_peak_num"]=>
   int(2)
 }
@@ -458,7 +460,7 @@ array(1) {
 Get coroutine function call stack.
 
 ```php
-Swoole\Coroutine::getBackTrace(int $cid = 0, int $options = DEBUG_BACKTRACE_PROVIDE_OBJECT, int $limit = 0): array
+Swoole\Coroutine::getBackTrace(int $cid = 0, int $options = DEBUG_BACKTRACE_PROVIDE_OBJECT, int $limit = 0): array|false
 ```
 
 !> Swoole version >= v4.1.0
@@ -521,7 +523,7 @@ Print the coroutine function call stack. Parameters are the same as `getBackTrac
 !> Available in Swoole version >= `v4.6.0`
 
 ```php
-Swoole\Coroutine::printBackTrace(int $cid = 0, int $options = DEBUG_BACKTRACE_PROVIDE_OBJECT, int $limit = 0);
+Swoole\Coroutine::printBackTrace(int $cid = 0, int $options = 0, int $limit = 0): void
 ```
 ### getElapsed()
 
@@ -530,7 +532,7 @@ Get the running time of the coroutine for analysis, statistics, or finding zombi
 !> Available for Swoole version >= `v4.5.0`
 
 ```php
-Swoole\Coroutine::getElapsed([$cid]): int
+Swoole\Coroutine::getElapsed(int $cid = 0): int
 ```
 
 * **Parameters**
@@ -545,25 +547,60 @@ Swoole\Coroutine::getElapsed([$cid]): int
     * Float number representing the time the coroutine has been running, with millisecond precision.
 ### cancel()
 
-Used to cancel a coroutine, but cannot initiate a cancellation operation on the current coroutine.
-
-!> Available in Swoole version >= `v4.7.0`
+Request cancellation of a coroutine.
 
 ```php
-Swoole\Coroutine::cancel($cid): bool
+Swoole\Coroutine::cancel(int $cid, bool $throw_exception = false, mixed $reason = null): bool
+Swoole\Coroutine\CanceledException->getReason(): mixed
 ```
-* **Parameters**
 
-    * **`int $cid`**
-        * **Functionality**: Coroutine's `CID`
-        * **Default**: None
-        * **Other values**: None
+* `v4.7.0` added `cancel()`. Returns `true` on success or `false` on failure. Inspect `swoole_last_error()` for the cause
+* `v6.1.0` added `$throw_exception`. With `true`, catch `CanceledException` in the target coroutine. If the target is the current coroutine, the exception is thrown directly at the call to `cancel()`
+* `v6.3.0` added `$reason`. Retrieve the original value with `getReason()`. The default is `null`. Passing a non-null reason with `$throw_exception` set to `false` raises `ValueError`
 
-* **Return Values**
+When cancelling another coroutine, the call can return before the target handles the exception. Wait for completion explicitly when order matters. The example prints `shutdown` followed by `self cancel`.
 
-    * Returns `true` on success, and `false` on failure
-    * If cancellation fails, you can use [swoole_last_error()](/functions?id=swoole_last_error) to view the error message
+```php
+<?php
+use Swoole\Coroutine;
+use Swoole\Coroutine\CanceledException;
+use Swoole\Coroutine\WaitGroup;
+
+Coroutine\run(function () {
+    $group = new WaitGroup(1);
+    $cid = Coroutine::create(function () use ($group) {
+        try {
+            Coroutine::sleep(5);
+        } catch (CanceledException $e) {
+            echo $e->getReason()['type'], PHP_EOL;
+        } finally {
+            $group->done();
+        }
+    });
+    if ($cid === false || !Coroutine::cancel($cid, true, ['type' => 'shutdown'])) {
+        throw new RuntimeException('Cancellation failed');
+    }
+    $group->wait();
+    try {
+        Coroutine::cancel(Coroutine::getCid(), true, 'self cancel');
+    } catch (CanceledException $e) {
+        echo $e->getReason(), PHP_EOL;
+    }
+});
+```
+
+See also [HTTP/2 stream resets](/http_server?id=http2_cancel_on_stream_reset).
+
+### setTimeLimit()
+
+Set a time limit on the current coroutine in seconds. Expiration raises `Coroutine\TimeoutException`. In `v6.3` pass `0` to clear an existing timer. You can set another limit after catching a timeout.
+
+```php
+Swoole\Coroutine::setTimeLimit(float $timeout): bool
+```
+
 ### isCanceled()
+
 
 Used to determine whether the current operation was manually canceled.
 
@@ -628,7 +665,7 @@ Get the memory usage of the current PHP stack.
 !> Available from Swoole version `v4.8.0` onward.
 
 ```php
-Swoole\Coroutine::getStackUsage([$cid]): int
+Swoole\Coroutine::getStackUsage(int $cid = 0): false|int
 ```
 
 * **Parameters**
@@ -639,116 +676,39 @@ Swoole\Coroutine::getStackUsage([$cid]): int
         * **Other Values**: N/A
 ### join()
 
-Concurrently executes multiple coroutines.
-
-!> Available since Swoole version >= `v4.8.0`
+Wait for existing coroutines to exit. Pass coroutine IDs. Joining does not restart them.
 
 ```php
 Swoole\Coroutine::join(array $cid_array, float $timeout = -1): bool
 ```
 
-* **Parameters**
-
-    * **`array $cid_array`**
-        * **Functionality**: Array of CIDs of coroutines to be executed
-        * **Default Value**: None
-        * **Other Values**: None
-
-    * **`float $timeout`**
-        * **Functionality**: Total timeout period, the function will return immediately after the timeout. Coroutines that are running will continue to execute until completion, not being aborted
-        * **Default Value**: -1
-        * **Other Values**: None
-
-* **Return Value**
-
-    * Returns `true` on success, `false` on failure
-    * To get error information in case of failure, use [swoole_last_error()](/functions?id=swoole_last_error)
-
-* **Usage Example**
+Available since `v4.8.0`. The timeout is in seconds and defaults to an indefinite wait. Returns `true` on success or `false` on failure. Inspect `swoole_last_error()` for details. A timeout leaves unfinished coroutines running. Use [batch()](/coroutine/coroutine?id=batch) to collect return values.
 
 ```php
-use Swoole\Coroutine;
-
-use function Swoole\Coroutine\go;
-use function Swoole\Coroutine\run;
-
-run(function () {
-    $result = [];
-    $status = Coroutine::join([
-        go(function () use (&$result) {
-            $result['baidu'] = strlen(file_get_contents('https://www.baidu.com/'));
-        }),
-        go(function () use (&$result) {
-            $result['google'] = strlen(file_get_contents('https://www.google.com/'));
-        })
-    ], 1);
-    var_dump($result, $status, swoole_strerror(swoole_last_error(), 9));
+<?php
+Swoole\Coroutine\run(function () {
+    $ids = [];
+    foreach ([0.01, 0.02] as $delay) {
+        $ids[] = Swoole\Coroutine::create(fn() => Swoole\Coroutine::sleep($delay));
+    }
+    var_dump(Swoole\Coroutine::join($ids, 1.0));
 });
 ```
+
 ## Functions
 ### batch()
 
-Execute multiple coroutines concurrently, and return the return values of these coroutine methods through an array.
-
-!> Available with Swoole version >= `v4.5.2`
+Run callbacks concurrently and collect their return values under the original keys.
 
 ```php
-Swoole\Coroutine\batch(array $tasks, float $timeout = -1): array
+Swoole\Coroutine\batch(array $tasks, float $timeout = -1, mixed &$completed = null): array
 ```
 
-* **Parameters**
+* `$timeout` is the total wait in seconds. The default `-1` waits indefinitely
+* `$completed` receives the completion status by reference. Unfinished entries are `null` on timeout and their coroutines keep running. A callback may also return `null`
 
-    * **`array $tasks`**
-      * **Description**: Array of method callbacks. If a `key` is specified, the return value will be associated with that `key`.
-      * **Default**: None
-      * **Other values**: None
+See [collecting named results](/concurrency). To dispatch work to task workers use [Server::taskCo()](/server/methods?id=taskco).
 
-    * **`float $timeout`**
-      * **Description**: Total timeout. After the timeout, the function will immediately return. However, coroutines that are still running will continue to execute to completion without aborting.
-      * **Default**: -1
-      * **Other values**: None
-
-* **Return Value**
-
-    * Returns an array containing the return values of the callbacks. If a `key` is specified in the `$tasks` parameter, the return value will be associated with that `key`.
-
-* **Example**
-
-```php
-use Swoole\Coroutine;
-use function Swoole\Coroutine\batch;
-
-Coroutine::set(['hook_flags' => SWOOLE_HOOK_ALL]);
-
-$start_time = microtime(true);
-Coroutine\run(function () {
-    $use = microtime(true);
-    $results = batch([
-        'file_put_contents' => function () {
-            return file_put_contents(__DIR__ . '/greeter.txt', "Hello, Swoole.");
-        },
-        'gethostbyname' => function () {
-            return gethostbyname('localhost');
-        },
-        'file_get_contents' => function () {
-            return file_get_contents(__DIR__ . '/greeter.txt');
-        },
-        'sleep' => function () {
-            sleep(1);
-            return true; // Returns NULL because it exceeded the set timeout of 0.1 seconds. After the timeout, the function will immediately return. However, coroutines will continue to run to completion.
-        },
-        'usleep' => function () {
-            usleep(1000);
-            return true;
-        },
-    ], 0.1);
-    $use = microtime(true) - $use;
-    echo "Use {$use}s, Result:\n";
-    var_dump($results);
-});
-$end_time =  microtime(true) - $start_time;
-echo "Use {$end_time}s, Done\n";
-```
 ### parallel()
 
 Execute multiple coroutines concurrently.
@@ -795,12 +755,14 @@ echo "Use {$end_time}s, Done\n";
 ```
 ### map()
 
+As with [batch()](/coroutine/coroutine?id=batch), `$completed` receives the completion status by reference.
+
 Similar to [array_map](https://www.php.net/manual/en/function.array-map.php), applies a callback function to each element of an array.
 
 !> Available since Swoole version `v4.5.5`
 
 ```php
-Swoole\Coroutine\map(array $list, callable $fn, float $timeout = -1): array
+Swoole\Coroutine\map(array $list, callable $fn, float $timeout = -1, mixed &$completed = null): array
 ```
 
 * **Parameters**

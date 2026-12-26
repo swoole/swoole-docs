@@ -44,12 +44,12 @@ $serv->start();
 Constructor. Creates an atomic counter object.
 
 ```php
-Swoole\Atomic::__construct(int $init_value = 0);
+Swoole\Atomic->__construct(int $value = 0)
 ```
 
   * **Parameters** 
 
-    * **`int $init_value`**
+    * **`int $value`**
       * **Function**：Specifies the initial value
       * **Default value**：`0`
       * **Other values**：none
@@ -127,18 +127,18 @@ Swoole\Atomic->set(int $value): void
 If the current value is equal to parameter `1`, then set the current value to parameter `2`.
 
 ```php
-Swoole\Atomic->cmpset(int $cmp_value, int $set_value): bool
+Swoole\Atomic->cmpset(int $cmp_value, int $new_value): bool
 ```
 
   * **Parameters** 
 
     * **`int $cmp_value`**
-      * **Description**: If the current value equals `$cmp_value`, return `true` and set the current value to `$set_value`, return `false` if it does not【Must be an integer less than `4.2` billion】
+      * **Description**: If the current value equals `$cmp_value`, return `true` and set the current value to `$new_value`, return `false` if it does not【Must be an integer less than `4.2` billion】
       * **Default**: None
       * **Other**: None
 
-    * **`int $set_value`**
-      * **Description**: If the current value equals `$cmp_value`, return `true` and set the current value to `$set_value`, return `false` if it does not【Must be an integer less than `42` billion】
+    * **`int $new_value`**
+      * **Description**: If the current value equals `$cmp_value`, return `true` and set the current value to `$new_value`, return `false` if it does not【Must be an integer less than `42` billion】
       * **Default**: None
       * **Other**: None
 ### wait()
@@ -191,12 +191,12 @@ Swoole\Atomic->wait(float $timeout = 1.0): bool
 Wake up other processes that are in a waiting state.
 
 ```php
-Swoole\Atomic->wakeup(int $n = 1): bool
+Swoole\Atomic->wakeup(int $count = 1): bool
 ```
 
   * **Parameters** 
 
-    * **`int $n`**
+    * **`int $count`**
       * **Description**: Number of processes to wake up
       * **Default Value**: N/A
       * **Other Values**: N/A

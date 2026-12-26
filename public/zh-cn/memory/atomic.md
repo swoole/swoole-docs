@@ -48,12 +48,12 @@ $serv->start();
 构造函数。创建一个原子计数对象。
 
 ```php
-Swoole\Atomic::__construct(int $init_value = 0);
+Swoole\Atomic->__construct(int $value = 0)
 ```
 
   * **参数** 
 
-    * **`int $init_value`**
+    * **`int $value`**
       * **功能**：指定初始化的数值
       * **默认值**：`0`
       * **其它值**：无
@@ -136,18 +136,18 @@ Swoole\Atomic->set(int $value): void
 如果当前数值等于参数`1`，则将当前数值设置为参数`2`。   
 
 ```php
-Swoole\Atomic->cmpset(int $cmp_value, int $set_value): bool
+Swoole\Atomic->cmpset(int $cmp_value, int $new_value): bool
 ```
 
   * **参数** 
 
     * **`int $cmp_value`**
-      * **功能**：如果当前数值等于`$cmp_value`返回`true`，并将当前数值设置为`$set_value`，如果不等于返回`false`【必须为小于`42`亿的整数】
+      * **功能**：如果当前数值等于`$cmp_value`返回`true`，并将当前数值设置为`$new_value`，如果不等于返回`false`【必须为小于`42`亿的整数】
       * **默认值**：无
       * **其它值**：无
 
-    * **`int $set_value`**
-      * **功能**：如果当前数值等于`$cmp_value`返回`true`，并将当前数值设置为`$set_value`，如果不等于返回`false`【必须为小于`42`亿的整数】
+    * **`int $new_value`**
+      * **功能**：如果当前数值等于`$cmp_value`返回`true`，并将当前数值设置为`$new_value`，如果不等于返回`false`【必须为小于`42`亿的整数】
       * **默认值**：无
       * **其它值**：无
 
@@ -202,12 +202,12 @@ Swoole\Atomic->wait(float $timeout = 1.0): bool
 唤醒处于wait状态的其他进程。
 
 ```php
-Swoole\Atomic->wakeup(int $n = 1): bool
+Swoole\Atomic->wakeup(int $count = 1): bool
 ```
 
   * **参数** 
 
-    * **`int $n`**
+    * **`int $count`**
       * **功能**：唤醒的进程数量
       * **默认值**：无
       * **其它值**：无

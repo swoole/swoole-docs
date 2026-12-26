@@ -80,7 +80,7 @@ $pool->start();
 构造方法。
 
 ```php
-Swoole\Process\Pool::__construct(int $worker_num, int $ipc_type = SWOOLE_IPC_NONE, int $msgqueue_key = 0, bool $enable_coroutine = false);
+Swoole\Process\Pool->__construct(int $worker_num, int $ipc_type = SWOOLE_IPC_NONE, int $msgqueue_key = 0, bool $enable_coroutine = false)
 ```
 
 * **参数** 
@@ -190,17 +190,17 @@ max_package_size|int|限制了进程所能接收的最大数据量|2 * 1024 * 10
 设置进程池回调函数。
 
 ```php
-Swoole\Process\Pool->on(string $event, callable $function): bool;
+Swoole\Process\Pool->on(string $name, callable $callback): bool
 ```
 
 * **参数** 
 
-  * **`string $event`**
+  * **`string $name`**
     * **功能**：指定事件
     * **默认值**：无
     * **其它值**：无
 
-  * **`callable $function`**
+  * **`callable $callback`**
     * **功能**：回调函数
     * **默认值**：无
     * **其它值**：无
@@ -361,7 +361,7 @@ Swoole\Process\Pool->sendMessage(string $data, int $dst_worker_id): bool
 
   * **`int $dst_worker_id`**
     * **功能**：目标进程id
-    * **默认值**：`0`
+    * **默认值**：`必填`
     * **其它值**：无
 
 * **返回值**
@@ -417,8 +417,10 @@ $pool->start();
 启动工作进程。
 
 ```php
-Swoole\Process\Pool->start(): bool
+Swoole\Process\Pool->start(): null|false
 ```
+
+成功启动后阻塞管理进程，正常结束返回 `null`，启动失败返回 `false`。
 
 !> 启动成功，当前进程进入`wait`状态，管理工作进程；  
 启动失败，返回`false`，可使用`swoole_errno`获取错误码。
@@ -488,7 +490,7 @@ $pool->on("WorkerStart", function ($pool, $workerId) {
 将当前进程套接字移出事件循环，开启协程后，这个函数才有作用
 
 ```php
-Swoole\Process\Pool->stop(): bool
+Swoole\Process\Pool->stop(): void
 ```
 
 ### shutdown()
@@ -506,14 +508,16 @@ Swoole\Process\Pool->shutdown(): bool
 !> Swoole 版本 >= `v4.2.0` 可用
 
 ```php
-Swoole\Process\Pool->getProcess(int $worker_id): Swoole\Process
+Swoole\Process\Pool->getProcess(int $work_id = -1): Swoole\Process|false
 ```
+
+传入 `-1` 选择当前 Worker，获取失败返回 `false`。
 
 * **参数** 
 
-  * **`int $worker_id`**
+  * **`int $work_id`**
     * **功能**：指定获取 `worker` 【可选参数,  默认当前 `worker`】
-    * **默认值**：无
+    * **默认值**：`-1`
     * **其它值**：无
 
 !> 必须在`start`之后，在工作进程的`onWorkerStart`或其他回调函数中调用；  

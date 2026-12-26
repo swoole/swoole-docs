@@ -1,112 +1,78 @@
-# 安全并发容器 List
+# 线程安全列表 ArrayList
 
-创建一个并发的 `List` 结构，可作为线程参数传递给子线程。读写时在其他线程是可见的。
+`Thread\ArrayList` 是按需增长的共享列表。支持 `ArrayAccess` 和 `Countable`，索引从 `0` 开始。用 `$list[] = $value` 追加元素，用 `$list[$index]` 读取或修改指定元素。
 
-## 特性
-- `Map`、`ArrayList`、`Queue` 会自动分配内存，不需要像 `Table` 那样固定分配。
-
-- 底层会自动加锁，是线程安全的。
-
-- 可传递的变量类型参考 [数据类型](thread/transfer.md)
-
-- 不支持迭代器，可使用 `toArray()` 来代替
-
-- 必须在线程创建前将 `Map`、`ArrayList`、`Queue` 对象作为线程参数传递给子线程
-
-- `Thread\ArrayList` 实现了 `ArrayAccess` 和 `Countable`接口，可以直接作为数组操作
-
-- `Thread\ArrayList` 仅支持数字索引下标操作，非数字将进行一次强制转换操作
+每次操作单独加锁。用 `toArray()` 取得可遍历的数组。嵌套数组与共享对象的处理规则见[线程数据传递](/thread/transfer)。
 
 ## 示例
+
+保存为 PHP 文件运行。子线程将结果追加到共享列表，主线程等待子线程退出后读取，输出 `ready`。
+
 ```php
+<?php
 use Swoole\Thread;
 use Swoole\Thread\ArrayList;
 
 $args = Thread::getArguments();
-if (empty($args)) {
-    $list = new ArrayList;
-    $thread = new Thread(__FILE__, $i, $list);
-    sleep(1);
-    $list[] = uniqid();
-    $thread->join();
-} else {
-    $list = $args[1];
-    sleep(2);
-    var_dump($list[0]);
+if ($args !== null) {
+    [$list] = $args;
+    $list[] = 'ready';
+    return;
 }
+
+$list = new ArrayList();
+$worker = new Thread(__FILE__, $list);
+$worker->join();
+echo $list[0], PHP_EOL;
 ```
 
-- 增加或修改：`$list[$index] = $value`
-- 删除：`unset($list[$index])`
-- 读取：`$value = $list[$index]`
-- 获取长度：`count($list)`
-
 ## 删除
-请注意删除操作会引起`List`批量前移操作，例如`List`有`1000`个元素，当`unset($list[4])`时，
-将需要`$list[5:999]`进行批量迁移操作，填补删除`$list[4]`产生的空位。但不会深度复制元素，仅移动其指针。
 
-> 若`List`较大时，删除靠前的元素，可能会消耗较多的`CPU`资源
+`unset($list[$index])` 会将后续元素前移并重新编号。删除大列表开头的元素时，需要移动较多元素。其他线程可能同时修改列表，不要将读取索引和删除视为一次原子操作。
 
 ## 方法
 
 ### __construct()
-安全并发容器 `ArrayList` 构造函数
 
 ```php
-Swoole\Thread\ArrayList->__construct(?array $values = null)
+Swoole\Thread\ArrayList->__construct(?array $array = null)
 ```
 
-- `$values` 可选，遍历数组将数组中的值添加到 `ArrayList` 中
-- 只接受 `list` 类型的数组，不接受关联数组，否则将抛出异常
-- 关联数组需使用 `array_values` 转换为 `list` 类型的数组
+`$array` 必须是从 `0` 开始的连续索引列表，传入关联数组会抛出异常。如果不需要保留键，可以先用 `array_values()` 转换。
 
 ### incr()
-使 `ArrayList` 中的数据安全地自增，支持浮点型或整型，若对其他类型进行自增操作，将会自动转为整型，初始化为 `0`，再进行自增操作。
 
 ```php
-Swoole\Thread\ArrayList->incr(int $index, mixed $value = 1) : int | float
+Swoole\Thread\ArrayList->incr(mixed $key, mixed $value = 1): mixed
 ```
 
-* **参数**
-    * `int $index`
-        * 功能：索引数字，必须是有效的索引地址，否则会抛出异常。
-        * 默认值：无。
-        * 其它值：无。
+原子增加指定元素的值，返回更新后的整数或浮点数。已有元素的类型决定增量的转换方式。已有值为字符串、布尔值等非数值时，返回 `false` 并保留原值。请使用 `=== false` 判断失败。
 
-    * `mixed $value`
-        * 功能：需要自增的值。
-        * 默认值：1。
-        * 其它值：无。
-
-* **返回值**
-    * 返回自增后的值。
+索引等于列表长度时追加元素。大于列表长度时抛出 `Swoole\Exception`。
 
 ### decr()
-使 `ArrayList` 中的数据安全地自减，支持浮点型或整型，若对其他类型进行自减操作，将会自动转为整型，初始化为 `0`，再进行自减操作。
 
 ```php
-Swoole\Thread\ArrayList->(int $index, $value = 1) : int | float
+Swoole\Thread\ArrayList->decr(mixed $key, mixed $value = 1): mixed
 ```
 
-* **参数**
-    * `int $index`
-        * 功能：索引数字，必须是有效的索引地址，否则会抛出异常。
-        * 默认值：无。
-        * 其它值：无。
+原子减少指定元素的值，默认减 `1`。返回值和非数值处理规则与 `incr()` 相同。
 
-    * `mixed $value`
-        * 功能：需要自减的值。
-        * 默认值：1。
-        * 其它值：无。
+```php
+<?php
+$items = new Swoole\Thread\ArrayList(['ready', 5.5]);
+var_dump($items->decr(1, 0.5));
+var_dump($items->incr(0));
+var_dump($items[0]);
+```
 
-* **返回值**
-    * 返回自减后的值。
+依次输出 `float(5)`、`bool(false)` 和 `string(5) "ready"`。
 
 ### count()
 获取 `ArrayList` 元素数量
 
 ```php
-Swoole\Thread\ArrayList()->count(): int
+Swoole\Thread\ArrayList->count(): int
 ```
 
 * **返回值**
@@ -116,7 +82,7 @@ Swoole\Thread\ArrayList()->count(): int
 将 `ArrayList` 转换为数组
 
 ```php
-Swoole\Thread\ArrayList()->toArray(): array
+Swoole\Thread\ArrayList->toArray(): array
 ```
 
 * **返回值** 类型数组，返回 `ArrayList` 中的所有元素。
@@ -125,12 +91,26 @@ Swoole\Thread\ArrayList()->toArray(): array
 清空所有元素
 
 ```php
-Swoole\Thread\ArrayList()->clean(): void
+Swoole\Thread\ArrayList->clean(): void
 ```
 
 ### sort()
 对容器内的元素进行排序。与`sort()`的行为是一致的。
 
 ```php
-Swoole\Thread\ArrayList()->sort(): void
+Swoole\Thread\ArrayList->sort(): void
+```
+
+### find()
+
+```php
+Swoole\Thread\ArrayList->find(mixed $value): int
+```
+
+返回第一个匹配的索引。6.3.3 的声明为 `int`，但未找到时实际返回 `null`。请使用 `=== null` 判断是否未命中，因为索引 `0` 也是有效结果。
+
+```php
+<?php
+$list = new Swoole\Thread\ArrayList(['first', 'second']);
+var_dump($list->find('first'), $list->find('missing'));
 ```

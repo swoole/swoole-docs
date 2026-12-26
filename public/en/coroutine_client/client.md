@@ -10,8 +10,8 @@
 
 * **Inheritance Relationship**
 
-    * `Coroutine\Client` is not inherited from [Client](/client), but all methods provided by `Client` can be used in `Coroutine\Client`. Please refer to [Swoole\Client](/client?id=methods) for more detailed information. It will not be mentioned further here.
-    * In `Coroutine\Client`, the `set` method can be used to set [configuration options](/client?id=configurations), and the usage is completely consistent with `Client->set`. For functions that differ in usage, they will be separately explained in the `set()` function section.
+    * `Coroutine\Client` is not inherited from [Client](/client), but all methods provided by `Client` can be used in `Coroutine\Client`. Please refer to [Swoole\Client](/client?id=method) for more detailed information. It will not be mentioned further here.
+    * In `Coroutine\Client`, the `set` method can be used to set [configuration options](/client?id=configuration), and the usage is completely consistent with `Client->set`. For functions that differ in usage, they will be separately explained in the `set()` function section.
 
 * **Usage Example**
 
@@ -45,12 +45,20 @@ $client->set(array(
     'package_max_length'    => 2000000, //Maximum length of the protocol
 ));
 ```
+### __construct()
+
+```php
+Swoole\Coroutine\Client->__construct(int $type)
+```
+
+Pass a socket type such as `SWOOLE_SOCK_TCP` or `SWOOLE_SOCK_UDP`. Use the client inside a coroutine.
+
 ### connect()
 
 Connect to a remote server.
 
 ```php
-Swoole\Coroutine\Client->connect(string $host, int $port, float $timeout = 0.5): bool
+Swoole\Coroutine\Client->connect(string $host, int $port = 0, float $timeout = 0, int $sock_flag = 0): bool
 ```
 
   * **Parameters**
@@ -62,13 +70,13 @@ Swoole\Coroutine\Client->connect(string $host, int $port, float $timeout = 0.5):
 
     * **`int $port`**
       * **Description**: Port of the remote server.
-      * **Default**: None
+      * **Default**: `0`
       * **Other values**: None
 
     * **`float $timeout`**
       * **Description**: Timeout for network I/O operations including `connect/send/recv`. When a timeout occurs, the connection will be automatically `close`. Refer to [client timeout rules](/coroutine_client/init?id=timeout-rules).
       * **Unit**: seconds【Supports floating point numbers, e.g., `1.5` means `1s` + `500ms`】.
-      * **Default**: `0.5s`
+      * **Default**: `0`, use the configured connect timeout
       * **Other values**: None
 
 * **Note**
@@ -125,8 +133,10 @@ This does not guarantee that the connection is necessarily usable; errors may st
 Send data.
 
 ```php
-Swoole\Coroutine\Client->send(string $data): int|bool
+Swoole\Coroutine\Client->send(string $data, float $timeout = 0): int|false
 ```
+
+`$timeout` is in seconds. `0` uses the client timeout. Sending fails with `false`.
 
   * **Parameters** 
 
@@ -144,7 +154,7 @@ Swoole\Coroutine\Client->send(string $data): int|bool
 The `recv` method is used to receive data from the server.
 
 ```php
-Swoole\Coroutine\Client->recv(float $timeout = 0): string|bool
+Swoole\Coroutine\Client->recv(float $timeout = 0): string|false
 ```
 
   * **Parameters** 
@@ -164,6 +174,50 @@ Swoole\Coroutine\Client->recv(float $timeout = 0): string|bool
     * Without a communication protocol set, `recv` returns the raw data, requiring implementation of network protocol handling in the PHP code
     * An empty string returned by `recv` indicates the server actively closed the connection, requiring a `close`
     * If `recv` fails, it returns `false`, and you can check `$client->errCode` for the error reason. Refer to the [complete example](/coroutine_client/client?id=complete-example) below for handling methods.
+### sendfile()
+
+```php
+Swoole\Coroutine\Client->sendfile(string $filename, int $offset = 0, int $length = 0): bool
+```
+
+Send a local file starting at byte `$offset`. A `$length` of `0` sends to EOF. Returns `true` on success or `false` on failure.
+
+### sendto()
+
+```php
+Swoole\Coroutine\Client->sendto(string $address, int $port, string $data): bool
+Swoole\Coroutine\Client->recvfrom(int $length, mixed &$address, mixed &$port = 0): false|string
+```
+
+Specify a destination address and port when sending a datagram. When receiving, specify the maximum byte count. The sender address and port are written by reference. `recvfrom()` returns the payload string or `false` on failure.
+
+### enableSSL()
+
+```php
+Swoole\Coroutine\Client->enableSSL(): bool
+Swoole\Coroutine\Client->getPeerCert(): false|string
+Swoole\Coroutine\Client->verifyPeerCert(bool $allow_self_signed = false): bool
+```
+
+Requires OpenSSL. These methods enable TLS on a connected socket, fetch the certificate string and verify the peer certificate respectively. Each returns `false` on failure.
+
+### exportSocket()
+
+```php
+Swoole\Coroutine\Client->exportSocket(): Swoole\Coroutine\Socket|false
+```
+
+Get the [coroutine socket](/coroutine_client/socket) used by the client, or `false` on failure.
+
+### getsockname()
+
+```php
+Swoole\Coroutine\Client->getsockname(): array|false
+Swoole\Coroutine\Client->getpeername(): array|false
+```
+
+Return the local and peer address information respectively, or `false` on failure.
+
 ### close()
 
 Close the connection.
@@ -180,7 +234,7 @@ Peek into the data.
 !> The `peek` method operates directly on the `socket`, so it does not trigger [Coroutine Scheduling](/coroutine?id=coroutine-scheduling).
 
 ```php
-Swoole\Coroutine\Client->peek(int $length = 65535): string
+Swoole\Coroutine\Client->peek(int $length = 65535): string|false
 ```
 
 * **Tips**

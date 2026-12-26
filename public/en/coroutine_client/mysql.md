@@ -1,5 +1,7 @@
 # Coroutine\MySQL
 
+!> Historical reference. This client was removed in Swoole 6. Use [runtime hooks](/runtime) with PDO MySQL or MySQLi in 6.3.
+
 Coroutine MySQL client.
 
 !> This client is no longer recommended. It is recommended to use `Swoole\Runtime::enableCoroutine` with PDO or Mysqli to enable native PHP MySQL client for coroutine support.
@@ -56,7 +58,7 @@ File descriptor used for connection.
 
 Whether the `MySQL` server is connected.
 
-!> Refer to [Inconsistency between the connected property and the connection status](/question/use?id=connected属性和连接状态不一致)
+!> Refer to [Inconsistency between the connected property and the connection status](/question/use?id=inconsistency-between-the-connected-attribute-and-connection-status)
 ### connect_error
 
 Error message when executing `connect` to the server.
@@ -180,7 +182,7 @@ Swoole\Coroutine\MySQL->prepare(string $sql, float $timeout): Swoole\Coroutine\M
   * **Return Value**
 
     * Returns `false` on failure, you can check `$db->error` and `$db->errno` to determine the cause of the error
-    * Returns a `Coroutine\MySQL\Statement` object on success, you can call the [execute](/coroutine_client/mysql?id=statement-gtexecute) method of the object to send parameters
+    * Returns a `Coroutine\MySQL\Statement` object on success, you can call the [execute](/coroutine_client/mysql?id=statement-execute) method of the object to send parameters
 
   * **Example**
 
@@ -284,7 +286,7 @@ Swoole\Coroutine\MySQL->rollback(): bool
 ```
 
 !> Returns `true` on success, `false` on failure. Please check `$db->errno` for the error code.
-### Statement->execute()
+### Statement->execute() :id=statement-execute
 
 Send SQL prepared data parameters to the MySQL server.
 

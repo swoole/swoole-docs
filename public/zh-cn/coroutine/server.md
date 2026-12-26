@@ -32,7 +32,7 @@ Swoole\Coroutine\Server::__construct(string $host, int $port = 0, bool $ssl = fa
 
     * **`int $port`**
       * **功能**：监听的端口【如果为0将由操作系统随机分配一个端口】
-      * **默认值**：无
+      * **默认值**：`0`
       * **其它值**：无
 
     * **`bool $ssl`**
@@ -63,12 +63,12 @@ Swoole\Coroutine\Server::__construct(string $host, int $port = 0, bool $ssl = fa
 ?> **设置协议处理参数。** 
 
 ```php
-Swoole\Coroutine\Server->set(array $options);
+Swoole\Coroutine\Server->set(array $setting): void
 ```
 
   * **配置参数**
 
-    * 参数`$options`必须为一维的关联索引数组，与 [setprotocol](/coroutine_client/socket?id=setprotocol) 方法接受的配置项完全一致。
+    * 参数`$setting`必须为一维的关联索引数组，与 [setprotocol](/coroutine_client/socket?id=setprotocol) 方法接受的配置项完全一致。
 
     !> 必须在 [start()](/coroutine/server?id=start) 方法之前设置参数
 
@@ -101,7 +101,7 @@ Swoole\Coroutine\Server->set(array $options);
 !> 必须在 [start()](/coroutine/server?id=start) 之前设置处理函数
 
 ```php
-Swoole\Coroutine\Server->handle(callable $fn);
+Swoole\Coroutine\Server->handle(callable $fn): void
 ```
 
   * **参数** 

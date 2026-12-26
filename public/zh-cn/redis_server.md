@@ -21,7 +21,7 @@
 !> `Redis\Server`不需要设置[onReceive](/server/events?id=onreceive)回调。只需使用`setHandler`方法设置对应命令的处理函数，收到未支持的命令后会自动向客户端发送`ERROR`响应，消息为`ERR unknown command '$command'`。
 
 ```php
-Swoole\Redis\Server->setHandler(string $command, callable $callback);
+Swoole\Redis\Server->setHandler(string $command, callable $callback): bool
 ```
 
 * **参数** 
@@ -43,7 +43,7 @@ Swoole\Redis\Server->setHandler(string $command, callable $callback);
 ?> **格式化命令响应数据。**
 
 ```php
-Swoole\Redis\Server::format(int $type, mixed $value = null);
+Swoole\Redis\Server::format(int $type, mixed $value = null): false|string
 ```
 
 * **参数** 
@@ -65,7 +65,7 @@ Swoole\Redis\Server::format(int $type, mixed $value = null);
 ?> **使用[Swoole\Server](/server/methods?id=send)中的`send()`方法将数据发送给客户端。**
 
 ```php
-Swoole\Server->send(int $fd, string $data): bool
+Swoole\Server->send(int|string $fd, string $send_data, int $serverSocket = -1): bool
 ```
 
 ## 常量
@@ -185,7 +185,7 @@ $server->setHandler('hGetAll', function ($fd, $data) use ($server) {
 });
 
 $server->on('WorkerStart', function ($server) {
-    $server->tick(10000, function () use ($server) {
+    Swoole\Timer::tick(10000, function () use ($server) {
         file_put_contents(DB_FILE, serialize($server->data));
     });
 });
@@ -219,4 +219,12 @@ OK
 127.0.0.1:9501> test
 (error) ERR unknown command 'test'
 127.0.0.1:9501>
+```
+
+## getHandler()
+
+查找 `setHandler()` 注册的命令处理函数。`v6.3` 的返回类型为 `?callable`，命令不存在时返回 `null`。
+
+```php
+Swoole\Redis\Server->getHandler(string $command): ?callable
 ```

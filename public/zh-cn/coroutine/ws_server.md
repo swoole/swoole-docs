@@ -134,93 +134,44 @@ Swoole\Http\Response->upgrade(): bool
 
 ### recv()
 
-接收`WebSocket`消息。
-
-!> 此方法不要用于[异步风格](/http_server)的服务器中，调用`recv`方法时会[挂起](/coroutine?id=协程调度)当前协程，等待数据到来时再恢复协程的执行
-
 ```php
-Swoole\Http\Response->recv(float $timeout = 0): Swoole\WebSocket\Frame | false | string
+Swoole\Http\Response->recv(float $timeout = 0): Swoole\WebSocket\Frame|false|string
 ```
 
-* **返回值**
+在 `upgrade()` 成功后接收一帧。`$timeout` 单位为秒。收到消息返回 `Frame`，对端关闭时可能返回空字符串，读取失败返回 `false`。先检查返回类型再读取 `data`。
 
-  * 成功收到消息，返回`Swoole\WebSocket\Frame`对象，请参考 [Swoole\WebSocket\Frame](/websocket_server?id=swoolewebsocketframe)
-  * 失败返回`false`，请使用 [swoole_last_error()](/functions?id=swoole_last_error) 获取错误码
-  * 连接关闭返回空字符串
-  * 返回值处理可参考 [群发示例](/coroutine/ws_server?id=群发示例)
+```php
+while (($frame = $response->recv(30.0)) instanceof Swoole\WebSocket\Frame) {
+    if (!$response->push($frame->data, $frame->opcode)) {
+        break;
+    }
+}
+$response->close();
+```
 
 ### push()
 
-发送`WebSocket`数据帧。
-
-!> 此方法不要用于[异步风格](/http_server)的服务器中，发送大数据包时，需要监听可写，因此会引起多次[协程切换](/coroutine?id=协程调度)
-
 ```php
-Swoole\Http\Response->push(string|object $data, int $opcode = WEBSOCKET_OPCODE_TEXT, bool $finish = true): bool
+Swoole\Http\Response->push(Swoole\WebSocket\Frame|string $data, int $opcode = SWOOLE_WEBSOCKET_OPCODE_TEXT, int $flags = SWOOLE_WEBSOCKET_FLAG_FIN): bool
 ```
 
-* **参数** 
-
-  !> 若传入的`$data`是 [Swoole\WebSocket\Frame](/websocket_server?id=swoolewebsocketframe) 对象则其后续参数会被忽略，支持发送各种帧类型
-
-  * **`string|object $data`**
-
-    * **功能**：要发送的内容
-    * **默认值**：无
-    * **其它值**：无
-
-  * **`int $opcode`**
-
-    * **功能**：指定发送数据内容的格式 【默认为文本。发送二进制内容`$opcode`参数需要设置为`WEBSOCKET_OPCODE_BINARY`】
-    * **默认值**：`WEBSOCKET_OPCODE_TEXT`
-    * **其它值**：`WEBSOCKET_OPCODE_BINARY`
-
-  * **`bool $finish`**
-
-    * **功能**：是否发送完成
-    * **默认值**：`true`
-    * **其它值**：`false`
+握手成功后发送一帧。`$flags` 是位掩码，默认设置 `SWOOLE_WEBSOCKET_FLAG_FIN`。成功返回 `true`，失败返回 `false`。帧类型见 [WebSocket Server](/websocket_server?id=push)。
 
 ### ping()
-发送`WebSocket`心跳包。
 
 ```php
 Swoole\Http\Response->ping(string $data = ''): bool
 ```
-* **参数**
 
-  * **`string $data`**
-    * **功能**：心跳包数据内容
-    * **默认值**：空字符串
-    * **其它值**：无
-
-* **返回值**
-
-  * 发送成功返回`true`
-  * 连接不存在、已关闭、未完成`WebSocket`，发送失败返回`false`
+在完成握手后发送 Ping 控制帧。成功返回 `true`，连接已关闭或发送失败时返回 `false`。
 
 ### disconnect()
-断开`WebSocket`连接。
 
 ```php
-Swoole\Http\Response->disconnect(int $code = 1000, string $reason = ''): bool
+Swoole\Http\Response->disconnect(int $code = SWOOLE_WEBSOCKET_CLOSE_NORMAL, string $reason = ""): bool
 ```
-* **参数**
 
-  * **`int $code`**
-    * **功能**：关闭码
-    * **默认值**：`1000`
-    * **其它值**：无
-
-  * **`string $reason`**
-    * **功能**：关闭原因
-    * **默认值**：空字符串
-    * **其它值**：无
-
-* **返回值**
-
-  * 关闭成功返回`true`
-  * 连接不存在、已关闭、未完成`WebSocket`，关闭失败返回`false`
+发送关闭帧并断开 WebSocket 连接。`$code` 默认为 `1000`，可用 `$reason` 说明原因。成功返回 `true`，失败返回 `false`。
 
 ### close()
 

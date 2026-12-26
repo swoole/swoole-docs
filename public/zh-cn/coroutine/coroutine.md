@@ -9,7 +9,7 @@
 协程设置，设置协程相关选项。
 
 ```php
-Swoole\Coroutine::set(array $options);
+Swoole\Coroutine::set(array $options): void
 ```
 
 | 参数                           | 此版本后稳定  | 作用                                                                                                                                                        |
@@ -42,7 +42,7 @@ Swoole\Coroutine::set(array $options);
 !> Swoole版本 >= `v4.6.0` 可用
 
 ```php
-Swoole\Coroutine::getOptions(): null|array;
+Swoole\Coroutine::getOptions(): ?array
 ```
 
 ### create()
@@ -50,13 +50,13 @@ Swoole\Coroutine::getOptions(): null|array;
 创建一个新的协程，并立即执行。
 
 ```php
-Swoole\Coroutine::create(callable $function, ...$args): int|false
+Swoole\Coroutine::create(callable $func, mixed ...$param): int|false
 go(callable $function, ...$args): int|false // 参考php.ini的use_shortname配置
 ```
 
 * **参数**
 
-    * **`callable $function`**
+    * **`callable $func`**
       * **功能**：协程执行的代码，必须为`callable`，系统能创建的协程总数量受限于[server->max_coroutine](/server/setting?id=max_coroutine)设置
       * **默认值**：无
       * **其它值**：无
@@ -108,7 +108,7 @@ go(callable $function, ...$args): int|false // 参考php.ini的use_shortname配�
 !> Swoole版本 >= 4.2.9
 
 ```php
-Swoole\Coroutine::defer(callable $function);
+Swoole\Coroutine::defer(callable $callback): void
 defer(callable $function); // 短名API
 ```
 
@@ -129,7 +129,7 @@ go(function () {
 判断指定协程是否存在。
 
 ```php
-Swoole\Coroutine::exists(int $cid = 0): bool
+Swoole\Coroutine::exists(int $cid): bool
 ```
 
 !> Swoole版本 >= v4.3.0
@@ -171,7 +171,7 @@ Swoole\Coroutine::getCid(): int
 获取当前协程的父`ID`。
 
 ```php
-Swoole\Coroutine::getPcid([$cid]): int
+Swoole\Coroutine::getPcid(int $cid = 0): false|int
 ```
 
 !> Swoole版本 >= v4.3.0
@@ -248,7 +248,7 @@ var_dump(Co::getPcid());
 获取当前协程的上下文对象。
 
 ```php
-Swoole\Coroutine::getContext([int $cid = 0]): Swoole\Coroutine\Context
+Swoole\Coroutine::getContext(int $cid = 0): Swoole\Coroutine\Context|null
 ```
 
 !> Swoole版本 >= v4.3.0
@@ -375,12 +375,12 @@ Swoole\Event::wait();
 !> 当前协程处于挂起状态时，另外的协程中可以使用`resume`再次唤醒当前协程
 
 ```php
-Swoole\Coroutine::resume(int $coroutineId);
+Swoole\Coroutine::resume(int $cid): bool
 ```
 
 * **参数**
 
-    * **`int $coroutineId`**
+    * **`int $cid`**
       * **功能**：要恢复的协程`ID`
       * **默认值**：无
       * **其它值**：无
@@ -418,7 +418,7 @@ Swoole\Event::wait();
 
 ```php
 Swoole\Coroutine::list(): Swoole\Coroutine\Iterator
-Swoole\Coroutine::listCoroutines(): Swoole\Coroitine\Iterator
+Swoole\Coroutine::listCoroutines(): Swoole\Coroutine\Iterator
 ```
 
 !> `v4.3.0`以下版本需使用`listCoroutines`, 新版本缩略了该方法的名称并将`listCoroutines`设为别名。`list`在`v4.1.0`或更高版本可用。
@@ -460,12 +460,14 @@ coroutine_last_cid | 最后创建协程的id
 
 ```php
 var_dump(Swoole\Coroutine::stats());
+```
 
-array(1) {
+```text
+array(3) {
   ["c_stack_size"]=>
   int(2097152)
   ["coroutine_num"]=>
-  int(132)
+  int(1)
   ["coroutine_peak_num"]=>
   int(2)
 }
@@ -476,7 +478,7 @@ array(1) {
 获取协程函数调用栈。
 
 ```php
-Swoole\Coroutine::getBackTrace(int $cid = 0, int $options = DEBUG_BACKTRACE_PROVIDE_OBJECT, int $limit = 0): array
+Swoole\Coroutine::getBackTrace(int $cid = 0, int $options = DEBUG_BACKTRACE_PROVIDE_OBJECT, int $limit = 0): array|false
 ```
 
 !> Swoole版本 >= v4.1.0
@@ -540,7 +542,7 @@ Swoole\Event::wait();
 !> Swoole版本 >= `v4.6.0` 可用
 
 ```php
-Swoole\Coroutine::printBackTrace(int $cid = 0, int $options = DEBUG_BACKTRACE_PROVIDE_OBJECT, int $limit = 0);
+Swoole\Coroutine::printBackTrace(int $cid = 0, int $options = 0, int $limit = 0): void
 ```
 
 ### getElapsed()
@@ -550,7 +552,7 @@ Swoole\Coroutine::printBackTrace(int $cid = 0, int $options = DEBUG_BACKTRACE_PR
 !> Swoole版本 >= `v4.5.0` 可用
 
 ```php
-Swoole\Coroutine::getElapsed([$cid]): int
+Swoole\Coroutine::getElapsed(int $cid = 0): int
 ```
 * **参数**
 
@@ -565,57 +567,60 @@ Swoole\Coroutine::getElapsed([$cid]): int
 
 ### cancel()
 
-用于取消某个协程，但不能对当前协程发起取消操作
-
-!> Swoole版本 >= `v4.7.0` 可用
+请求取消指定协程。
 
 ```php
-Swoole\Coroutine::cancel(int $cid, bool $throw_exception = false): bool
+Swoole\Coroutine::cancel(int $cid, bool $throw_exception = false, mixed $reason = null): bool
+Swoole\Coroutine\CanceledException->getReason(): mixed
 ```
-* **参数**
 
-    * **`int $cid`**
-        * **功能**：协程的 `CID`
-        * **默认值**：无
-        * **其它值**：无
-    * **`bool $throw_exception`**
-      * **功能**：取消协程，并在被取消的协程内抛出一个`Swoole\Coroutine\CanceledException`异常
-      * **默认值**：无
-      * **其它值**：无
-      * 在`v6.1.0`版本之后可用
+* `v4.7.0` 增加 `cancel()`。成功返回 `true`，失败返回 `false`，通过 `swoole_last_error()` 查看原因
+* `v6.1.0` 增加 `$throw_exception`。设为 `true` 时，在目标协程中捕获 `CanceledException`。如果目标是当前协程，异常会在 `cancel()` 调用处直接抛出
+* `v6.3.0` 增加 `$reason`。使用 `getReason()` 读取原值，默认返回 `null`。当 `$throw_exception` 为 `false` 时，传入非 `null` 原因会抛出 `ValueError`
 
-* **返回值**
-
-    * 成功时返回 `true`，失败将会返回 `false`
-    * 取消失败可以调用 [swoole_last_error()](/functions?id=swoole_last_error) 查看错误信息
-
-#### 注意事项
-* 当协程正在读写文件时，是不可取消的，`cancel()`会返回失败，错误码为`SWOOLE_ERROR_CO_CANNOT_CANCEL`
-* 当设置`$throw_exception`为`true`时，该函数将一直返回`true`
-* 被取消的协程必须捕获`Swoole\Coroutine\CanceledException`异常，否则将产生`Fatal Error`，导致进程退出
+取消另一个协程时，调用返回时目标协程可能尚未处理异常。需要确定先后顺序时显式等待目标协程完成。下例输出 `shutdown` 和 `self cancel`。
 
 ```php
-Co\run(function () {
-    $cid = Co\go(function () {
+<?php
+use Swoole\Coroutine;
+use Swoole\Coroutine\CanceledException;
+use Swoole\Coroutine\WaitGroup;
+
+Coroutine\run(function () {
+    $group = new WaitGroup(1);
+    $cid = Coroutine::create(function () use ($group) {
         try {
-            while (true) {
-                System::sleep(0.1);
-                echo "co 2 running\n";
-            }
-            var_dump('end');
-        } catch (Swoole\Coroutine\CanceledException $e) {
-            var_dump('cancelled');
+            Coroutine::sleep(5);
+        } catch (CanceledException $e) {
+            echo $e->getReason()['type'], PHP_EOL;
+        } finally {
+            $group->done();
         }
     });
-
-    System::sleep(0.3);
-    Co::cancel($cid, true);
-    System::sleep(0.2);
-    echo "co 1 end\n";
+    if ($cid === false || !Coroutine::cancel($cid, true, ['type' => 'shutdown'])) {
+        throw new RuntimeException('Cancellation failed');
+    }
+    $group->wait();
+    try {
+        Coroutine::cancel(Coroutine::getCid(), true, 'self cancel');
+    } catch (CanceledException $e) {
+        echo $e->getReason(), PHP_EOL;
+    }
 });
 ```
 
+另见 [HTTP/2 流重置](/http_server?id=http2_cancel_on_stream_reset)。
+
+### setTimeLimit()
+
+为当前协程设置执行时限，单位为秒。到期会抛出 `Coroutine\TimeoutException`。`v6.3` 中传入 `0` 清除已有定时器，可以在捕获超时后重新设置时限。
+
+```php
+Swoole\Coroutine::setTimeLimit(float $timeout): bool
+```
+
 ### isCanceled()
+
 
 用于判断当前操作是否是被手动取消的
 
@@ -684,7 +689,7 @@ Swoole\Coroutine::disableScheduler();
 !> Swoole版本 >= `v4.8.0` 可用
 
 ```php
-Swoole\Coroutine::getStackUsage([$cid]): int
+Swoole\Coroutine::getStackUsage(int $cid = 0): false|int
 ```
 
 * **参数**
@@ -696,49 +701,22 @@ Swoole\Coroutine::getStackUsage([$cid]): int
 
 ### join()
 
-并发执行多个协程。
-
-!> Swoole版本 >= `v4.8.0` 可用
+等待一组已创建的协程退出。传入协程 ID，不会重新执行这些协程。
 
 ```php
 Swoole\Coroutine::join(array $cid_array, float $timeout = -1): bool
 ```
 
-* **参数**
-
-    * **`array $cid_array`**
-        * **功能**：需要执行协程的 `CID` 数组
-        * **默认值**：无
-        * **其它值**：无
-
-    * **`float $timeout`**
-        * **功能**：总的超时时间，超时后会立即返回。但正在运行的协程会继续执行完毕，而不会中止
-        * **默认值**：-1
-        * **其它值**：无
-
-* **返回值**
-
-    * 成功时返回 `true`，失败将会返回 `false`
-    * 取消失败可以调用 [swoole_last_error()](/functions?id=swoole_last_error) 查看错误信息
-
-* **使用示例**
+`v4.8.0` 起可用。`$timeout` 单位为秒，默认无限等待。成功返回 `true`，失败返回 `false`，可通过 `swoole_last_error()` 查看错误。超时后仍在运行的协程不会自动停止。需要收集返回值时使用 [batch()](/coroutine/coroutine?id=batch)。
 
 ```php
-use Swoole\Coroutine;
-
-use function Swoole\Coroutine\go;
-use function Swoole\Coroutine\run;
-
-run(function () {
-    $status = Coroutine::join([
-        go(function () use (&$result) {
-            $result['baidu'] = strlen(file_get_contents('https://www.baidu.com/'));
-        }),
-        go(function () use (&$result) {
-            $result['google'] = strlen(file_get_contents('https://www.google.com/'));
-        })
-    ], 1);
-    var_dump($result, $status, swoole_strerror(swoole_last_error(), 9));
+<?php
+Swoole\Coroutine\run(function () {
+    $ids = [];
+    foreach ([0.01, 0.02] as $delay) {
+        $ids[] = Swoole\Coroutine::create(fn() => Swoole\Coroutine::sleep($delay));
+    }
+    var_dump(Swoole\Coroutine::join($ids, 1.0));
 });
 ```
 
@@ -746,67 +724,16 @@ run(function () {
 
 ### batch()
 
-并发执行多个协程，并且通过数组，返回这些协程方法的返回值。
-
-!> Swoole版本 >= `v4.5.2` 可用
+并发执行一组回调，保留输入键并返回各回调的结果。
 
 ```php
-Swoole\Coroutine\batch(array $tasks, float $timeout = -1): array
+Swoole\Coroutine\batch(array $tasks, float $timeout = -1, mixed &$completed = null): array
 ```
 
-* **参数**
+* `$timeout` 为总等待秒数，默认 `-1` 表示一直等待
+* `$completed` 通过引用写入是否全部完成。超时时未完成项为 `null`，对应协程会继续运行。回调本身也可以返回 `null`
 
-    * **`array $tasks`**
-      * **功能**：传入方法回调的数组，如果指定了 `key`，则返回值也会被该 `key` 指向
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`float $timeout`**
-      * **功能**：总的超时时间，超时后会立即返回。但正在运行的协程会继续执行完毕，而不会中止
-      * **默认值**：-1
-      * **其它值**：无
-
-* **返回值**
-
-    * 返回一个数组，里面包含回调的返回值。如果`$tasks`参数中，指定了 `key`，则返回值也会被该 `key` 指向
-
-* **使用示例**
-
-```php
-use Swoole\Coroutine;
-use function Swoole\Coroutine\batch;
-
-Coroutine::set(['hook_flags' => SWOOLE_HOOK_ALL]);
-
-$start_time = microtime(true);
-Coroutine\run(function () {
-    $use = microtime(true);
-    $results = batch([
-        'file_put_contents' => function () {
-            return file_put_contents(__DIR__ . '/greeter.txt', "Hello,Swoole.");
-        },
-        'gethostbyname' => function () {
-            return gethostbyname('localhost');
-        },
-        'file_get_contents' => function () {
-            return file_get_contents(__DIR__ . '/greeter.txt');
-        },
-        'sleep' => function () {
-            sleep(1);
-            return true; // 返回NULL 因为超过了设置的超时时间0.1秒，超时后会立即返回。但正在运行的协程会继续执行完毕，而不会中止。
-        },
-        'usleep' => function () {
-            usleep(1000);
-            return true;
-        },
-    ], 0.1);
-    $use = microtime(true) - $use;
-    echo "Use {$use}s, Result:\n";
-    var_dump($results);
-});
-$end_time =  microtime(true) - $start_time;
-echo "Use {$end_time}s, Done\n";
-```
+参见[按名称收集结果](/concurrency)。要把任务投递到 Task Worker，请使用 [Server::taskCo()](/server/methods?id=taskco)。
 
 ### parallel()
 
@@ -855,12 +782,14 @@ echo "Use {$end_time}s, Done\n";
 
 ### map()
 
+与 [batch()](/coroutine/coroutine?id=batch) 一样，`$completed` 通过引用返回所有任务是否都在超时前完成。
+
 类似于[array_map](https://www.php.net/manual/zh/function.array-map.php)，为数组的每个元素应用回调函数。
 
 !> Swoole版本 >= `v4.5.5` 可用
 
 ```php
-Swoole\Coroutine\map(array $list, callable $fn, float $timeout = -1): array
+Swoole\Coroutine\map(array $list, callable $fn, float $timeout = -1, mixed &$completed = null): array
 ```
 
 * **参数**
@@ -886,13 +815,13 @@ Swoole\Coroutine\map(array $list, callable $fn, float $timeout = -1): array
 use Swoole\Coroutine;
 use function Swoole\Coroutine\map;
 
-function fatorial(int $n): int
+function factorial(int $n): int
 {
     return array_product(range($n, 1));
 }
 
 Coroutine\run(function () {
-    $results = map([2, 3, 4], 'fatorial'); 
+    $results = map([2, 3, 4], 'factorial');
     print_r($results);
 });
 ```

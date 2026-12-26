@@ -6,27 +6,28 @@
 
 
 ## 示例
+
+将以下代码保存为 PHP 文件。主线程和两个子线程都调用 `wait()`，因此计数为 `3`。屏障解除后，主线程还需用 `join()` 等待两个子线程退出。
+
 ```php
+<?php
 use Swoole\Thread;
 use Swoole\Thread\Barrier;
 
-const N = 4;
 $args = Thread::getArguments();
-
-if (empty($args)) {
-    $barrier = new Barrier(N);
-    $n = N;
-    $threads = [];
-    while($n--) {
-        $threads[] = new Thread(__FILE__, $barrier, $n);
-    }
-} else {
-    $barrier = $args[0];
-    $n = $args[1];
-    // 等待所有线程就绪
+if ($args !== null) {
+    [$barrier] = $args;
     $barrier->wait();
-    echo "thread $n is running\n";
+    return;
 }
+
+$barrier = new Barrier(3);
+$workers = [new Thread(__FILE__, $barrier), new Thread(__FILE__, $barrier)];
+$barrier->wait();
+foreach ($workers as $worker) {
+    $worker->join();
+}
+echo "done\n";
 ```
 
 ## 方法
@@ -35,7 +36,7 @@ if (empty($args)) {
 构造方法
 
 ```php
-Thread\Barrier()->__construct(int $count): void
+Swoole\Thread\Barrier->__construct(int $count)
 ```
 
   * **参数**
@@ -51,5 +52,5 @@ Thread\Barrier()->__construct(int $count): void
 阻塞等待其他线程，直到所有线程均处于`wait`状态时，会同时唤醒所有等待的线程，继续向下执行。
 
 ```php
-Thread\Barrier()->wait(): void
+Swoole\Thread\Barrier->wait(): void
 ```

@@ -79,7 +79,7 @@ SWOOLE_LOG_WARNING | Warning information, system may have some issues
 SWOOLE_LOG_ERROR | Error information, critical errors occurred in the system, need immediate resolution
 SWOOLE_LOG_NONE | Equivalent to turning off log information, log information will not be thrown
 
-!> `SWOOLE_LOG_DEBUG` and `SWOOLE_LOG_TRACE` logs must be used after compiling the Swoole extension with [--enable-debug-log](/environment?id=debug参数) or [--enable-trace-log](/environment?id=debug参数). In normal versions, even if `log_level = SWOOLE_LOG_TRACE` is set, these logs cannot be printed.
+!> `SWOOLE_LOG_DEBUG` and `SWOOLE_LOG_TRACE` logs must be used after compiling the Swoole extension with [--enable-debug-log](/environment?id=debug-parameters) or [--enable-trace-log](/environment?id=debug-parameters). In normal versions, even if `log_level = SWOOLE_LOG_TRACE` is set, these logs cannot be printed.
 
 ## Trace Flags
 

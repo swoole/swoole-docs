@@ -20,7 +20,7 @@
 ### __construct()
 
 ```php
-Swoole\Coroutine\Http\Server::__construct(string $host, int $port = 0, bool $ssl = false, bool $reuse_port = false);
+Swoole\Coroutine\Http\Server->__construct(string $host, int $port = 0, bool $ssl = false, bool $reuse_port = false)
 ```
 
   * **参数** 
@@ -45,12 +45,23 @@ Swoole\Coroutine\Http\Server::__construct(string $host, int $port = 0, bool $ssl
       * **默认值**：false
       * **其它值**：true
 
+### set()
+
+```php
+Swoole\Coroutine\Http\Server->set(array $settings): bool
+```
+
+在 `start()` 之前传入配置数组，成功返回 `true`，失败返回 `false`。
+
 ### handle()
+
+?> `v6.3.3` 起可参考 [Http\Server 的静态文件配置](/http_server?id=enable_static_handler)。通过 `set()` 设置 `document_root` 和 `enable_static_handler` 后，内置处理器响应匹配的 GET、HEAD 请求。
+
 
 注册回调函数以处理参数`$pattern`所指示路径下的HTTP请求。
 
 ```php
-Swoole\Coroutine\Http\Server->handle(string $pattern, callable $fn): void
+Swoole\Coroutine\Http\Server->handle(string $pattern, callable $callback): bool
 ```
 
 !> 必须在 [Server::start](/coroutine/server?id=start) 之前设置处理函数
@@ -62,7 +73,7 @@ Swoole\Coroutine\Http\Server->handle(string $pattern, callable $fn): void
       * **默认值**：无
       * **其它值**：无
 
-    * **`callable $fn`**
+    * **`callable $callback`**
       * **功能**：处理函数，用法参考`Swoole\Http\Server`中的[OnRequest](/http_server?id=on)回调，在此不再赘述
       * **默认值**：无
       * **其它值**：无      
@@ -78,7 +89,7 @@ Swoole\Coroutine\Http\Server->handle(string $pattern, callable $fn): void
   * **提示**
 
     * 服务器在`Accept`（建立连接）成功后，会自动创建协程并接受`HTTP`请求
-    * `$fn`是在新的子协程空间内执行，因此在函数内无需再次创建协程
+    * `$callback`是在新的子协程空间内执行，因此在函数内无需再次创建协程
     * 客户端支持[KeepAlive](/coroutine_client/http_client?id=keep_alive)，子协程会循环继续接受新的请求，而不退出
     * 客户端不支持`KeepAlive`，子协程会停止接受请求，并退出关闭连接
 
@@ -94,7 +105,7 @@ Swoole\Coroutine\Http\Server->handle(string $pattern, callable $fn): void
 ?> **启动服务器。** 
 
 ```php
-Swoole\Coroutine\Http\Server->start();
+Swoole\Coroutine\Http\Server->start(): bool
 ```
 
 ### shutdown()
@@ -102,7 +113,7 @@ Swoole\Coroutine\Http\Server->start();
 ?> **终止服务器。** 
 
 ```php
-Swoole\Coroutine\Http\Server->shutdown();
+Swoole\Coroutine\Http\Server->shutdown(): void
 ```
 
 ## 完整示例

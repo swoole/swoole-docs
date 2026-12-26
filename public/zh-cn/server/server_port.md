@@ -46,6 +46,8 @@ Swoole\Server\Port->ssl
 Swoole\Server\Port->setting
 ```
 
+`v6.3.1` 起，启动后调用会被拒绝，原配置保持不变。线程模式的 Worker 仍可注册本地 `package_length_func`。
+
 ### $connections
 返回连接该端口的全部连接，该属性是一个迭代器。
 
@@ -60,7 +62,7 @@ Swoole\Server\Port->connections
 用于设置`Swoole\Server\Port`运行时的各项参数，使用方式与[Swoole\Server->set()](/server/methods?id=set)一样。
 
 ```php
-Swoole\Server\Port->set(array $setting): void
+Swoole\Server\Port->set(array $settings): bool
 ```
 
 ### on() 
@@ -68,7 +70,7 @@ Swoole\Server\Port->set(array $setting): void
 用于设置`Swoole\Server\Port`回调函数，使用方式与[Swoole\Server->on()](/server/methods?id=on)一样。
 
 ```php
-Swoole\Server\Port->on(string $event, callable $callback): bool
+Swoole\Server\Port->on(string $event_name, callable $callback): bool
 ```
 
 ### getCallback() 
@@ -76,12 +78,12 @@ Swoole\Server\Port->on(string $event, callable $callback): bool
 返回设置的回调函数。
 
 ```php
-Swoole\Server\Port->getCallback(string $name): ?callback
+Swoole\Server\Port->getCallback(string $event_name): \Closure|null
 ```
 
   * **参数**
 
-    * `string $name`
+    * `string $event_name`
 
       * 功能：回调事件名称
       * 默认值：无
@@ -97,7 +99,7 @@ Swoole\Server\Port->getCallback(string $name): ?callback
 将当前的套接字`fd`转化成php的`Socket`对象。
 
 ```php
-Swoole\Server\Port->getSocket(): Socket|false
+Swoole\Server\Port->getSocket(): \Socket|false
 ```
 
   * **返回值**

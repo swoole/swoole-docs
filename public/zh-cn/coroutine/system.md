@@ -34,7 +34,7 @@ Swoole\Coroutine\System::statvfs(string $path): array|false
     ```
   * **输出示例**
     
-    ```php
+    ```text
     array(11) {
       ["bsize"]=>
       int(4096)
@@ -63,134 +63,41 @@ Swoole\Coroutine\System::statvfs(string $path): array|false
 
 ### fread()
 
-协程方式读取文件。
+6.3.3 不再提供 `System::fread()`、`System::fwrite()` 或 `System::fgets()`。在协程中操作普通文件流时，开启 [SWOOLE_HOOK_FILE](/runtime?id=swoole_hook_file)，使用 PHP 的文件函数。读取整个文件可用 [readFile()](/coroutine/system?id=readfile)。
 
 ```php
-Swoole\Coroutine\System::fread(resource $handle, int $length = 0): string|false
+<?php
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_FILE]);
+Swoole\Coroutine\run(function () {
+    $file = tmpfile();
+    if ($file === false) {
+        return;
+    }
+    try {
+        fwrite($file, "hello\nworld\n");
+        rewind($file);
+        echo fread($file, 6);
+        echo fgets($file);
+    } finally {
+        fclose($file);
+    }
+});
 ```
-
-!> `v4.0.4`以下版本`fread`方法不支持非文件类型的`stream`，如`STDIN`、`Socket`，请勿使用`fread`操作此类资源。  
-`v4.0.4`以上版本`fread`方法支持了非文件类型的`stream`资源，底层会自动根据`stream`类型选择使用`AIO`线程池或[EventLoop](/learn?id=什么是eventloop)实现。
-
-!> 此方法已在 `5.0` 版本中废弃，`6.0` 版本已移除
-
-  * **参数** 
-
-    * **`resource $handle`**
-      * **功能**：文件句柄【必须是`fopen`打开的文件类型`stream`资源】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`int $length`**
-      * **功能**：读取的长度【默认为`0`，表示读取文件的全部内容】
-      * **默认值**：`0`
-      * **其它值**：无
-
-  * **返回值** 
-
-    * 读取成功返回字符串内容，读取失败返回`false`
-
-  * **使用示例**  
-
-    ```php
-    $fp = fopen(__FILE__, "r");
-    Swoole\Coroutine\run(function () use ($fp)
-    {
-        $r = Swoole\Coroutine\System::fread($fp);
-        var_dump($r);
-    });
-    ```
 
 ### fwrite()
 
-协程方式向文件写入数据。
-
-```php
-Swoole\Coroutine\System::fwrite(resource $handle, string $data, int $length = 0): int|false
-```
-
-!> `v4.0.4`以下版本`fwrite`方法不支持非文件类型的`stream`，如`STDIN`、`Socket`，请勿使用`fwrite`操作此类资源。  
-`v4.0.4`以上版本`fwrite`方法支持了非文件类型的`stream`资源，底层会自动根据`stream`类型选择使用`AIO`线程池或[EventLoop](/learn?id=什么是eventloop)实现。
-
-!> 此方法已在 `5.0` 版本中废弃，`6.0` 版本已移除
-
-  * **参数** 
-
-    * **`resource $handle`**
-      * **功能**：文件句柄【必须是`fopen`打开的文件类型`stream`资源】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`string $data`**
-      * **功能**：要写入的数据内容【可以是文本或二进制数据】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`int $length`**
-      * **功能**：读取的长度【默认为`0`，表示写入`$data`的全部内容，`$length`必须小于`$data`的长度】
-      * **默认值**：`0`
-      * **其它值**：无
-
-  * **返回值** 
-
-    * 写入成功返回数据长度，读取失败返回`false`
-
-  * **使用示例**  
-
-    ```php
-    $fp = fopen(__DIR__ . "/test.data", "a+");
-    Swoole\Coroutine\run(function () use ($fp)
-    {
-        $r = Swoole\Coroutine\System::fwrite($fp, "hello world\n", 5);
-        var_dump($r);
-    });
-    ```
+使用 `fwrite($file, $data)`。返回实际写入的字节数，失败返回 `false`。处理部分写入时也要检查 `0`，避免循环无法结束。
 
 ### fgets()
 
-协程方式按行读取文件内容。
-
-底层使用了`php_stream`缓存区，默认大小为`8192`字节，可使用`stream_set_chunk_size`设置缓存区尺寸。
-
-```php
-Swoole\Coroutine\System::fgets(resource $handle): string|false
-```
-
-!> `fgets`函数仅可用于文件类型的`stream`资源，Swoole版本 >= `v4.4.4` 可用
-
-!> 此方法已在 `5.0` 版本中废弃，`6.0` 版本已移除
-
-  * **参数** 
-
-    * **`resource $handle`**
-      * **功能**：文件句柄【必须是`fopen`打开的文件类型`stream`资源】
-      * **默认值**：无
-      * **其它值**：无
-
-  * **返回值** 
-
-    * 读取到`EOL`（`\r`或`\n`）将返回一行数据，包括`EOL`
-    * 未读取到`EOL`，但内容长度超过`php_stream`缓存区`8192`字节，将返回`8192`字节的数据，不包含`EOL`
-    * 达到文件末尾`EOF`时，返回空字符串，可用`feof`判断文件是否已读完
-    * 读取失败返回`false`，使用[swoole_last_error](/functions?id=swoole_last_error)函数获取错误码
-
-  * **使用示例**  
-
-    ```php
-    $fp = fopen(__DIR__ . "/defer_client.php", "r");
-    Swoole\Coroutine\run(function () use ($fp)
-    {
-        $r = Swoole\Coroutine\System::fgets($fp);
-        var_dump($r);
-    });
-    ```
+使用 `fgets($file)` 逐行读取。返回的字符串包含读到的换行符，到达文件末尾且无数据或发生错误时返回 `false`。
 
 ### readFile()
 
 协程方式读取文件。
 
 ```php
-Swoole\Coroutine\System::readFile(string $filename, int $flags = 0): string|false
+Swoole\Coroutine\System::readFile(string $filename, int $flag = 0): false|string
 ```
 
   * **参数** 
@@ -199,7 +106,7 @@ Swoole\Coroutine\System::readFile(string $filename, int $flags = 0): string|fals
       * **功能**：文件名
       * **默认值**：无
       * **其它值**：无
-    * **`int $flags`**
+    * **`int $flag`**
       * **功能**：是否使用文件锁，目前仅支持`LOCK_EX`选项，请注意底层在读取文件时会设置为共享锁，其他协程仍然可以读取文件，但无法写入文件
       * **默认值**：`0`，表示不使用文件锁
 
@@ -224,7 +131,7 @@ Swoole\Coroutine\System::readFile(string $filename, int $flags = 0): string|fals
 协程方式写入文件。
 
 ```php
-Swoole\Coroutine\System::writeFile(string $filename, string $fileContent, int $flags): bool
+Swoole\Coroutine\System::writeFile(string $filename, string $fileContent, int $flags = 0): false|int
 ```
 
   * **参数** 
@@ -241,12 +148,12 @@ Swoole\Coroutine\System::writeFile(string $filename, string $fileContent, int $f
 
     * **`int $flags`**
       * **功能**：写入的选项【默认会清空当前文件内容，可以使用`FILE_APPEND`表示追加到文件末尾】
-      * **默认值**：无
+      * **默认值**：`0`
       * **其它值**：`LOCK_EX`写入时会对文件加独占锁，防止其他协程读写此文件。多个选项可使用按位或`|`连接，如`FILE_APPEND | LOCK_EX`
 
   * **返回值** 
 
-    * 写入成功返回`true`
+    * 成功返回写入的字节数，写入空字符串时可能返回 `0`
     * 写入失败返回`false`
 
   * **使用示例**  
@@ -269,7 +176,7 @@ Swoole\Coroutine\System::writeFile(string $filename, string $fileContent, int $f
 使用`sleep`接口可以方便地实现超时等待功能。
 
 ```php
-Swoole\Coroutine\System::sleep(float $seconds): void
+Swoole\Coroutine\System::sleep(float $seconds): bool
 ```
 
   * **参数** 
@@ -299,12 +206,12 @@ Swoole\Coroutine\System::sleep(float $seconds): void
 执行一条shell指令。底层自动进行[协程调度](/coroutine?id=协程调度)。
 
 ```php
-Swoole\Coroutine\System::exec(string $cmd): array
+Swoole\Coroutine\System::exec(string $command, bool $get_error_stream = false): array|false
 ```
 
   * **参数** 
 
-    * **`string $cmd`**
+    * **`string $command`**
       * **功能**：要执行的`shell`指令
       * **默认值**：无
       * **其它值**：无
@@ -338,17 +245,17 @@ Swoole\Coroutine\System::exec(string $cmd): array
 将域名解析为IP。基于同步的线程池模拟实现，底层自动进行[协程调度](/coroutine?id=协程调度)。
 
 ```php
-Swoole\Coroutine\System::gethostbyname(string $domain, int $family = AF_INET, float $timeout = -1): string|false
+Swoole\Coroutine\System::gethostbyname(string $domain_name, int $type = AF_INET, float $timeout = -1): false|string
 ```
 
   * **参数** 
 
-    * **`string $domain`**
+    * **`string $domain_name`**
       * **功能**：域名
       * **默认值**：无
       * **其它值**：无
 
-    * **`int $family`**
+    * **`int $type`**
       * **功能**：域族【`AF_INET`表示返回`IPv4`地址，使用`AF_INET6`时返回`IPv6`地址】
       * **默认值**：`AF_INET`
       * **其它值**：`AF_INET6`
@@ -395,7 +302,7 @@ Swoole\Coroutine\System::gethostbyname(string $domain, int $family = AF_INET, fl
 与`gethostbyname`不同，`getaddrinfo`支持更多参数设置，而且会返回多个`IP`结果。
 
 ```php
-Swoole\Coroutine\System::getaddrinfo(string $domain, int $family = AF_INET, int $socktype = SOCK_STREAM, int $protocol = STREAM_IPPROTO_TCP, string $service = null, float $timeout = -1): array|false
+Swoole\Coroutine\System::getaddrinfo(string $domain, int $family = AF_INET, int $socktype = SOCK_STREAM, int $protocol = STREAM_IPPROTO_TCP, ?string $service = null, float $timeout = -1): array|bool
 ```
 
   * **参数** 
@@ -407,7 +314,7 @@ Swoole\Coroutine\System::getaddrinfo(string $domain, int $family = AF_INET, int 
 
     * **`int $family`**
       * **功能**：域族【`AF_INET`表示返回`IPv4`地址，使用`AF_INET6`时返回`IPv6`地址】
-      * **默认值**：无
+      * **默认值**：`AF_INET`
       * **其它值**：无
       
       !> 其他参数设置请参考`man getaddrinfo`文档
@@ -424,7 +331,7 @@ Swoole\Coroutine\System::getaddrinfo(string $domain, int $family = AF_INET, int 
 
     * **`string $service`**
       * **功能**：
-      * **默认值**：无
+      * **默认值**：`null`
       * **其它值**：无
 
     * **`float $timeout`**
@@ -448,19 +355,15 @@ Swoole\Coroutine\System::getaddrinfo(string $domain, int $family = AF_INET, int 
 
 ### dnsLookup()
 
-域名地址查询。
-
-与`Coroutine\System::gethostbyname`不同，`Coroutine\System::dnsLookup`是直接基于`UDP`客户端网络通信实现的，而不是使用`libc`提供的`gethostbyname`函数。
-
-!> Swoole 版本 >= `v4.4.3` 可用，底层会读取`/etc/resolve.conf`获取`DNS`服务器地址，目前仅支持`AF_INET(IPv4)`域名解析。Swoole 版本 >= `v4.7` 时可使用第三个参数来支持`AF_INET6(IPv6)`
+解析域名，`$type` 支持 `AF_INET` 和 `AF_INET6`。省略 `$timeout` 时使用当前 DNS 超时设置，初始值为 `60` 秒。
 
 ```php
-Swoole\Coroutine\System::dnsLookup(string $domain, float $timeout = 5, int $type = AF_INET): string|false
+Swoole\Coroutine\System::dnsLookup(string $domain_name, float $timeout = 60, int $type = AF_INET): string|false
 ```
 
   * **参数** 
 
-    * **`string $domain`**
+    * **`string $domain_name`**
       * **功能**：域名
       * **默认值**：无
       * **其它值**：无
@@ -468,7 +371,7 @@ Swoole\Coroutine\System::dnsLookup(string $domain, float $timeout = 5, int $type
     * **`float $timeout`**
       * **功能**：超时时间
       * **值单位**：秒，最小精度为毫秒（`0.001`秒）
-      * **默认值**：`5`
+      * **默认值**：`60`
       * **其它值**：无
 
     * **`int $type`**
@@ -592,48 +495,27 @@ Coroutine\run(function () use ($process) {
 
 ### waitSignal()
 
-协程版本的信号监听器, 会阻塞当前协程直到信号触发，可替换 `Swoole\Process::signal` 和 `pcntl_signal` 函数。
-
-!> Swoole版本 >= `v4.5.0` 可用
+在主线程的协程中等待一个或多个信号。
 
 ```php
-Swoole\Coroutine\System::waitSignal(int $signo, float $timeout = -1): bool
+Swoole\Coroutine\System::waitSignal(int|array $signals, float $timeout = -1): int|false
 ```
 
-  * **参数** 
+* `$signals` 接受一个信号编号或非空数组。空数组触发 `ValueError`，同一信号不能同时注册异步监听器
+* `$timeout` 单位为秒，默认为 `-1`，表示一直等待
+* 成功返回收到的信号编号，超时或失败返回 `false`。使用 `swoole_last_error()` 查询原因
 
-    * **`int $signo`**
-      * **功能**：信号类型
-      * **默认值**：无
-      * **其它值**：SIG系列常量, 如`SIGTERM`, `SIGKILL`等
-
-    * **`float $timeout`**
-      * **功能**：超时时间，负数表示永不超时
-      * **值单位**：秒，最小精度为毫秒（`0.001`秒）
-      * **默认值**：`-1`
-      * **其它值**：无
-
-  * **返回值**
-
-    * 收到信号返回`true`
-    * 超时未收到信号返回`false`
-
-  * **示例**
+示例依赖 PCNTL 提供的信号常量。用 `defer()` 在监听器注册后向当前进程发送信号。
 
 ```php
-use Swoole\Coroutine;
+<?php
 use Swoole\Coroutine\System;
-use Swoole\Process;
 
-$process = new Process(function () {
-    Coroutine\run(function () {
-        $bool = System::waitSignal(SIGUSR1);
-        var_dump($bool);
-    });
+Swoole\Coroutine\run(function () {
+    Swoole\Event::defer(fn () => Swoole\Process::kill(getmypid(), SIGUSR2));
+    $signal = System::waitSignal([SIGUSR1, SIGUSR2], 1.0);
+    var_dump($signal === SIGUSR2);
 });
-$process->start();
-sleep(1);
-$process::kill($process->pid, SIGUSR1);
 ```
 
 ### waitEvent()
@@ -643,7 +525,7 @@ $process::kill($process->pid, SIGUSR1);
 !> Swoole版本 >= `v4.5` 可用
 
 ```php
-Swoole\Coroutine\System::waitEvent(mixed $socket, int $events = SWOOLE_EVENT_READ, float $timeout = -1): int | false
+Swoole\Coroutine\System::waitEvent(mixed $socket, int $events = SWOOLE_EVENT_READ, float $timeout = -1): int|false
 ```
 
 * **参数** 

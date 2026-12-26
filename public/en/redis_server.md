@@ -19,7 +19,7 @@ A `Server` class that is compatible with the `Redis` server-side protocol, which
 `Redis\Server` does not need to set the [onReceive](/server/events?id=onreceive) callback. Just use the `setHandler` method to set the processing function for the corresponding command. If an unsupported command is received, an `ERROR` response will automatically be sent to the client with the message `ERR unknown command '$command'`.
 
 ```php
-Swoole\Redis\Server->setHandler(string $command, callable $callback);
+Swoole\Redis\Server->setHandler(string $command, callable $callback): bool
 ```
 
 - **Parameters**
@@ -39,7 +39,7 @@ Swoole\Redis\Server->setHandler(string $command, callable $callback);
 ?> **Format command response data.**
 
 ```php
-Swoole\Redis\Server::format(int $type, mixed $value = null);
+Swoole\Redis\Server::format(int $type, mixed $value = null): false|string
 ```
 
 * **Parameters**
@@ -60,7 +60,7 @@ Swoole\Redis\Server::format(int $type, mixed $value = null);
 ?> **Use the `send()` method from [Swoole\Server](/server/methods?id=send) to send data to the client.**
 
 ```php
-Swoole\Server->send(int $fd, string $data): bool
+Swoole\Server->send(int|string $fd, string $send_data, int $serverSocket = -1): bool
 ```
 ## Constants
 ### Format Parameter Constants
@@ -176,7 +176,7 @@ $server->setHandler('hGetAll', function ($fd, $data) use ($server) {
 });
 
 $server->on('WorkerStart', function ($server) {
-    $server->tick(10000, function () use ($server) {
+    Swoole\Timer::tick(10000, function () use ($server) {
         file_put_contents(DB_FILE, serialize($server->data));
     });
 });
@@ -209,4 +209,12 @@ OK
 127.0.0.1:9501> test
 (error) ERR unknown command 'test'
 127.0.0.1:9501>
+```
+
+## getHandler()
+
+Look up the callback registered by `setHandler()`. In `v6.3` the return type is `?callable`. An unknown command returns `null`.
+
+```php
+Swoole\Redis\Server->getHandler(string $command): ?callable
 ```

@@ -243,7 +243,7 @@ $server->set(array(
 
 ### Master进程
 
-* Master进程是一个多线程进程，参考[进程/线程结构图](/server/init?id=进程线程结构图)
+* Master进程是一个多线程进程，参考[进程/线程结构图](/server/init?id=process-structure)
 
 ### Reactor线程
 
@@ -332,7 +332,7 @@ SWOOLE_BASE这种模式就是传统的异步非阻塞`Server`。与`Nginx`和`No
 
 如果客户端连接之间不需要交互，可以使用`BASE`模式。如`Memcache`、`HTTP`服务器等。
 
-#### BASE模式的限制：
+#### BASE模式的限制 :id=base-limits
 
 在 `BASE` 模式下，[Server 方法](/server/methods)除了 [send](/server/methods?id=send) 和 [close](/server/methods?id=close)以外，其他的方法都**不支持**跨进程执行。
 

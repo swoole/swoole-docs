@@ -62,7 +62,7 @@ echo 1;//可以得到执行
 ?> 是`Coroutine::set`方法的别名。请参考 [Coroutine::set](/coroutine/coroutine?id=set) 文档
 
 ```php
-Swoole\Coroutine\Scheduler->set(array $options): bool
+Swoole\Coroutine\Scheduler->set(array $settings): void
 ```
 
   * **示例**
@@ -79,7 +79,7 @@ $sch->set(['max_coroutine' => 100]);
 ?> 是`Coroutine::getOptions`方法的别名。请参考 [Coroutine::getOptions](/coroutine/coroutine?id=getoptions) 文档
 
 ```php
-Swoole\Coroutine\Scheduler->getOptions(): null|array
+Swoole\Coroutine\Scheduler->getOptions(): ?array
 ```
 
 ### add()
@@ -87,17 +87,17 @@ Swoole\Coroutine\Scheduler->getOptions(): null|array
 ?> **添加任务。** 
 
 ```php
-Swoole\Coroutine\Scheduler->add(callable $fn, ... $args): bool
+Swoole\Coroutine\Scheduler->add(callable $func, mixed ...$param): void
 ```
 
   * **参数** 
 
-    * **`callable $fn`**
+    * **`callable $func`**
       * **功能**：回调函数
       * **默认值**：无
       * **其它值**：无
 
-    * **`... $args`**
+    * **`... $param`**
       * **功能**：可选参数，将传递给协程
       * **默认值**：无
       * **其它值**：无
@@ -120,31 +120,31 @@ $scheduler->start();
   
   * **注意**
 
-    !> 与`go`函数不同，这里添加的协程不会立即执行，而是等待调用`start`方法时，一起启动并执行。如果程序中仅添加了协程，未调用`start`启动，协程函数`$fn`将不会被执行。
+    !> 与`go`函数不同，这里添加的协程不会立即执行，而是等待调用`start`方法时，一起启动并执行。如果程序中仅添加了协程，未调用`start`启动，协程函数`$func`将不会被执行。
 
 ### parallel()
 
 ?> **添加并行任务。** 
 
-?> 与`add`方法不同，`parallel`方法会创建并行协程。在`start`时会同时启动`$num`个`$fn`协程，并行地执行。
+?> 与`add`方法不同，`parallel`方法会创建并行协程。在`start`时会同时启动`$n`个`$func`协程，并行地执行。
 
 ```php
-Swoole\Coroutine\Scheduler->parallel(int $num, callable $fn, ... $args): bool
+Swoole\Coroutine\Scheduler->parallel(int $n, callable $func, mixed ...$param): void
 ```
 
   * **参数** 
 
-    * **`int $num`**
+    * **`int $n`**
       * **功能**：启动协程的个数
       * **默认值**：无
       * **其它值**：无
 
-    * **`callable $fn`**
+    * **`callable $func`**
       * **功能**：回调函数
       * **默认值**：无
       * **其它值**：无
 
-    * **`... $args`**
+    * **`... $param`**
       * **功能**：可选参数，将传递给协程
       * **默认值**：无
       * **其它值**：无

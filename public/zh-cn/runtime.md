@@ -1,5 +1,8 @@
 # Runtime
 
+!> `v6.3.0` 起，协程运行期间还会禁用 `pcntl_signal()`、`pcntl_sigprocmask()`、`pcntl_alarm()`、`pcntl_waitid()` 和 `pcntl_forkx()`。请使用 [Process::signal()](/process/process?id=signal) 注册信号回调，用 [Timer](/timer) 设置定时任务，用 [Coroutine\System](/coroutine/system) 等待子进程。
+
+
 相对于`Swoole1.x`，`Swoole4+`提供了协程这个大杀器，所有业务代码都是同步的，但底层的`IO`却是异步的，保证并发的同时避免了传统异步回调所带来的离散的代码逻辑和陷入多层回调中导致代码无法维护，要达到这个效果必须所有的`IO`请求都是[异步IO](/learn?id=同步io异步io)，而`Swoole1.x`时代提供的`MySQL`、`Redis`等客户端虽然是异步IO，但是是异步回调的编程方式，不是协程方式，所以在`Swoole4`时代移除了这些客户端。
 
 为了解决这些客户端的协程支持问题Swoole开发组做了大量的工作：
@@ -16,29 +19,17 @@
 
 ## 函数原型
 
-通过`flags`设置要`协程化`的函数的范围
-
 ```php
-Co::set(['hook_flags'=> SWOOLE_HOOK_ALL]); // v4.4+版本使用此方法。
-// 或
-Swoole\Runtime::enableCoroutine($flags = SWOOLE_HOOK_ALL);
+Swoole\Runtime::enableCoroutine(int $flags = SWOOLE_HOOK_ALL): bool
 ```
 
-同时开启多个`flags`需要使用`|`操作
+`$flags` 为位掩码。使用 `|` 组合选项，传入 `0` 禁用 Hook。调用成功返回 `true`，失败返回 `false`。在协程中调用被 Hook 的函数。
+
+在创建协程容器之前，可用 `Coroutine::set()` 配置初始值。运行时调用 `Runtime::enableCoroutine()` 会替换现有设置。
 
 ```php
-Co::set(['hook_flags'=> SWOOLE_HOOK_TCP | SWOOLE_HOOK_SLEEP]);
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_TCP | SWOOLE_HOOK_SLEEP]);
 ```
-
-!> 被`Hook`的函数需要在[协程容器](/coroutine/scheduler)中使用
-
-#### 常见问题 :id=runtime-qa
-
-!> **`Swoole\Runtime::enableCoroutine()` 和 `Co::set(['hook_flags'])`用哪个**
-  
-* `Swoole\Runtime::enableCoroutine()`，可以在服务启动后(运行时)动态设置flags，调用方法后当前进程内全局生效，应该放在整个项目开始以获得100%覆盖的效果；
-* `Co::set()`可以理解为PHP的`ini_set()`，需要在[Server->start()](/server/methods?id=start)前或[Co\run()](/coroutine/scheduler)前调用，否则设置的`hook_flags`不会生效，在`v4.4+`版本应该用此种方式设置`flags`；
-* 无论是`Co::set(['hook_flags'])`还是`Swoole\Runtime::enableCoroutine()`都应该只调用一次，重复调用会被覆盖。
 
 ## 选项
 
@@ -46,13 +37,10 @@ Co::set(['hook_flags'=> SWOOLE_HOOK_TCP | SWOOLE_HOOK_SLEEP]);
 
 ### SWOOLE_HOOK_ALL
 
-打开下述所有类型的flags (不包括CURL)
-
-!> 从 v4.5.4 版本起，`SWOOLE_HOOK_ALL` 包括 `SWOOLE_HOOK_CURL`
+启用当前构建支持的 Hook。原生 cURL Hook 需要编译时启用对应支持。排除单个选项时使用按位与和取反。
 
 ```php
-Co::set(['hook_flags' => SWOOLE_HOOK_ALL]); //不包括CURL
-Co::set(['hook_flags' => SWOOLE_HOOK_ALL | SWOOLE_HOOK_CURL]); //真正的协程化所有类型，包括CURL
+Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL & ~SWOOLE_HOOK_SLEEP);
 ```
 
 ### SWOOLE_HOOK_TCP
@@ -405,33 +393,24 @@ Co\run(function () {
 
 ### SWOOLE_HOOK_NATIVE_CURL
 
-对`CURL`的`协程化处理`，与`SWOOLE_HOOK_CURL`不同的是，`SWOOLE_HOOK_NATIVE_CURL`基于`libcurl`库实现，支持所有`CURL`功能。
+启用基于 libcurl 的原生 cURL Hook。编译时需要 PHP cURL 扩展和 `--enable-swoole-curl`。它与 `SWOOLE_HOOK_CURL` 互斥。使用 `SWOOLE_HOOK_ALL` 时，支持原生 Hook 的构建会优先选择它。
 
-- 使用前需要在编译时开启 [--enable-swoole-curl](/environment?id=通用参数) 选项
-- 此选项与 [SWOOLE_HOOK_CURL](/runtime?id=swoole_hook_all) 为互斥关系，不能同时开启
-- 在使用`SWOOLE_HOOK_ALL`选项时，优先使用`SWOOLE_HOOK_NATIVE_CURL`
-
-!> `Swoole`版本 >= `v4.6.0` 可用
+先启动[本地 HTTP 服务](/start/start_http_server)，再运行以下脚本。
 
 ```php
-Co::set(['hook_flags' => SWOOLE_HOOK_NATIVE_CURL]);
-
-Co::set(['hook_flags' => SWOOLE_HOOK_ALL | SWOOLE_HOOK_NATIVE_CURL]);
-```
-
-示例：
-
-```php
-Co::set(['hook_flags' => SWOOLE_HOOK_ALL]);
-
-Co\run(function () {
-    $ch = curl_init();
-    curl_setopt($ch, CURLOPT_URL, "http://httpbin.org/get");
-    curl_setopt($ch, CURLOPT_HEADER, false);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
-    $result = curl_exec($ch);
-    curl_close($ch);
-    var_dump($result);
+<?php
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_NATIVE_CURL]);
+Swoole\Coroutine\run(function () {
+    $ch = curl_init('http://127.0.0.1:9501/');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 3,
+    ]);
+    $body = curl_exec($ch);
+    if ($body === false) {
+        throw new RuntimeException(curl_error($ch));
+    }
+    echo $body;
 });
 ```
 
@@ -481,75 +460,39 @@ Process::wait();
 
 ### SWOOLE_HOOK_PDO_PGSQL
 
-对 `pdo_pgsql` 的`协程化处理`。
+使用 `--enable-swoole-pgsql` 编译，需要 libpq 和 PHP PDO。通过 `hook_flags` 启用 PostgreSQL 协程支持。`trace_flags` 只影响跟踪日志。
 
-!> `Swoole`版本 >= `v5.1.0` 可用
+示例从环境变量 `PG_DSN` 读取连接字符串，例如 `pgsql:host=127.0.0.1;port=5432;dbname=test`。用户名和密码可通过 libpq 的连接环境配置提供。
 
-```php
-Co::set(['hook_flags' => SWOOLE_HOOK_PDO_PGSQL]);
-```
-
-示例：
 ```php
 <?php
-function test()
-{
-    $dbname   = "test";
-    $username = "test";
-    $password = "test";
-    try {
-        $dbh = new PDO("pgsql:dbname=$dbname;host=127.0.0.1:5432", $username, $password);
-        $dbh->exec('create table test (id int)');
-        $dbh->exec('insert into test values(1)');
-        $dbh->exec('insert into test values(2)');
-        $res = $dbh->query("select * from test");
-        var_dump($res->fetchAll());
-        $dbh = null;
-    } catch (PDOException $exception) {
-        echo $exception->getMessage();
-        exit;
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_PDO_PGSQL]);
+Swoole\Coroutine\run(function () {
+    $dsn = getenv('PG_DSN');
+    if (!$dsn) {
+        throw new RuntimeException('Set PG_DSN first');
     }
-}
-
-Co::set(['trace_flags' => SWOOLE_HOOK_PDO_PGSQL]);
-
-Co\run(function () {
-    test();
+    $db = new PDO($dsn);
+    echo $db->query('SELECT 42')->fetchColumn(), PHP_EOL;
 });
 ```
 
 ### SWOOLE_HOOK_PDO_ODBC
 
-对 `pdo_odbc` 的`协程化处理`。
+启用 ODBC 的协程支持。使用 unixODBC 时以 `--with-swoole-odbc=unixODBC,目录` 编译，另需安装目标数据库的 ODBC 驱动。
 
-!> `Swoole`版本 >= `v5.1.0` 可用
+将 `ODBC_DSN` 设为完整的 PDO 连接字符串，例如 `odbc:local-test`。以下查询适用于支持 `SELECT 42` 的驱动。
 
-```php
-Co::set(['hook_flags' => SWOOLE_HOOK_PDO_ODBC]);
-```
-
-示例：
 ```php
 <?php
-function test()
-{
-    $username = "test";
-    $password = "test";
-    try {
-        $dbh = new PDO("odbc:mysql-test");
-        $res = $dbh->query("select sleep(1) s");
-        var_dump($res->fetchAll());
-        $dbh = null;
-    } catch (PDOException $exception) {
-        echo $exception->getMessage();
-        exit;
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_PDO_ODBC]);
+Swoole\Coroutine\run(function () {
+    $dsn = getenv('ODBC_DSN');
+    if (!$dsn) {
+        throw new RuntimeException('Set ODBC_DSN first');
     }
-}
-
-Co::set(['trace_flags' => SWOOLE_TRACE_CO_ODBC, 'log_level' => SWOOLE_LOG_DEBUG]);
-
-Co\run(function () {
-    test();
+    $db = new PDO($dsn);
+    echo $db->query('SELECT 42')->fetchColumn(), PHP_EOL;
 });
 ```
 
@@ -592,40 +535,24 @@ Co\run(function () {
 ```
 
 ### SWOOLE_HOOK_PDO_SQLITE
-对 `pdo_sqlite` 的`协程化处理`。
 
-!> `Swoole`版本 >= `v5.1.0` 可用
+需要 PHP PDO 和 `--enable-swoole-sqlite`。请使用支持线程安全的 SQLite 库，并在协程中创建连接。下面的示例只使用内存数据库，输出 `42`。
 
-```php
-Co::set(['hook_flags' => SWOOLE_HOOK_PDO_SQLITE]);
-```
-
-* **注意**
-
-!> 由于`swoole`在协程化`sqlite`数据库的时候，采用的是`串行化`模式保证[线程安全](https://www.sqlite.org/threadsafe.html)。  
-如果`sqlite`数据库编译时指定的线程模式是单线程模式的话，`swoole`无法协程化`sqlite`，并且抛出一个警告，但是不影响使用，只是在增删改查的过程中不会发生协程切换。这种情况下只能重新编译`sqlite`并且指定线程模式为`串行化`或者`多线程`，[原因](https://www.sqlite.org/compile.html#threadsafe)。     
-协程环境中创建的`sqlite`连接全部是`串行化的`，非协程环境中创建的`sqlite`连接默认与`sqlite`的线程模式一致。   
-如果`sqlite`的线程模式是`多线程`，那么非协程环境下创建的连接是不能给多个协程共享的，因为此时数据库连接是`多线程模式`的，在协程化环境下使用也不会升级成`串行化`。   
-`sqlite`默认线程模式就是`串行化`，[串行化说明](https://www.sqlite.org/c3ref/c_config_covering_index_scan.html#sqliteconfigserialized)，[默认线程模式](https://www.sqlite.org/compile.html#threadsafe)。      
-
-示例：
 ```php
 <?php
-use function Swoole\Coroutine\run;
-use function Swoole\Coroutine\go;
-
-Co::set(['hook_flags'=> SWOOLE_HOOK_PDO_SQLITE]);
-
-run(function() {
-    for($i = 0; $i <= 5; $i++) {
-        go(function() use ($i) {
-            $db = new PDO('sqlite::memory:');
-            $db->query('select randomblob(99999999)');
-            var_dump($i);
-        });
-    }
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_PDO_SQLITE]);
+Swoole\Coroutine\run(function () {
+    $db = new PDO('sqlite::memory:');
+    $db->exec('CREATE TABLE numbers (value INTEGER)');
+    $db->exec('INSERT INTO numbers VALUES (42)');
+    $stmt = $db->query('SELECT value FROM numbers');
+    echo $stmt->fetchColumn(), PHP_EOL;
 });
 ```
+
+* 协程中创建的连接使用串行化模式。SQLite 以单线程模式编译时，无法将数据库操作切换到工作线程。请参阅 [SQLite 线程模式](https://www.sqlite.org/threadsafe.html)
+* `PDOStatement::getColumnMeta()` 的 `table` 字段取决于编译配置。6.3.3 中即使底层 SQLite 支持列元数据，该字段也可能缺失。使用 `$meta['table'] ?? null` 读取可选字段
+* 使用 Swoole SQLite 驱动时，`Pdo\Sqlite` 中注册 PHP 回调的方法（如 `createFunction()`、`createAggregate()` 和 `createCollation()`）会抛出 `Error`
 
 ## 方法
 
@@ -679,20 +606,4 @@ Swoole\Runtime::getHookFlags(): int
 
 ## API变更
 
-`v4.3`及以前版本，`Runtime::enableCoroutine()`的 `API` 需要`2`个参数
-
-```php
-Swoole\Runtime::enableCoroutine(bool $enable = true, int $flags = SWOOLE_HOOK_ALL);
-```
-
-- `$enable`：打开或关闭协程化。
-- `$flags`：选择要`协程化`的类型，可以多选，默认为全选。仅在`$enable = true`时有效。
-
-!> `Runtime::enableCoroutine(false)`关闭上一次设置的所有选项协程`Hook`设置。
-
-`v4.4`版本后，`Runtime::enableCoroutine()`的 `API` 变更为只需要`1`个参数
-
-```php
-Swoole\Runtime::enableCoroutine(int $flags = SWOOLE_HOOK_ALL);
-```
-- 变更：移除了`$enable`参数，`$flags`为`0`时表示关闭所有协程`Hook`设置。
+迁移旧代码时移除第一个布尔参数。将 `enableCoroutine(true, $flags)` 改为 `enableCoroutine($flags)`，将 `enableCoroutine(false)` 改为 `enableCoroutine(0)`。

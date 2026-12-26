@@ -1,5 +1,7 @@
 # String 方法
 
+!> 本页仅供查阅旧版。`v6.3.0` 已移除 `stdext` 模块，请参阅[迁移说明](/version/bc?id=stdext)。
+
 ## 映射关系列表
 例如`$str = "hello world"` 使用 `$str->length()` 获取字符串长度，等同于调用 `strlen($str)`。
 

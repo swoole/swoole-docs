@@ -1,21 +1,38 @@
 # 版本更新记录
 
-从`v1.5`版本开始建立起严格的版本更新记录。目前平均迭代时间为每半年一个大版本，每`2-4`周一个小版本。
+本页按版本列出影响应用的主要变化。升级前请查看[支持计划](/version/supported)和[迁移指南](/version/v6.3)。
 
-## 建议使用的PHP版本
+## v6.3.3
 
-* 8.0
-* 8.1
-* 8.2
-* 8.3
-* 8.4
+[2026-12-25](https://github.com/swoole/swoole-src/releases/tag/v6.3.3)
 
-## 建议使用的Swoole版本
-`Swoole6.x`和`Swoole5.x`
+* 协程和异步 HTTP 服务器共用静态文件处理逻辑。`static_handler_locations` 按路径边界匹配
+* 修复重复 `Accept-Encoding` 的协商、压缩级别处理以及协程 HTTP 客户端访问带方括号的 IPv6 地址时的问题
 
-两者的差别在于：`v6.x` 是主动迭代分支，`v5.x` 是**非**主动迭代分支，仅修复`BUG`
+## v6.3.2
 
-!> `v4.x`以上版本可通过设置[enable_coroutine](/server/setting?id=enable_coroutine)关闭协程特性，使其变为非协程版本
+[2026-12-18](https://github.com/swoole/swoole-src/releases/tag/v6.3.2)
+
+* 原生 Windows 支持异步客户端，参见[平台说明](/environment?id=windows)
+* 修复删除行后遍历 Table、HTTP/2 文件响应失败以及同步批量任务写回失败时的处理
+
+## v6.3.1
+
+[2026-12-07](https://github.com/swoole/swoole-src/releases/tag/v6.3.1)
+
+* 修复 WebSocket 握手与首帧一起到达时丢失数据的问题。`Event::set()` 更新失败时保留原回调
+* 校验输出缓冲区水位，修正 [Table](/memory/table) 的 `count()`、`incr()` 和 `decr()` 签名
+
+## v6.3.0
+
+[2026-11-25](https://github.com/swoole/swoole-src/releases/tag/v6.3.0)
+
+* 增加 [SendFile](/sendfile)、[流式请求体](/coroutine_client/http_client?id=setdata)、[线程返回值](/thread/info?id=getresult)、[Socket 导出](/coroutine_client/socket?id=export)和 [Table 原子操作](/memory/table?id=add)
+* 支持[协程取消原因](/coroutine/coroutine?id=cancel)和 [HTTP/2 流重置时取消请求](/http_server?id=http2_cancel_on_stream_reset)，统一批量任务的返回值。详见[不兼容改动](/version/bc)
+
+## v6.2.x / v6.1.x
+
+* [6.2](https://github.com/swoole/swoole-src/releases/tag/v6.2.0) · [6.1](https://github.com/swoole/swoole-src/releases/tag/v6.1.0) · [全部发布记录](https://github.com/swoole/swoole-src/releases)
 
 ## 版本类型
 

@@ -1,73 +1,78 @@
-# Thread-Safe Concurrent Container: ArrayList
+# Thread-safe ArrayList
 
-Creates a concurrent ArrayList structure that can be passed as a parameter to child threads. Read and write operations are visible across threads.
+`Thread\ArrayList` is a shared list that grows on demand. It implements `ArrayAccess` and `Countable` with zero-based indexing. Append with `$list[] = $value` and read or replace an entry with `$list[$index]`.
 
-## Features
-- `Map`, `ArrayList`, and `Queue` automatically allocate memory and do not require fixed sizing like Table.
-- Built-in locking ensures thread safety at the underlying level.
-- Supported variable types are listed in the Data Types documentation.
-- Iterators are not supported. Use `toArray()` as an alternative.
-- `Map`, `ArrayList`, and `Queue` objects must be passed to child threads as parameters before thread creation.
-- `Thread\ArrayList` implements both the `ArrayAccess` and `Countable` interfaces, allowing array-style operations.
-- Only numeric index access is supported. Non-numeric keys will be forcibly cast to integers.
+Each operation locks the list independently. Use `toArray()` to obtain an iterable PHP array. See [thread data transfer](/thread/transfer) for nested arrays and shared objects.
 
 ## Example
 
+Run this as a PHP file. The worker appends a result to the shared list. The main thread reads it after the worker exits and prints `ready`.
+
 ```php
+<?php
 use Swoole\Thread;
 use Swoole\Thread\ArrayList;
 
 $args = Thread::getArguments();
-
-if (empty($args)) {
-    $list = new ArrayList();
-    $thread = new Thread(__FILE__, 0, $list);
-    sleep(1);
-    $list[] = uniqid();
-    $thread->join();
-} else {
-    $list = $args[1];
-    sleep(2);
-    var_dump($list[0]);
+if ($args !== null) {
+    [$list] = $args;
+    $list[] = 'ready';
+    return;
 }
+
+$list = new ArrayList();
+$worker = new Thread(__FILE__, $list);
+$worker->join();
+echo $list[0], PHP_EOL;
 ```
+
+## Removing elements
+
+`unset($list[$index])` shifts later elements forward and renumbers them. Removing an item near the start of a large list moves many entries. Reading an index and removing an item are separate operations that other threads can interleave.
 
 ## Methods
 
 ### __construct()
 
-Initializes the ArrayList. Optionally accepts a list-type array to populate the container.
 ```php
-Swoole\Thread\ArrayList::__construct(array $values = [])
+Swoole\Thread\ArrayList->__construct(?array $array = null)
 ```
-* **Parameters**
-  * `array $valus`: Must be a list-type array (not associative). Use array_values() to convert associative arrays if needed.
+
+`$array` must be a list indexed consecutively from `0`. Passing an associative array raises an exception. Use `array_values()` first if keys can be discarded.
 
 ### incr()
 
-Atomically increments the value at a given index. If the index does not exist, it is initialized to 0.
 ```php
-Swoole\Thread\ArrayList::incr(int $index, mixed $value = 1): int|float
+Swoole\Thread\ArrayList->incr(mixed $key, mixed $value = 1): mixed
 ```
-* **Parameters**
-  * `int $index`: Must be a valid numeric index; otherwise, an exception is thrown.
-  * `mixed $value`: The amount to increment by (default is 1).
+
+Atomically increment an entry and return its new integer or floating-point value. The existing number determines how the increment is converted. For a nonnumeric entry such as a string or boolean, the method returns `false` and leaves the value unchanged. Test with `=== false`.
+
+An index equal to the list length appends a new entry. An index greater than the length raises `Swoole\Exception`.
 
 ### decr()
 
-Atomically decrements the value at a given index. If the index does not exist, it is initialized to 0.
 ```php
-Swoole\Thread\ArrayList::decr(int $index, mixed $value = 1): int|float
+Swoole\Thread\ArrayList->decr(mixed $key, mixed $value = 1): mixed
 ```
-* **Parameters**
-  * `int $index`: Must be a valid numeric index; otherwise, an exception is thrown.
-  * `mixed $value`: The amount to decrement by (default is 1).
+
+Atomically decrement an entry by `1` by default. The return value and handling of nonnumeric entries follow the rules for `incr()`.
+
+```php
+<?php
+$items = new Swoole\Thread\ArrayList(['ready', 5.5]);
+var_dump($items->decr(1, 0.5));
+var_dump($items->incr(0));
+var_dump($items[0]);
+```
+
+The output is `float(5)`, `bool(false)` and `string(5) "ready"`, in that order.
 
 ### count()
 
 Returns the number of elements in the ArrayList.
 ```php
-Swoole\Thread\ArrayList::count(): int
+Swoole\Thread\ArrayList->count(): int
 ```
 
 * **Return Value**
@@ -77,7 +82,7 @@ Swoole\Thread\ArrayList::count(): int
 
 Converts the ArrayList to a standard PHP array.
 ```php
-Swoole\Thread\ArrayList::toArray(): array
+Swoole\Thread\ArrayList->toArray(): array
 ```
 
 * **Return Value**
@@ -87,12 +92,26 @@ Swoole\Thread\ArrayList::toArray(): array
 
 Removes all elements from the ArrayList.
 ```php
-Swoole\Thread\ArrayList::clean(): void
+Swoole\Thread\ArrayList->clean(): void
 ```
 
 ### sort()
 
 Sorts the elements in the ArrayList by value. Behavior is consistent with PHP’s `sort()`.
 ```php
-Swoole\Thread\ArrayList::sort(): void
+Swoole\Thread\ArrayList->sort(): void
+```
+
+### find()
+
+```php
+Swoole\Thread\ArrayList->find(mixed $value): int
+```
+
+Return the first matching index. Although 6.3.3 declares `int`, a missing value returns `null` at runtime. Use `=== null` to distinguish a miss from index `0`.
+
+```php
+<?php
+$list = new Swoole\Thread\ArrayList(['first', 'second']);
+var_dump($list->find('first'), $list->find('missing'));
 ```

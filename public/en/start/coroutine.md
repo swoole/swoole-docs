@@ -4,7 +4,7 @@
 
 Swoole4 uses a brand new coroutine kernel engine, and now Swoole has a full-time development team, leading to an unprecedented period in PHP history, providing a unique possibility for a high-speed performance improvement.
 
-Swoole4 or higher versions have high-availability built-in coroutines, allowing the use of fully synchronous code to achieve [asynchronous I/O](/learn?id=同步io异步io). PHP code does not have any additional keywords, as the underlying system automatically performs coroutine scheduling.
+Swoole4 or higher versions have high-availability built-in coroutines, allowing the use of fully synchronous code to achieve [asynchronous I/O](/learn?id=synchronous-ioasynchronous-io). PHP code does not have any additional keywords, as the underlying system automatically performs coroutine scheduling.
 ### How much can you do in one second using coroutines?
 
 Sleep 10,000 times, read, write, check and delete files 10,000 times, communicate with the database using PDO and MySQLi 10,000 times, create TCP servers and communicate with multiple clients 10,000 times, create UDP servers and communicate with multiple clients 10,000 times... All perfectly completed in a single process!

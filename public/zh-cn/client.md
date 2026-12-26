@@ -29,22 +29,22 @@ $client->close();
 构造方法
 
 ```php
-Swoole\Client::__construct(int $sock_type, bool $is_sync = false, string $key);
+Swoole\Client->__construct(int $type, bool $async = SWOOLE_SOCK_SYNC, string $id = '')
 ```
 
 * **参数** 
 
-  * **`int $sock_type`**
+  * **`int $type`**
     * **功能**：表示`socket`的类型【支持`SWOOLE_SOCK_TCP`、`SWOOLE_SOCK_TCP6`、`SWOOLE_SOCK_UDP`、`SWOOLE_SOCK_UDP6`】具体意义参考[此节](/server/methods?id=__construct)
     * **默认值**：无
     * **其它值**：无
 
-  * **`bool $is_sync`**
+  * **`bool $async`**
     * **功能**：同步阻塞模式，只能设置为`false`，若要使用异步回调模式，请使用`Swoole\Async\Client`
     * **默认值**：`false`
     * **其它值**：无
 
-  * **`string $key`**
+  * **`string $id`**
     * **功能**：用于长连接的`Key`【默认使用`IP:PORT`作为`key`。相同的`key`，即使 new 两次也只用一个TCP连接】
     * **默认值**：`IP:PORT`
     * **其它值**：无
@@ -73,7 +73,7 @@ $cli = new Swoole\Client(SWOOLE_SOCK_TCP | SWOOLE_KEEP);
 设置客户端参数，必须在 [connect](/client?id=connect) 前执行。
 
 ```php
-Swoole\Client->set(array $settings);
+Swoole\Client->set(array $settings): bool
 ```
 
 可用的配置选项参考 Client - [配置选项](/client?id=配置)
@@ -83,7 +83,7 @@ Swoole\Client->set(array $settings);
 连接到远程服务器。
 
 ```php
-Swoole\Client->connect(string $host, int $port, float $timeout = 0.5, int $sock_flag = 0): bool
+Swoole\Client->connect(string $host, int $port = 0, float $timeout = 0.5, int $sock_flag = 0): bool
 ```
 
 * **参数** 
@@ -157,7 +157,7 @@ if ($socket->connect('127.0.0.1', 9502) === false) {
 从服务器端接收数据。
 
 ```php
-Swoole\Client->recv(int $size = 65535, int $flags = 0): string | false
+Swoole\Client->recv(int $size = 65536, int $flag = 0): string|false
 ```
 
 * **参数** 
@@ -167,8 +167,8 @@ Swoole\Client->recv(int $size = 65535, int $flags = 0): string | false
     * **默认值**：无
     * **其它值**：无
 
-  * **`int $flags`**
-    * **功能**：可设置额外的参数【如[Client::MSG_WAITALL](/client?id=clientmsg_waitall)】,具体哪些参数参考[此节](/client?id=常量)
+  * **`int $flag`**
+    * **功能**：可设置额外的参数【如[Client::MSG_WAITALL](/client?id=swooleclientmsg_waitall)】,具体哪些参数参考[此节](/client?id=常量)
     * **默认值**：无
     * **其它值**：无
 
@@ -188,7 +188,7 @@ Swoole\Client->recv(int $size = 65535, int $flags = 0): string | false
 发送数据到远程服务器，必须在建立连接后，才可向对端发送数据。
 
 ```php
-Swoole\Client->send(string $data): int|false
+Swoole\Client->send(string $data, int $flag = 0): false|int
 ```
 
 * **参数** 
@@ -273,10 +273,10 @@ Swoole\Client->sendto(string $ip, int $port, string $data): bool
 
 ### enableSSL()
 
-动态开启SSL隧道加密，只有在编译`swoole`时开启了`--enable-openssl`才能使用该函数。
+动态开启SSL隧道加密。
 
 ```php
-Swoole\Client->enableSSL(): bool
+Swoole\Client->enableSSL(?callable $onSslReady = null): bool
 ```
 
 客户端在建立连接时使用明文通信，中途希望改为`SSL`隧道加密通信，可以使用`enableSSL`方法来实现。如果一开始就是SSL的请参考参考[SSL配置](/client?id=ssl相关)。使用`enableSSL`动态开启`SSL`隧道加密，需要满足两个条件：
@@ -309,10 +309,10 @@ $client->close();
 
 ### getPeerCert()
 
-获取服务器端证书信息，只有在编译`swoole`时开启了`--enable-openssl`才能使用该函数。
+获取服务器端证书信息。
 
 ```php
-Swoole\Client->getPeerCert(): string|false
+Swoole\Client->getPeerCert(): string|bool
 ```
 
 * **返回值**
@@ -324,14 +324,13 @@ Swoole\Client->getPeerCert(): string|false
   
 可以使用`openssl`扩展提供的`openssl_x509_parse`函数解析证书的信息。
 
-!> 需要在编译swoole时启用[--enable-openssl](/environment?id=编译选项)
 
 ### verifyPeerCert()
 
-验证服务器端证书，只有在编译`swoole`时开启了`--enable-openssl`才能使用该函数。
+验证服务器端证书。
 
 ```php
-Swoole\Client->verifyPeerCert()
+Swoole\Client->verifyPeerCert(): bool
 ```
 
 ### isConnected()
@@ -414,12 +413,12 @@ Swoole\Client->shutdown(int $how): bool
 
 ### getSocket()
 
-获取底层的`socket`句柄，返回的对象为`sockets`资源句柄。
+成功返回 PHP `sockets` 扩展的 `\Socket` 对象，失败返回 `false`。
 
 !> 此方法需要依赖`sockets`扩展，并且编译时需要开启[--enable-sockets](/environment?id=编译选项)选项
 
 ```php
-Swoole\Client->getSocket()
+Swoole\Client->getSocket(): \Socket|false
 ```
 
 使用`socket_set_option`函数可以设置更底层的一些`socket`参数。
@@ -438,16 +437,16 @@ Swoole\Client的并行处理中用了select系统调用来做[IO事件循环](/l
 函数原型：
 
 ```php
-int swoole_client_select(array &$read, array &$write, array &$error, float $timeout);
+function swoole_client_select(?array &$read, ?array &$write, ?array &$except, ?float $timeout = 0.5): false|int
 ```
 
-* `swoole_client_select`接受4个参数，`$read`, `$write`, `$error` 分别是可读/可写/错误的文件描述符。  
+* `swoole_client_select`接受4个参数，`$read`, `$write`, `$except` 分别是可读/可写/错误的文件描述符。
 * 这3个参数必须是数组变量的引用。数组的元素必须`为swoole_client`对象。
 * 此方法基于`select`系统调用，最大支持`1024`个`socket`
 * `$timeout`参数是`select`系统调用的超时时间，单位为秒，接受浮点数
 * 功能与PHP原生的`stream_select()`类似，不同的是stream_select只支持PHP的stream变量类型，而且性能差。
 
-调用成功后，会返回事件的数量，并修改`$read`/`$write`/`$error`数组。使用foreach遍历数组，然后执行`$item->recv`/`$item->send`来收发数据。或者调用`$item->close()`或`unset($item)`来关闭`socket`。
+调用成功后，会返回事件的数量，并修改`$read`/`$write`/`$except`数组。使用foreach遍历数组，然后执行`$item->recv`/`$item->send`来收发数据。或者调用`$item->close()`或`unset($item)`来关闭`socket`。
 
 `swoole_client_select`返回`0`表示在规定的时间内，没有任何IO可用，`select`调用已超时。
 
@@ -748,7 +747,7 @@ $client->set([
 ```php
 $client->set([
     'ssl_capath' => '/etc/capath/',
-])
+]);
 ```
 
 * **ssl_passphrase**

@@ -11,7 +11,7 @@ Swoole 除了网络通信相关的函数外，还提供了一些获取系统信�
 此函数与PHP5.5提供的[cli_set_process_title](https://www.php.net/manual/zh/function.cli-set-process-title.php)功能是相同的。但`swoole_set_process_name`可用于PHP5.2之上的任意版本。`swoole_set_process_name`兼容性比`cli_set_process_title`要差，如果存在`cli_set_process_title`函数则优先使用`cli_set_process_title`。
 
 ```php
-function swoole_set_process_name(string $name): void
+function swoole_set_process_name(string $process_name): bool
 ```
 
 使用示例：
@@ -35,7 +35,7 @@ swoole_set_process_name("swoole server");
 函数原型：
 
 ```php
-function swoole_strerror(int $errno, int $error_type = 1): string
+function swoole_strerror(int $errno, int $error_type = SWOOLE_STRERROR_SYSTEM): string
 ```
 
 错误类型:
@@ -82,40 +82,23 @@ function swoole_errno(): int
 
 ## swoole_get_local_ip()
 
-此函数用于获取本机所有网络接口的IP地址。
+获取本机启用的网络接口地址，以接口名称为键，过滤回环地址。默认查询 IPv4，使用 `AF_INET6` 查询 IPv6。
 
 ```php
-function swoole_get_local_ip(): array
+function swoole_get_local_ip(int $family = 2): array
 ```
-
-使用示例：
 
 ```php
-// 获取本机所有网络接口的IP地址
-$list = swoole_get_local_ip();
-print_r($list);
-/**
-返回值
-Array
-(
-      [eno1] => 10.10.28.228
-      [br-1e72ecd47449] => 172.20.0.1
-      [docker0] => 172.17.0.1
-)
-**/
+$ipv4 = swoole_get_local_ip();
+$ipv6 = swoole_get_local_ip(AF_INET6);
 ```
-
-!>注意
-* 目前只返回IPv4地址，返回结果会过滤掉本地loop地址127.0.0.1。
-* 结果数组是以interface名称为key的关联数组。比如 `array("eth0" => "192.168.1.100")`
-* 此函数会实时调用`ioctl`系统调用获取接口信息，底层无缓存
 
 ## swoole_clear_dns_cache()
 
 清除swoole内置的DNS缓存，对`swoole_client`和`swoole_async_dns_lookup`有效。
 
 ```php
-function swoole_clear_dns_cache()
+function swoole_clear_dns_cache(): void
 ```
 
 ## swoole_get_local_mac()
@@ -128,7 +111,7 @@ function swoole_get_local_mac(): array
 
 * 调用成功返回所有网卡的`Mac`地址
 
-```php
+```text
 array(4) {
   ["lo"]=>
   string(17) "00:00:00:00:00:00"
@@ -167,52 +150,68 @@ function swoole_last_error(): int
 
 ## swoole_mime_type_add()
 
-添加新的mime类型到内置的mime类型表上。
-
 ```php
 function swoole_mime_type_add(string $suffix, string $mime_type): bool
 ```
 
+添加文件后缀到 MIME 类型的映射。后缀不区分大小写。添加成功返回 `true`，已存在时返回 `false` 并保留原值。
+
 ## swoole_mime_type_set()
 
-修改某个mime类型, 失败(如不存在)返回`false`。
-
 ```php
-function swoole_mime_type_set(string $suffix, string $mime_type): bool
+function swoole_mime_type_set(string $suffix, string $mime_type): void
 ```
 
-## swoole_mime_type_delete()
+设置或替换映射，没有返回值。
 
-删除某个mime类型, 失败(如不存在)返回`false`。
+## swoole_mime_type_delete()
 
 ```php
 function swoole_mime_type_delete(string $suffix): bool
 ```
 
-## swoole_mime_type_get()
+成功删除返回 `true`，后缀不存在时返回 `false`。
 
-获取文件名对应的mime类型。
+## swoole_mime_type_get()
 
 ```php
 function swoole_mime_type_get(string $filename): string
 ```
 
+按文件名查询 MIME 类型，无需读取文件。
+
 ## swoole_mime_type_exists()
 
-获取后缀对应的mime类型是否存在。
+```php
+function swoole_mime_type_exists(string $filename): bool
+```
+
+检查文件名的后缀是否已注册。
+
+## swoole_mime_type_list()
 
 ```php
-function swoole_mime_type_exists(string $suffix): bool
+function swoole_mime_type_list(): array
+```
+
+返回已注册的 MIME 类型列表。
+
+```php
+if (swoole_mime_type_add('swtest', 'application/x-test')) {
+    swoole_mime_type_set('SWTEST', 'application/x-updated');
+    echo swoole_mime_type_get('file.SwTest'), PHP_EOL;
+    swoole_mime_type_delete('swtest');
+}
 ```
 
 ## swoole_substr_json_decode()
 
 零拷贝 JSON 反序列化，除去`$offset`和`$length`以外，其他参数和 [json_decode](https://www.php.net/manual/en/function.json-decode.php) 一致。
 
-!> Swoole 版本 >= `v4.5.6` 可用，从`v4.5.7`版本开始需要在编译时增加[--enable-swoole-json](/environment?id=通用参数)参数启用。使用场景参考[Swoole 4.5.6 支持零拷贝 JSON 或 PHP 反序列化](https://wenda.swoole.com/detail/107587)
+?> Swoole 6.3 默认提供 JSON 支持。
 
 ```php
-function swoole_substr_json_decode(string $packet, int $offset, int $length, bool $assoc = false, int $depth = 512, int $options = 0)
+function swoole_substr_json_decode(string $str, int $offset, int $length = 0, bool $associative = false, int $depth = 512, int $flags = 0): mixed
 ```
 
   * **示例**
@@ -232,7 +231,7 @@ var_dump(swoole_substr_json_decode($str, 4, $l, true));
 !> Swoole 版本 >= `v4.5.6` 可用。使用场景参考[Swoole 4.5.6 支持零拷贝 JSON 或 PHP 反序列化](https://wenda.swoole.com/detail/107587)
 
 ```php
-function swoole_substr_unserialize(string $packet, int $offset, int $length, array $options= [])
+function swoole_substr_unserialize(string $str, int $offset, int $length = 0, array $options = []): mixed
 ```
 
   * **示例**
@@ -252,7 +251,7 @@ var_dump(swoole_substr_unserialize($str, 4, $l));
 !> Swoole 版本 >= `v4.5.8` 可用
 
 ```php
-function swoole_error_log(int $level, string $msg)
+function swoole_error_log(int $level, string $msg): void
 ```
 
 ## swoole_clear_error()
@@ -262,7 +261,7 @@ function swoole_error_log(int $level, string $msg)
 !> Swoole 版本 >= `v4.6.0` 可用
 
 ```php
-function swoole_clear_error()
+function swoole_clear_error(): void
 ```
 
 ## swoole_coroutine_socketpair()
@@ -272,7 +271,7 @@ function swoole_clear_error()
 !> Swoole 版本 >= `v4.6.0` 可用
 
 ```php
-function swoole_coroutine_socketpair(int $domain , int $type , int $protocol): array|bool
+function swoole_coroutine_socketpair(int $domain, int $type, int $protocol): array|false
 ```
 
 ## swoole_async_set
@@ -280,7 +279,7 @@ function swoole_coroutine_socketpair(int $domain , int $type , int $protocol): a
 此函数可以设置异步`IO`相关的选项。
 
 ```php
-function swoole_async_set(array $settings)
+function swoole_async_set(array $settings): bool
 ```
 
 - enable_signalfd 开启和关闭`signalfd`特性的使用
@@ -293,7 +292,7 @@ function swoole_async_set(array $settings)
 写入指定等级和错误码的日志。
 
 ```php
-function swoole_error_log_ex(int $level, int $error, string $msg)
+function swoole_error_log_ex(int $level, int $error, string $msg): void
 ```
 
 !> Swoole 版本 >= `v4.8.1` 可用
@@ -303,7 +302,69 @@ function swoole_error_log_ex(int $level, int $error, string $msg)
 忽略指定的错误码的错误日志。
 
 ```php
-function swoole_ignore_error(int $error)
+function swoole_ignore_error(int $error): void
 ```
 
 !> Swoole 版本 >= `v4.8.1` 可用
+
+## swoole_hashcode()
+
+```php
+function swoole_hashcode(string $data, int $type = 0): false|int
+```
+
+计算字符串的整数散列值。`$type` 为 `0` 时使用 Zend 的散列函数，为 `1` 时使用 One-at-a-time 算法，其他值返回 `false`。
+
+## swoole_name_resolver_add()
+
+```php
+function swoole_name_resolver_add(Swoole\NameResolver $ns): bool
+```
+
+注册名称解析器，成功返回 `true`，失败返回 `false`。
+
+## swoole_name_resolver_remove()
+
+```php
+function swoole_name_resolver_remove(Swoole\NameResolver $ns): bool
+```
+
+移除注册时使用的同一个解析器对象。移除成功返回 `true`，未找到时返回 `false`。
+
+## swoole_name_resolver_lookup()
+
+```php
+Swoole\NameResolver\Context->__construct(int $family = AF_INET, bool $withPort = false)
+```
+
+创建查询上下文，再将它传给查询函数。
+
+```php
+function swoole_name_resolver_lookup(string $name, Swoole\NameResolver\Context $ctx): string
+```
+
+按指定地址族查询服务名称，返回字符串。`$withPort` 为 `true` 时可包含端口。`$name` 不能为空或包含空字节，否则抛出 `ValueError`。每个并发查询使用独立的 `Context`，同时复用正在查询的对象会抛出 `Error`。
+
+## swoole_tracer_prof_begin()
+
+```php
+function swoole_tracer_prof_begin(?array $options = null): bool
+```
+
+启动 PHP 时设置 `swoole.profile=1`。成功开始性能分析时返回 `true`，功能未启用或已在分析时返回 `false`。
+
+## swoole_tracer_prof_end()
+
+```php
+function swoole_tracer_prof_end(string $output_file): bool
+```
+
+结束分析并将结果写入指定文件。成功返回 `true`，没有活动分析或写入失败时返回 `false`。
+
+## swoole_tracer_leak_detect()
+
+```php
+function swoole_tracer_leak_detect(int $threshold = 64): void
+```
+
+启动 PHP 时设置 `swoole.leak_detection=1`。按分配位置汇总记录，`$threshold` 为报告所需的最小分配次数。未启用检测时调用无效果。

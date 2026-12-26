@@ -66,7 +66,7 @@ run(function () {
 在`4.4.4`版本中系统操作相关的协程`API`从`Swoole\Coroutine`类中，迁移到了`Swoole\Coroutine\System`类中。独立为一个新模块。为了向下兼容，底层依然保留了在`Coroutine`类之上的别名方法。
 
 * 例如 `Swoole\Coroutine::sleep`对应`Swoole\Coroutine\System::sleep`
-* 例如 `Swoole\Coroutine::fgets`对应`Swoole\Coroutine\System::fgets`
+* 例如 `Swoole\Coroutine::readFile`对应`Swoole\Coroutine\System::readFile`
 
 ## 类短别名映射关系
 

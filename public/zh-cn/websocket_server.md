@@ -138,7 +138,7 @@ $server->on('handshake', function (\Swoole\Http\Request $request, \Swoole\Http\R
 
     global $server;
     $fd = $request->fd;
-    $server->defer(function () use ($fd, $server)
+    Swoole\Event::defer(function () use ($fd, $server)
     {
       echo "Client connected\n";
       $server->push($fd, "hello, welcome\n");
@@ -156,7 +156,7 @@ onOpen(Swoole\WebSocket\Server $server, Swoole\Http\Request $request);
 
 * **提示**
 
-    * `$request` 是一个[HTTP](/http_server?id=httprequest)请求对象，包含了客户端发来的握手请求信息
+    * `$request` 是一个[HTTP](/http_server?id=swoolehttprequest)请求对象，包含了客户端发来的握手请求信息
     * `onOpen`事件函数中可以调用 [push](/websocket_server?id=push) 向客户端发送数据或者调用 [close](/server/methods?id=close) 关闭连接
     * `onOpen`事件回调是可选的
 
@@ -271,50 +271,29 @@ onDisconnect(Swoole\WebSocket\Server $server, int $fd)
 
 ### push
 
-?> **向`WebSocket`客户端连接推送数据，长度最大不得超过`2M`。**
+向已完成握手的连接发送一帧，成功返回 `true`，失败返回 `false`。
 
 ```php
-Swoole\WebSocket\Server->push(int $fd, \Swoole\WebSocket\Frame|string $data, int $opcode = WEBSOCKET_OPCODE_TEXT, bool $finish = true): bool
-
-// v4.4.12版本改为了flags参数
-Swoole\WebSocket\Server->push(int $fd, \Swoole\WebSocket\Frame|string $data, int $opcode = WEBSOCKET_OPCODE_TEXT, int $flags = SWOOLE_WEBSOCKET_FLAG_FIN): bool
+Swoole\WebSocket\Server->push(int $fd, Swoole\WebSocket\Frame|string $data, int $opcode = WEBSOCKET_OPCODE_TEXT, int $flags = SWOOLE_WEBSOCKET_FLAG_FIN): bool
 ```
 
-* **参数** 
+* `$fd` 为连接 ID。可用 [isEstablished()](/websocket_server?id=isestablished) 检查握手状态
+* `$data` 可传字符串或 `Frame` 对象。发送二进制字符串时将 `$opcode` 设为 `WEBSOCKET_OPCODE_BINARY`
+* `$flags` 为位掩码。默认的 `SWOOLE_WEBSOCKET_FLAG_FIN` 表示这是消息的最后一帧。压缩需要先协商 [websocket_compression](/websocket_server?id=websocket_compression)
 
-  * **`int $fd`**
+```php
+$server->on('message', function (Swoole\WebSocket\Server $server, Swoole\WebSocket\Frame $frame) {
+    $server->push($frame->fd, $frame->data, $frame->opcode);
+});
+```
 
-    * **功能**：客户端连接的`ID` 【如果指定的`$fd`对应的`TCP`连接并非`WebSocket`客户端，将会发送失败】
-    * **默认值**：无
-    * **其它值**：无
+### ping
 
-  * **`Swoole\WebSocket\Frame|string $data`**
+```php
+Swoole\WebSocket\Server->ping(int $fd, string $data = ""): bool
+```
 
-    * **功能**：要发送的数据内容
-    * **默认值**：无
-    * **其它值**：无
-
-  !> Swoole版本 >= v4.2.0 传入的`$data`，如果是 [Swoole\WebSocket\Frame](/websocket_server?id=swoolewebsocketframe) 对象则其后续参数会被忽略
-
-  * **`int $opcode`**
-
-    * **功能**：指定发送数据内容的格式 【默认为文本。发送二进制内容`$opcode`参数需要设置为`WEBSOCKET_OPCODE_BINARY`】
-    * **默认值**：`WEBSOCKET_OPCODE_TEXT`
-    * **其它值**：`WEBSOCKET_OPCODE_BINARY`
-
-  * **`bool $finish`**
-
-    * **功能**：是否发送完成
-    * **默认值**：`true`
-    * **其它值**：`false`
-
-* **返回值**
-
-  * 操作成功返回`true`，操作失败返回`false`
-
-!> 自`v4.4.12`版本起，`finish`参数（`bool`型）改为`flags`参数（`int`型）以支持`WebSocket`压缩，`finish`对应`SWOOLE_WEBSOCKET_FLAG_FIN`值为`1`，原有`bool`型值会隐式转换为`int`型，此改动向下兼容无影响。 此外压缩`flag`为`SWOOLE_WEBSOCKET_FLAG_COMPRESS`。
-
-!> [BASE 模式](/learn?id=base模式的限制：) 不支持跨进程 `push` 发送数据。
+发送 Ping 控制帧，成功返回 `true`，失败返回 `false`。
 
 ### exist
 
@@ -333,91 +312,33 @@ Swoole\WebSocket\Server->exist(int $fd): bool
 
 ### pack
 
-?> **打包WebSocket消息。**
+将数据编码为 WebSocket 帧，返回包含帧头和负载的二进制字符串。该方法不发送数据。
 
 ```php
-Swoole\WebSocket\Server::pack(\Swoole\WebSocket\Frame|string $data $data, int $opcode = WEBSOCKET_OPCODE_TEXT, bool $finish = true, bool $mask = false): string
-
-// v4.4.12版本改为了flags参数
-Swoole\WebSocket\Server::pack(\Swoole\WebSocket\Frame|string $data $data, int $opcode = WEBSOCKET_OPCODE_TEXT, int $flags = SWOOLE_WEBSOCKET_FLAG_FIN): string
-
-Swoole\WebSocket\Frame::pack(\Swoole\WebSocket\Frame|string $data $data, int $opcode = WEBSOCKET_OPCODE_TEXT, int $flags = SWOOLE_WEBSOCKET_FLAG_FIN): string
+Swoole\WebSocket\Server::pack(Swoole\WebSocket\Frame|string $data, int $opcode = WEBSOCKET_OPCODE_TEXT, int $flags = SWOOLE_WEBSOCKET_FLAG_FIN): string
+Swoole\WebSocket\Frame::pack(Swoole\WebSocket\Frame|string $data, int $opcode = WEBSOCKET_OPCODE_TEXT, int $flags = SWOOLE_WEBSOCKET_FLAG_FIN): string
 ```
 
-* **参数** 
-
-  * **`Swoole\WebSocket\Frame|string $data $data`**
-
-    * **功能**：消息内容
-    * **默认值**：无
-    * **其它值**：无
-
-  * **`int $opcode`**
-
-    * **功能**：指定发送数据内容的格式 【默认为文本。发送二进制内容`$opcode`参数需要设置为`WEBSOCKET_OPCODE_BINARY`】
-    * **默认值**：`WEBSOCKET_OPCODE_TEXT`
-    * **其它值**：`WEBSOCKET_OPCODE_BINARY`
-
-  * **`bool $finish`**
-
-    * **功能**：帧是否完成
-    * **默认值**：无
-    * **其它值**：无
-
-    !> 自`v4.4.12`版本起，`finish`参数（`bool`型）改为`flags`参数（`int`型）以支持`WebSocket`压缩，`finish`对应`SWOOLE_WEBSOCKET_FLAG_FIN`值为`1`，原有`bool`型值会隐式转换为`int`型，此改动向下兼容无影响。
-
-  * **`bool $mask`**
-
-    * **功能**：是否设置掩码【`v4.4.12`已移除此参数】
-    * **默认值**：无
-    * **其它值**：无
-
-* **返回值**
-
-  * 返回打包好的`WebSocket`数据包，可通过`Swoole\Server`基类的 [send()](/server/methods?id=send) 发送给对端
-
-* **示例**
-
-```php
-$ws = new Swoole\Server('127.0.0.1', 9501 , SWOOLE_BASE);
-
-$ws->set(array(
-    'log_file' => '/dev/null'
-));
-
-$ws->on('WorkerStart', function (\Swoole\Server $serv) {
-});
-
-$ws->on('receive', function ($serv, $fd, $threadId, $data) {
-    $sendData = "HTTP/1.1 101 Switching Protocols\r\n";
-    $sendData .= "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: IFpdKwYy9wdo4gTldFLHFh3xQE0=\r\n";
-    $sendData .= "Sec-WebSocket-Version: 13\r\nServer: swoole-http-server\r\n\r\n";
-    $sendData .= Swoole\WebSocket\Server::pack("hello world\n");
-    $serv->send($fd, $sendData);
-});
-
-$ws->start();
-```
+`$opcode` 和 `$flags` 与 [push()](/websocket_server?id=push) 相同。手动构造客户端发送的帧时，应在 `$flags` 中加入 `SWOOLE_WEBSOCKET_FLAG_MASK`。
 
 ### unpack
 
-?> **解析`WebSocket`数据帧。**
-
 ```php
-Swoole\WebSocket\Server::unpack(string $data): Swoole\WebSocket\Frame|false;
+Swoole\WebSocket\Server::unpack(string $data): Swoole\WebSocket\Frame|false
 ```
 
-* **参数** 
+解析一帧完整的数据。成功返回 `Frame`，解析失败返回 `false`。
 
-  * **`string $data`**
+```php
+<?php
+use Swoole\WebSocket\Server;
 
-    * **功能**：消息内容
-    * **默认值**：无
-    * **其它值**：无
-
-* **返回值**
-
-  * 解析失败返回`false`，解析成功返回[Swoole\WebSocket\Frame](/websocket_server?id=swoolewebsocketframe)对象
+$packet = Server::pack('hello');
+$frame = Server::unpack($packet);
+if ($frame !== false) {
+    echo $frame->data, PHP_EOL;
+}
+```
 
 ### disconnect
 
@@ -426,7 +347,7 @@ Swoole\WebSocket\Server::unpack(string $data): Swoole\WebSocket\Frame|false;
 !> Swoole版本 >= `v4.0.3` 可用
 
 ```php
-Swoole\WebSocket\Server->disconnect(int $fd, int $code = SWOOLE_WEBSOCKET_CLOSE_NORMAL, string $reason = ''): bool
+Swoole\WebSocket\Server->disconnect(int $fd, int $code = SWOOLE_WEBSOCKET_CLOSE_NORMAL, string $reason = ""): bool
 ```
 
 * **参数** 
@@ -500,7 +421,7 @@ finish | 表示数据帧是否完整，一个`WebSocket`请求可能会分成多
 常量 | 说明 
 ---|--- 
 opcode |  `WebSocket`的[数据帧类型](/websocket_server?id=数据帧类型)，可以参考`WebSocket`协议标准文档    
-code | `WebSocket`的[关闭帧状态码](/websocket_server?id=WebSocket断开状态码)，可以参考[websocket协议中定义的错误码](https://developer.mozilla.org/zh-CN/docs/Web/API/CloseEvent)    
+code | `WebSocket`的[关闭帧状态码](/websocket_server?id=websocket关闭帧状态码)，可以参考[websocket协议中定义的错误码](https://developer.mozilla.org/zh-CN/docs/Web/API/CloseEvent)
 reason | 关闭原因，如果没有明确给出，则为空
 
 如果服务端需要接收`close frame`, 需要通过`$server->set`开启[open_websocket_close_frame](/websocket_server?id=open_websocket_close_frame)参数
@@ -667,7 +588,7 @@ $server->start();
 
 ?> **启用数据压缩**
 
-?> 为`true`时允许对帧进行`zlib`压缩，具体是否能够压缩取决于客户端是否能够处理压缩（根据握手信息决定，参见`RFC-7692`） 需要配合`flags`参数`SWOOLE_WEBSOCKET_FLAG_COMPRESS`来真正地对具体的某个帧进行压缩，具体使用方法[见此节](/websocket_server?id=websocket帧压缩-（rfc-7692）)
+?> 为`true`时允许对帧进行`zlib`压缩，具体是否能够压缩取决于客户端是否能够处理压缩（根据握手信息决定，参见`RFC-7692`） 需要配合`flags`参数`SWOOLE_WEBSOCKET_FLAG_COMPRESS`来真正地对具体的某个帧进行压缩，具体使用方法[见此节](/websocket_server?id=frame-compression)
 
 !> Swoole版本 >= `v4.4.12` 可用
 
@@ -675,7 +596,7 @@ $server->start();
 
 !> 相关示例代码可以在 [WebSocket 单元测试](https://github.com/swoole/swoole-src/tree/master/tests/swoole_websocket_server) 中找到
 
-### WebSocket帧压缩 （RFC-7692）
+### WebSocket帧压缩 （RFC-7692） :id=frame-compression
 
 ?> 首先你需要配置`'websocket_compression' => true`来启用压缩（`WebSocket`握手时将与对端交换压缩支持信息）后，你可以使用 `flag SWOOLE_WEBSOCKET_FLAG_COMPRESS` 来对具体的某个帧进行压缩
 

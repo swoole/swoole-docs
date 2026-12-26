@@ -25,7 +25,7 @@ $server->start();
 
   * `Chrome/Firefox/` and other high versions of `IE/Safari` browsers come with a built-in `WebSocket` client in the `JS` language.
   * `WebSocket` client built into the WeChat mini-program development framework.
-  * In [asynchronous IO](/learn?id=同步io异步io) `PHP` programs, [Swoole\Coroutine\Http](/coroutine_client/http_client) can be used as a `WebSocket` client.
+  * In [asynchronous IO](/learn?id=synchronous-ioasynchronous-io) `PHP` programs, [Swoole\Coroutine\Http](/coroutine_client/http_client) can be used as a `WebSocket` client.
   * For `Apache/PHP-FPM` or other synchronous blocking `PHP` programs, you can use the [synchronized WebSocket client](https://github.com/matyhtf/framework/blob/master/libs/Swoole/Client/WebSocket.php) provided by `swoole/framework`.
   * Non-WebSocket clients cannot communicate with the WebSocket server.
 
@@ -135,7 +135,7 @@ $server->on('handshake', function (\Swoole\Http\Request $request, \Swoole\Http\R
 
     global $server;
     $fd = $request->fd;
-    $server->defer(function () use ($fd, $server)
+    Swoole\Event::defer(function () use ($fd, $server)
     {
       echo "Client connected\n";
       $server->push($fd, "hello, welcome\n");
@@ -152,7 +152,7 @@ onOpen(Swoole\WebSocket\Server $server, Swoole\Http\Request $request);
 
 * **Note**
 
-    * `$request` is an [HTTP](/http_server?id=httprequest) request object, containing the handshake request information sent by the client.
+    * `$request` is an [HTTP](/http_server?id=swoolehttprequest) request object, containing the handshake request information sent by the client.
     * Within the `onOpen` event function, you can use [push](/websocket_server?id=push) to send data to the client or [close](/server/methods?id=close) to close the connection.
     * The `onOpen` event callback is optional.
 ### onMessage
@@ -259,50 +259,30 @@ It is important to note that when a `WebSocket` server sends data to a client, t
 The [Swoole\WebSocket\Server->disconnect()](/websocket_server?id=disconnect) method can close a `WebSocket` connection from the server side. You can specify the [closing status code](/websocket_server?id=websocket-close-frame-status-codes) (according to the `WebSocket` protocol, valid status codes are an integer in decimal representation, with possible values of `1000` or `4000-4999`) and the closing reason (a string encoded in `utf-8` with a byte length not exceeding `125`). If not specified, the status code is `1000` and the reason is empty.
 ### push
 
-?> **Push data to the WebSocket client connection, with a maximum length of `2M`.**
+Send a frame on an established WebSocket connection. Returns `true` on success or `false` on failure.
 
 ```php
-Swoole\WebSocket\Server->push(int $fd, \Swoole\WebSocket\Frame|string $data, int $opcode = WEBSOCKET_OPCODE_TEXT, bool $finish = true): bool
-
-// Changed to use flags parameter in v4.4.12
-Swoole\WebSocket\Server->push(int $fd, \Swoole\WebSocket\Frame|string $data, int $opcode = WEBSOCKET_OPCODE_TEXT, int $flags = SWOOLE_WEBSOCKET_FLAG_FIN): bool
+Swoole\WebSocket\Server->push(int $fd, Swoole\WebSocket\Frame|string $data, int $opcode = WEBSOCKET_OPCODE_TEXT, int $flags = SWOOLE_WEBSOCKET_FLAG_FIN): bool
 ```
 
-* **Parameters** 
+* `$fd` is the connection ID. Use [isEstablished()](/websocket_server?id=isestablished) to check the handshake
+* `$data` accepts a string or a `Frame` object. Set `$opcode` to `WEBSOCKET_OPCODE_BINARY` for a binary string
+* `$flags` is a bitmask. The default `SWOOLE_WEBSOCKET_FLAG_FIN` marks the last frame of a message. Compression requires prior [websocket_compression](/websocket_server?id=websocket_compression) negotiation
 
-  * **`int $fd`**
+```php
+$server->on('message', function (Swoole\WebSocket\Server $server, Swoole\WebSocket\Frame $frame) {
+    $server->push($frame->fd, $frame->data, $frame->opcode);
+});
+```
 
-    * **Description**: ID of the client connection 【If the specified `$fd` does not correspond to a WebSocket client TCP connection, the push will fail】
-    * **Default**: None
-    * **Other values**: None
+### ping
 
-  * **`Swoole\WebSocket\Frame|string $data`**
+```php
+Swoole\WebSocket\Server->ping(int $fd, string $data = ""): bool
+```
 
-    * **Description**: Data content to be sent
-    * **Default**: None
-    * **Other values**: None
+Send a Ping control frame. Returns `true` on success or `false` on failure.
 
-  !> For Swoole version >= v4.2.0, if the `$data` passed in is a [Swoole\WebSocket\Frame](/websocket_server?id=swoolewebsocketframe) object, its subsequent parameters will be ignored
-
-  * **`int $opcode`**
-
-    * **Description**: Specifies the format of the data to be sent 【Defaults to text. For sending binary content, set the `$opcode` parameter to `WEBSOCKET_OPCODE_BINARY`】
-    * **Default**: `WEBSOCKET_OPCODE_TEXT`
-    * **Other values**: `WEBSOCKET_OPCODE_BINARY`
-
-  * **`bool $finish`**
-
-    * **Description**: Indicates whether the sending is complete
-    * **Default**: `true`
-    * **Other values**: `false`
-
-* **Return Value**
-
-  * Returns `true` on success, `false` on failure
-
-!> Since version `v4.4.12`, the `finish` parameter (boolean) was changed to the `flags` parameter (integer) to support WebSocket compression. The `finish` corresponds to a value of `1` in `SWOOLE_WEBSOCKET_FLAG_FIN`, the original boolean value will be implicitly converted to an integer, this change is backwards compatible. Additionally, the compression flag is `SWOOLE_WEBSOCKET_FLAG_COMPRESS`.
-
-!> [BASE mode](/learn?id=base模式的限制：) does not support cross-process `push` for sending data.
 ### exist
 
 ?> **Determine whether the `WebSocket` client exists and is in an `Active` state.**
@@ -319,90 +299,34 @@ Swoole\WebSocket\Server->exist(int $fd): bool
   * If the connection does not exist or the handshake has not been completed, it returns `false`.
 ### pack
 
-?> **Pack WebSocket messages.**
+Encode a WebSocket frame. Returns a binary string containing the frame header and payload without sending it.
 
 ```php
-Swoole\WebSocket\Server::pack(\Swoole\WebSocket\Frame|string $data $data, int $opcode = WEBSOCKET_OPCODE_TEXT, bool $finish = true, bool $mask = false): string
-
-// Changed to flags parameter in version v4.4.12
-Swoole\WebSocket\Server::pack(\Swoole\WebSocket\Frame|string $data $data, int $opcode = WEBSOCKET_OPCODE_TEXT, int $flags = SWOOLE_WEBSOCKET_FLAG_FIN): string
-
-Swoole\WebSocket\Frame::pack(\Swoole\WebSocket\Frame|string $data $data, int $opcode = WEBSOCKET_OPCODE_TEXT, int $flags = SWOOLE_WEBSOCKET_FLAG_FIN): string
+Swoole\WebSocket\Server::pack(Swoole\WebSocket\Frame|string $data, int $opcode = WEBSOCKET_OPCODE_TEXT, int $flags = SWOOLE_WEBSOCKET_FLAG_FIN): string
+Swoole\WebSocket\Frame::pack(Swoole\WebSocket\Frame|string $data, int $opcode = WEBSOCKET_OPCODE_TEXT, int $flags = SWOOLE_WEBSOCKET_FLAG_FIN): string
 ```
 
-* **Parameters** 
+`$opcode` and `$flags` work as in [push()](/websocket_server?id=push). When building a client frame manually, include `SWOOLE_WEBSOCKET_FLAG_MASK` in `$flags`.
 
-  * **`Swoole\WebSocket\Frame|string $data $data`**
-
-    * **Function**：Message content
-    * **Default value**：None
-    * **Other values**：None
-
-  * **`int $opcode`**
-
-    * **Function**：Specify the format of the data being sent 【Default is text. To send binary content, set the `$opcode` parameter to `WEBSOCKET_OPCODE_BINARY`.】
-    * **Default value**：`WEBSOCKET_OPCODE_TEXT`
-    * **Other values**：`WEBSOCKET_OPCODE_BINARY`
-
-  * **`bool $finish`**
-
-    * **Function**：Whether the frame is finished
-    * **Default value**：None
-    * **Other values**：None
-
-    !> Starting from version `v4.4.12`, the `$finish` parameter (boolean type) has been changed to the `$flags` parameter (integer type) to support WebSocket compression. The `finish` corresponds to the value `SWOOLE_WEBSOCKET_FLAG_FIN` as `1`. The original boolean value will be implicitly converted to an integer, and this change is backward compatible with no impact.
-
-  * **`bool $mask`**
-
-    * **Function**：Whether to set a mask【Removed in `v4.4.12`】
-    * **Default value**：None
-    * **Other values**：None
-
-* **Return value**
-
-  * Returns the packed WebSocket data packet, which can be sent to the opposite end using the [send()](/server/methods?id=send) method of the `Swoole\Server` base class.
-
-* **Example**
-
-```php
-$ws = new Swoole\Server('127.0.0.1', 9501 , SWOOLE_BASE);
-
-$ws->set(array(
-    'log_file' => '/dev/null'
-));
-
-$ws->on('WorkerStart', function (\Swoole\Server $serv) {
-});
-
-$ws->on('receive', function ($serv, $fd, $threadId, $data) {
-    $sendData = "HTTP/1.1 101 Switching Protocols\r\n";
-    $sendData .= "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: IFpdKwYy9wdo4gTldFLHFh3xQE0=\r\n";
-    $sendData .= "Sec-WebSocket-Version: 13\r\nServer: swoole-http-server\r\n\r\n";
-    $sendData .= Swoole\WebSocket\Server::pack("hello world\n");
-    $serv->send($fd, $sendData);
-});
-
-$ws->start();
-```
 ### unpack
 
-?> **Parse `WebSocket` data frames.**
-
 ```php
-Swoole\WebSocket\Server::unpack(string $data): Swoole\WebSocket\Frame|false;
+Swoole\WebSocket\Server::unpack(string $data): Swoole\WebSocket\Frame|false
 ```
 
-* **Parameters**
+Decode a complete frame. Returns a `Frame` on success or `false` on failure.
 
-  * **`string $data`**
+```php
+<?php
+use Swoole\WebSocket\Server;
 
-    * **Description**: message content
-    * **Default value**: none
-    * **Other values**: none
+$packet = Server::pack('hello');
+$frame = Server::unpack($packet);
+if ($frame !== false) {
+    echo $frame->data, PHP_EOL;
+}
+```
 
-* **Return Value**
-
-  * Returns `false` on failure, returns [Swoole\WebSocket\Frame](/websocket_server?id=swoolewebsocketframe) object on successful parsing
 ### disconnect
 
 ?> **Send a close frame to the `WebSocket` client actively and close the connection.**
@@ -410,7 +334,7 @@ Swoole\WebSocket\Server::unpack(string $data): Swoole\WebSocket\Frame|false;
 !> Available in Swoole version >= `v4.0.3`
 
 ```php
-Swoole\WebSocket\Server->disconnect(int $fd, int $code = SWOOLE_WEBSOCKET_CLOSE_NORMAL, string $reason = ''): bool
+Swoole\WebSocket\Server->disconnect(int $fd, int $code = SWOOLE_WEBSOCKET_CLOSE_NORMAL, string $reason = ""): bool
 ```
 
 * **Parameters**
@@ -469,7 +393,7 @@ Constant | Description
 ---|---
 fd | The `socket id` of the client, needed when pushing data with `$server->push`
 data | Data content, which can be text or binary data, identified by the value of `opcode`
-opcode | The [data frame type](/websocket_server?id=数据帧类型) in `WebSocket`, refer to the `WebSocket` protocol standard document
+opcode | The [data frame type](/websocket_server?id=frame-types) in `WebSocket`, refer to the `WebSocket` protocol standard document
 finish | Indicates if the data frame is complete; a `WebSocket` request might be sent in multiple data frames (automatic merging of data frames is already implemented at the lower level, so there is no need to worry about receiving incomplete data frames)
 
 This class comes with [Swoole\WebSocket\Frame::pack()](/websocket_server?id=pack) and [Swoole\WebSocket\Frame::unpack()](/websocket_server?id=unpack) for packing and unpacking `WebSocket` messages, with the same parameter explanations as `Swoole\WebSocket\Server::pack()` and `Swoole\WebSocket\Server::unpack()`.
@@ -479,8 +403,8 @@ An ordinary `close frame` object has the following properties
 
 Constant | Description
 ---|---
-opcode | The [data frame type](/websocket_server?id=Data_Frame_Types) of `WebSocket`, refer to the WebSocket protocol standards document
-code | The [status code](/websocket_server?id=WebSocket_Disconnection_Status_Codes) of `WebSocket` close frame, refer to the error codes defined in the [WebSocket protocol](https://developer.mozilla.org/zh-CN/docs/Web/API/CloseEvent)
+opcode | The [data frame type](/websocket_server?id=frame-types) of `WebSocket`, refer to the WebSocket protocol standards document
+code | The [status code](/websocket_server?id=websocket-close-frame-status-codes) of `WebSocket` close frame, refer to the error codes defined in the [WebSocket protocol](https://developer.mozilla.org/zh-CN/docs/Web/API/CloseEvent)
 reason | The reason for the closure, empty if not explicitly specified
 
 If the server needs to receive a `close frame`, the `open_websocket_close_frame` parameter needs to be enabled through `$server->set`.

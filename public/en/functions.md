@@ -10,7 +10,7 @@ This function takes a string parameter.
 This function is the same as the `cli_set_process_title` function provided by PHP 5.5. However, `swoole_set_process_name` can be used on any version above PHP 5.2. The compatibility of `swoole_set_process_name` is lower than that of `cli_set_process_title`, so if the `cli_set_process_title` function exists, it is preferable to use `cli_set_process_title`.
 
 ```php
-function swoole_set_process_name(string $name): void
+function swoole_set_process_name(string $process_name): bool
 ```
 
 Example of usage:
@@ -32,7 +32,7 @@ Convert error code to error message.
 Function prototype:
 
 ```php
-function swoole_strerror(int $errno, int $error_type = 1): string
+function swoole_strerror(int $errno, int $error_type = SWOOLE_STRERROR_SYSTEM): string
 ```
 
 Error types:
@@ -76,39 +76,23 @@ function swoole_errno(): int
 The value of the error code is system-dependent. You can use `swoole_strerror` to convert the error into an error message.
 ## swoole_get_local_ip()
 
-This function is used to obtain the IP addresses of all network interfaces on the local machine.
+Return the addresses of active network interfaces keyed by interface name, excluding loopback addresses. The default is IPv4. Pass `AF_INET6` for IPv6.
 
 ```php
-function swoole_get_local_ip(): array
+function swoole_get_local_ip(int $family = 2): array
 ```
-
-Usage example:
 
 ```php
-// Get the IP addresses of all network interfaces on the local machine
-$list = swoole_get_local_ip();
-print_r($list);
-/**
-Returned value
-Array
-(
-      [eno1] => 10.10.28.228
-      [br-1e72ecd47449] => 172.20.0.1
-      [docker0] => 172.17.0.1
-)
-**/
+$ipv4 = swoole_get_local_ip();
+$ipv6 = swoole_get_local_ip(AF_INET6);
 ```
 
-!> Note
-* Currently, it returns only IPv4 addresses and filters out the local loop address 127.0.0.1 from the results.
-* The result array is an associative array with the interface name as the key. For example, `array("eth0" => "192.168.1.100")`
-* This function calls the `ioctl` system call in real-time to obtain interface information, without any caching at the lower level.
 ## swoole_clear_dns_cache()
 
 Clears the built-in DNS cache of Swoole, which is effective for `swoole_client` and `swoole_async_dns_lookup`.
 
 ```php
-function swoole_clear_dns_cache()
+function swoole_clear_dns_cache(): void
 ```
 ## swoole_get_local_mac()
 
@@ -120,7 +104,7 @@ function swoole_get_local_mac(): array
 
 * Returns the `Mac` addresses of all network cards upon successful call.
 
-```php
+```text
 array(4) {
   ["lo"]=>
   string(17) "00:00:00:00:00:00"
@@ -153,48 +137,71 @@ Get the last error code from the Swoole underlying layer.
 function swoole_last_error(): int
 ```
 
-You can use `swoole_strerror(swoole_last_error(), 9)` to convert the error code to error information. For a complete list of error information, please refer to the [Swoole error code list](/other/errno?id=swoole).
+You can use `swoole_strerror(swoole_last_error(), 9)` to convert the error code to error information. For a complete list of error information, please refer to the [Swoole error code list](/other/errno?id=swoole-error-code-list).
 ## swoole_mime_type_add()
-
-Add new MIME type to the built-in MIME type table.
 
 ```php
 function swoole_mime_type_add(string $suffix, string $mime_type): bool
 ```
+
+Register a MIME type for a case-insensitive suffix. Returns `true` on success. An existing suffix returns `false` and retains its original mapping.
+
 ## swoole_mime_type_set()
 
-Modify a specific MIME type. Return `false` if failed (e.g. if it does not exist).
-
 ```php
-function swoole_mime_type_set(string $suffix, string $mime_type): bool
+function swoole_mime_type_set(string $suffix, string $mime_type): void
 ```
-- Delete a certain MIME type, return `false` on failure (such as if it does not exist).
+
+Set or replace a mapping. This function returns no value.
+
+## swoole_mime_type_delete()
 
 ```php
 function swoole_mime_type_delete(string $suffix): bool
 ```
-## swoole_mime_type_get()
 
-Get the MIME type corresponding to the filename.
+Returns `true` on removal or `false` if the suffix is absent.
+
+## swoole_mime_type_get()
 
 ```php
 function swoole_mime_type_get(string $filename): string
 ```
-### swoole_mime_type_exists()
 
-Check if the MIME type corresponding to the given suffix exists.
+Look up the MIME type by filename without reading the file.
+
+## swoole_mime_type_exists()
 
 ```php
-function swoole_mime_type_exists(string $suffix): bool
+function swoole_mime_type_exists(string $filename): bool
 ```
+
+Check whether the filename’s suffix is registered.
+
+## swoole_mime_type_list()
+
+```php
+function swoole_mime_type_list(): array
+```
+
+Return the list of registered MIME types.
+
+```php
+if (swoole_mime_type_add('swtest', 'application/x-test')) {
+    swoole_mime_type_set('SWTEST', 'application/x-updated');
+    echo swoole_mime_type_get('file.SwTest'), PHP_EOL;
+    swoole_mime_type_delete('swtest');
+}
+```
+
 ## swoole_substr_json_decode()
 
 Zero-copy JSON deserialization, all parameters except `$offset` and `$length` are consistent with [json_decode](https://www.php.net/manual/en/function.json-decode.php).
 
-!> Available in Swoole version >= `v4.5.6`, starting from version `v4.5.7` it requires [--enable-swoole-json](/environment?id=common-parameters) to be added at compile time. For usage scenarios, refer to [Swoole 4.5.6 supports zero-copy JSON or PHP deserialization](https://wenda.swoole.com/detail/107587)
+?> JSON support is included in Swoole 6.3.
 
 ```php
-function swoole_substr_json_decode(string $packet, int $offset, int $length, bool $assoc = false, int $depth = 512, int $options = 0)
+function swoole_substr_json_decode(string $str, int $offset, int $length = 0, bool $associative = false, int $depth = 512, int $flags = 0): mixed
 ```
 
   * **Example**
@@ -213,7 +220,7 @@ Zero-copy PHP unserialization, all parameters are the same as [unserialize](http
 !> Available starting from Swoole version >= `v4.5.6`. For usage scenarios, refer to [Swoole 4.5.6 supports zero-copy JSON or PHP unserialization](https://wenda.swoole.com/detail/107587)
 
 ```php
-function swoole_substr_unserialize(string $packet, int $offset, int $length, array $options= [])
+function swoole_substr_unserialize(string $str, int $offset, int $length = 0, array $options = []): mixed
 ```
 
   * **示例 (Example)**
@@ -227,12 +234,12 @@ var_dump(swoole_substr_unserialize($str, 4, $l));
 ```
 ## swoole_error_log()
 
-Outputs error information to the log. `$level` is the [log level](/consts?id=日志等级).
+Outputs error information to the log. `$level` is the [log level](/consts?id=log-levels).
 
 !> Available in Swoole version >= `v4.5.8`
 
 ```php
-function swoole_error_log(int $level, string $msg)
+function swoole_error_log(int $level, string $msg): void
 ```
 ## swoole_clear_error()
 
@@ -241,7 +248,7 @@ Clear the error on the socket or the error code on the last error.
 !> Available in Swoole version >= `v4.6.0`
 
 ```php
-function swoole_clear_error()
+function swoole_clear_error(): void
 ```
 ## swoole_coroutine_socketpair()
 
@@ -250,14 +257,14 @@ Coroutine version of [socket_create_pair](https://www.php.net/manual/en/function
 !> Swoole version >= `v4.6.0` is required
 
 ```php
-function swoole_coroutine_socketpair(int $domain , int $type , int $protocol): array|bool
+function swoole_coroutine_socketpair(int $domain, int $type, int $protocol): array|false
 ```
 ## swoole_async_set
 
 This function can set options related to asynchronous I/O.
 
 ```php
-function swoole_async_set(array $settings)
+function swoole_async_set(array $settings): bool
 ```
 
 - enable_signalfd: enable or disable the use of `signalfd` feature
@@ -269,7 +276,7 @@ function swoole_async_set(array $settings)
 Write logs with specified level and error code.
 
 ```php
-function swoole_error_log_ex(int $level, int $error, string $msg)
+function swoole_error_log_ex(int $level, int $error, string $msg): void
 ```
 
 !> Available since Swoole version `v4.8.1`
@@ -278,7 +285,69 @@ function swoole_error_log_ex(int $level, int $error, string $msg)
 Ignore error log of specified error code.
 
 ```php
-function swoole_ignore_error(int $error)
+function swoole_ignore_error(int $error): void
 ```
 
 !> Available since Swoole version >= `v4.8.1`
+
+## swoole_hashcode()
+
+```php
+function swoole_hashcode(string $data, int $type = 0): false|int
+```
+
+Compute an integer hash of a string. `$type` selects the Zend hash function (`0`) or the One-at-a-time algorithm (`1`). Other values return `false`.
+
+## swoole_name_resolver_add()
+
+```php
+function swoole_name_resolver_add(Swoole\NameResolver $ns): bool
+```
+
+Register a name resolver. Returns `true` on success or `false` on failure.
+
+## swoole_name_resolver_remove()
+
+```php
+function swoole_name_resolver_remove(Swoole\NameResolver $ns): bool
+```
+
+Pass the same resolver object that was registered. Returns `true` on removal or `false` if the object was not found.
+
+## swoole_name_resolver_lookup()
+
+```php
+Swoole\NameResolver\Context->__construct(int $family = AF_INET, bool $withPort = false)
+```
+
+Create a lookup context and pass it to the lookup function.
+
+```php
+function swoole_name_resolver_lookup(string $name, Swoole\NameResolver\Context $ctx): string
+```
+
+Look up a service name for the requested address family and return a string. The result can include a port when `$withPort` is `true`. An empty `$name` or an embedded null byte raises `ValueError`. Use a separate `Context` for each concurrent lookup. Reusing one that is in use raises `Error`.
+
+## swoole_tracer_prof_begin()
+
+```php
+function swoole_tracer_prof_begin(?array $options = null): bool
+```
+
+Start PHP with `swoole.profile=1`. Returns `true` when profiling starts or `false` if profiling is disabled or already active.
+
+## swoole_tracer_prof_end()
+
+```php
+function swoole_tracer_prof_end(string $output_file): bool
+```
+
+End profiling and write the results to the specified file. Returns `true` on success or `false` if no profile is active or writing fails.
+
+## swoole_tracer_leak_detect()
+
+```php
+function swoole_tracer_leak_detect(int $threshold = 64): void
+```
+
+Set `swoole.leak_detection=1` when starting PHP. Records are grouped by allocation site. `$threshold` is the minimum allocation count to report. This call has no effect when detection is disabled.

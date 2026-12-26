@@ -66,7 +66,7 @@ run(function () {
 In version `4.4.4`, coroutine APIs related to system operations have been moved from the `Swoole\Coroutine` class to the `Swoole\Coroutine\System` class, as a standalone new module. For backward compatibility, alias methods above the `Coroutine` class have been retained.
 
 * For example, `Swoole\Coroutine::sleep` corresponds to `Swoole\Coroutine\System::sleep`
-* For example, `Swoole\Coroutine::fgets` corresponds to `Swoole\Coroutine\System::fgets`
+* For example, `Swoole\Coroutine::readFile` corresponds to `Swoole\Coroutine\System::readFile`
 
 ## Class Short Alias Mapping
 

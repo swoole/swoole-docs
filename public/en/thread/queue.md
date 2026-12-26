@@ -1,83 +1,78 @@
-# Concurrent Queue
+# Thread-safe Queue
 
-Create a concurrent `Queue` structure that can be passed as a thread argument to child threads. Visibility in other threads is ensured when reading and writing. For detailed features, refer to [Concurrent Map](thread/map.md).
+`Thread\Queue` is a shared first-in, first-out queue. Call `push()` to enqueue an item and `pop()` to remove the first item. It supports multiple producers and consumers without random access or iteration.
 
+An internal lock protects each operation. Specify the notification mode in `push()` to wake waiting threads. See [thread data transfer](/thread/transfer) for supported types.
 
-## Usage
-`Thread\Queue` is a first-in, first-out data structure with two core operations:
-- `Queue::push($value)` writes data to the queue
-- `Queue::pop()` extracts data from the head of the queue
+## Example
 
-## Notes
-- `ArrayList` can only append elements and cannot randomly delete or assign values
-
-## Example Code
+Run this as a PHP file. The worker waits for jobs with `pop(-1)`. The main thread sends `0` and `1` followed by the stop marker `false`. A strict comparison keeps job `0` distinct from the stop marker.
 
 ```php
+<?php
 use Swoole\Thread;
 use Swoole\Thread\Queue;
 
 $args = Thread::getArguments();
-$c = 4;
-$n = 128;
-
-if (empty($args)) {
-    $threads = [];
-    $queue = new Queue;
-    for ($i = 0; $i < $c; $i++) {
-        $threads[] = Thread::exec(__FILE__, $i, $queue);
+if ($args !== null) {
+    [$queue] = $args;
+    while (($job = $queue->pop(-1)) !== false) {
+        echo $job, PHP_EOL;
     }
-    while ($n--) {
-        $queue->push(base64_encode(random_bytes(16)), Queue::NOTIFY_ONE);
-        usleep(random_int(10000, 100000));
-    }
-    $n = 4;
-    while ($n--) {
-        $queue->push('', Queue::NOTIFY_ONE);
-    }
-    for ($i = 0; $i < $c; $i++) {
-        $threads[$i]->join();
-    }
-    var_dump($queue->count());
-} else {
-    $queue = $args[1];
-    while (1) {
-        $job = $queue->pop(-1);
-        if (!$job) {
-            break;
-        }
-        var_dump($job);
-    }
+    return;
 }
+
+$queue = new Queue();
+$worker = new Thread(__FILE__, $queue);
+foreach ([0, 1, false] as $job) {
+    $queue->push($job, Queue::NOTIFY_ONE);
+}
+$worker->join();
 ```
+
+## Constants
+
+* `Queue::NOTIFY_ONE` wakes one waiting thread
+* `Queue::NOTIFY_ALL` wakes all waiting threads. Each item can be consumed only once. Send one stop marker per consumer
 
 ## Method List
 
-### Queue::push()
-
-Write data to the queue
+### __construct()
 
 ```php
-function Queue::push(mixed $value, int $notify = 0);
+Swoole\Thread\Queue->__construct()
 ```
 
-- `$value`: The content of the data to be written
-- `$notify`: Whether to notify the threads waiting to read the data. `Queue::NOTIFY_ONE` wakes up one thread, `Queue::NOTIFY_ALL` wakes up all threads
+Create a first-in, first-out queue shared by threads.
 
-
-### Queue::pop()
-
-Extract data from the head of the queue
+### push()
 
 ```php
-function Queue::pop(double $timeout = 0);
+Swoole\Thread\Queue->push(mixed $value, int $notify_which = 0): void
 ```
 
-- `$timeout=0`: Default value, indicates no waiting. When the queue is empty, it returns `NULL` directly
-- `$timeout!=0`: Waits for producers to `push()` data when the queue is empty. If `$timeout` is negative, it means no timeout
+Append an item. A `$notify_which` of `0` sends no notification. Use `Queue::NOTIFY_ONE` to wake one waiting thread or `Queue::NOTIFY_ALL` to wake all waiters. This method returns no value.
 
-### Queue::count()
-Get the number of elements in the queue
+### pop()
 
-### Queue::clean()
-Clear all elements
+```php
+Swoole\Thread\Queue->pop(float $wait = 0): mixed
+```
+
+Remove the first item. On an empty queue, `0` returns `null` immediately, a positive value waits up to that many seconds, and a negative value waits indefinitely. A timed wait that expires returns `null` and sets `SWOOLE_ERROR_NO_PAYLOAD`. If `null` is a valid payload, wrap messages in arrays to distinguish them from an empty queue.
+
+### count()
+
+```php
+Swoole\Thread\Queue->count(): int
+```
+
+Return the current number of queued items.
+
+### clean()
+
+```php
+Swoole\Thread\Queue->clean(): void
+```
+
+Remove all queued items.

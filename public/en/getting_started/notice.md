@@ -3,12 +3,12 @@
 This section will provide a detailed introduction to the differences between coroutine programming and synchronous programming, as well as important points to note.
 ## Notes
 
-* Do not execute `sleep` or other sleep functions in the code, as this will cause the entire process to be blocked; you can use [Co::sleep()](/coroutine/system?id=sleep) in coroutines or use `sleep` after [one-click coroutine transformation](/runtime); reference: [Impact of sleep/usleep](/getting_started/notice?id=sleepusleep的影响)
-* `exit/die` is dangerous and will cause the `Worker` process to exit; reference: [Impact of exit/die functions](/getting_started/notice?id=exitdie函数的影响)
-* You can use `register_shutdown_function` to capture fatal errors and perform some cleanup work when the process exits abnormally; reference: [Capturing fatal errors during Server runtime](/getting_started/notice?id=捕获server运行期致命错误)
-* If exceptions are thrown in PHP code, you must catch exceptions in callback functions with `try/catch` to prevent the worker process from exiting; reference: [Capturing exceptions and errors](/getting_started/notice?id=捕获异常和错误)
+* Do not execute `sleep` or other sleep functions in the code, as this will cause the entire process to be blocked; you can use [Co::sleep()](/coroutine/system?id=sleep) in coroutines or use `sleep` after [one-click coroutine transformation](/runtime); reference: [Impact of sleep/usleep](/getting_started/notice?id=effects-of-sleepusleep)
+* `exit/die` is dangerous and will cause the `Worker` process to exit; reference: [Impact of exit/die functions](/getting_started/notice?id=impact-of-the-exitdie-function)
+* You can use `register_shutdown_function` to capture fatal errors and perform some cleanup work when the process exits abnormally; reference: [Capturing fatal errors during Server runtime](/getting_started/notice?id=capture-server-runtime-fatal-errors)
+* If exceptions are thrown in PHP code, you must catch exceptions in callback functions with `try/catch` to prevent the worker process from exiting; reference: [Capturing exceptions and errors](/getting_started/notice?id=catching-exceptions-and-errors)
 * `set_exception_handler` is not supported; exceptions must be handled using `try/catch`.
-* Workers processes should not share the same `Redis` or `MySQL` client for networking services; the code for creating connections to `Redis/MySQL` can be placed in the `onWorkerStart` callback function. Reference: [Can a single Redis or MySQL connection be shared](/question/use?id=是否可以共用1个redis或mysql连接)
+* Workers processes should not share the same `Redis` or `MySQL` client for networking services; the code for creating connections to `Redis/MySQL` can be placed in the `onWorkerStart` callback function. Reference: [Can a single Redis or MySQL connection be shared](/question/use?id=can-we-share-one-redis-or-mysql-connection)
 ## Coroutine Programming
 
 Use the `Coroutine` feature, please read [coroutine programming notes](/coroutine/notice) carefully.
@@ -269,7 +269,7 @@ $server->start();
 !> In the [onReceive](/server/events?id=onreceive) event, the `sleep` function is executed, causing the `Server` to not receive any client requests for 100 seconds.
 ### Impact of the exit/die function
 
-In `Swoole` programs, using `exit/die` is prohibited. If there are `exit/die` statements in PHP code, the current working [Worker process](/learn?id=worker-process), [Task process](/learn?id=task-worker-process), [User process](/server/methods?id=addprocess), and `Swoole\Process` process will immediately exit.
+In `Swoole` programs, using `exit/die` is prohibited. If there are `exit/die` statements in PHP code, the current working [Worker process](/learn?id=worker-process), [Task process](/learn?id=taskworker-process), [User process](/server/methods?id=addprocess), and `Swoole\Process` process will immediately exit.
 
 Using `exit/die` causes the `Worker` process to exit due to an exception, then the `master` process will restart it, leading to a continuous cycle of processes exiting and restarting, generating a large number of alert logs.
 
@@ -287,7 +287,7 @@ Swoole\Coroutine\run(function () {
 });
 ```
 
-!> `Swoole\ExitException` is directly supported in Swoole `v4.1.0` and above for using PHP `exit` in coroutines and `Server`. In this case, a catchable `Swoole\ExitException` will be automatically thrown by the underlying layer, allowing developers to catch and implement exit logic similar to native PHP. Refer to [Exiting Coroutines](/coroutine/notice?id=exiting-coroutines) for specific usage.
+!> `Swoole\ExitException` is directly supported in Swoole `v4.1.0` and above for using PHP `exit` in coroutines and `Server`. In this case, a catchable `Swoole\ExitException` will be automatically thrown by the underlying layer, allowing developers to catch and implement exit logic similar to native PHP. Refer to [Exiting Coroutines](/coroutine/notice?id=exiting-coroutine) for specific usage.
 
 Handling exceptions is friendlier than using `exit/die` because exceptions are controllable while `exit/die` is not. By using `try/catch` on the outermost layer, you can catch exceptions, only terminating the current task. Worker processes can continue handling new requests, while `exit/die` will cause the process to exit directly, destroying all variables and resources saved in that process. If there are other tasks to be processed within the process, encountering `exit/die` will discard them all.
 ### The Impact of While Loop

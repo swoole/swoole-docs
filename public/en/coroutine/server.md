@@ -1,6 +1,6 @@
 # TCP Server
 
-`Swoole\Coroutine\Server` is a fully [coroutine](/coroutine) class used to create coroutine `TCP` servers, supporting both TCP and [unixSocket](/learn?id=What is IPC) types.
+`Swoole\Coroutine\Server` is a fully [coroutine](/coroutine) class used to create coroutine `TCP` servers, supporting both TCP and [unixSocket](/learn?id=what-is-ipc) types.
 
 Differences from the `Server` module:
 
@@ -29,7 +29,7 @@ Swoole\Coroutine\Server::__construct(string $host, int $port = 0, bool $ssl = fa
 
     * **`int $port`**
       * **Functionality**: The port to listen on. If set to 0, the system will assign a random port.
-      * **Default value**: None
+      * **Default value**: `0`
       * **Other values**: None
 
     * **`bool $ssl`**
@@ -49,7 +49,7 @@ Swoole\Coroutine\Server::__construct(string $host, int $port = 0, bool $ssl = fa
 
       * `0.0.0.0/127.0.0.1`: IPv4 address
       * `::/::1`: IPv6 address
-      * `unix:/tmp/test.sock`: [UnixSocket](/learn?id=什么是IPC) address
+      * `unix:/tmp/test.sock`: [UnixSocket](/learn?id=what-is-ipc) address
 
     * **Exceptions**
 
@@ -59,12 +59,12 @@ Swoole\Coroutine\Server::__construct(string $host, int $port = 0, bool $ssl = fa
 ?> **Set protocol processing parameters.**
 
 ```php
-Swoole\Coroutine\Server->set(array $options);
+Swoole\Coroutine\Server->set(array $setting): void
 ```
 
   * **Configuration Parameters**
 
-    * The parameter `$options` must be a one-dimensional associative indexed array, exactly the same as the configuration items accepted by the [setprotocol](/coroutine_client/socket?id=setprotocol) method.
+    * The parameter `$setting` must be a one-dimensional associative indexed array, exactly the same as the configuration items accepted by the [setprotocol](/coroutine_client/socket?id=setprotocol) method.
 
     !> Parameters must be set before calling the [start()](/coroutine/server?id=start) method.
 
@@ -96,7 +96,7 @@ Swoole\Coroutine\Server->set(array $options);
 !> Must set the handler function before [start()](/coroutine/server?id=start).
 
 ```php
-Swoole\Coroutine\Server->handle(callable $fn);
+Swoole\Coroutine\Server->handle(callable $fn): void
 ```
 
   * **Parameters** 

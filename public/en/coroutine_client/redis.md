@@ -1,5 +1,7 @@
 # Coroutine Redis Client
 
+!> Historical reference. This client was removed in Swoole 6. Use [runtime hooks](/runtime) with phpredis in 6.3.
+
 !> This client is no longer recommended for use. It is recommended to use `Swoole\Runtime::enableCoroutine + phpredis` or `predis` to achieve coroutine support. More information can be found [here](/runtime) on how to make native `PHP` `redis` client coroutine-aware.
 ## Usage Example
 

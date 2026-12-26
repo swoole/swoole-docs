@@ -7,7 +7,7 @@ Swoole 在 v4 版本后内置了 [Library](https://github.com/swoole/library) �
 目前提供了以下工具组件：
 
 - [Coroutine\WaitGroup](https://github.com/swoole/library/blob/master/src/core/Coroutine/WaitGroup.php) 用于等待并发协程任务，[文档](/coroutine/wait_group)
-- [Coroutine\FastCGI](https://github.com/swoole/library/tree/master/src/core/Coroutine/FastCGI) FastCGI 客户端，[文档](/coroutine_client/fastcgi)
+- [FastCGI 迁移说明](/coroutine_client/fastcgi)
 - [Coroutine\Server](https://github.com/swoole/library/blob/master/src/core/Coroutine/Server.php) 协程 Server，[文档](/coroutine/server)
 - [Coroutine\Barrier](https://github.com/swoole/library/blob/master/src/core/Coroutine/Barrier.php) 协程屏障，[文档](/coroutine/barrier)
 

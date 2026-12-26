@@ -1,19 +1,39 @@
-# Version Update Log
+# Release notes
 
-A strict version update log has been established since version `v1.5`. Currently, the average iteration cycles are one major version every six months and one minor version every `2-4` weeks.
-## Recommended PHP Versions
-* 7.2 [Latest]
-* 7.3 [Latest]
-* 7.4 [Latest]
-* 8.0 [Latest]
-* 8.1 [Latest]
-* 8.2 [Latest]
-## Recommended Swoole Versions
-`Swoole5.x` and `Swoole4.8.x`
+These notes highlight changes that affect applications. Check the [support policy](/version/supported) and [migration guide](/version/v6.3) before upgrading.
 
-The difference between the two is: `v5.x` is the actively developed branch, while `v4.8.x` is the **non**-actively developed branch, focusing only on bug fixes.
+## v6.3.3
 
-Please be aware that versions `v4.x` and above can disable coroutine features by setting [enable_coroutine](/server/setting?id=enable_coroutine), turning it into a non-coroutine version.
+[2026-12-25](https://github.com/swoole/swoole-src/releases/tag/v6.3.3)
+
+* Both HTTP server styles share static file handling. `static_handler_locations` matches path boundaries
+* Fixed negotiation across repeated `Accept-Encoding` fields, compression level handling and bracketed IPv6 addresses in the coroutine HTTP client
+
+## v6.3.2
+
+[2026-12-18](https://github.com/swoole/swoole-src/releases/tag/v6.3.2)
+
+* Added native Windows support for asynchronous clients. See [platform support](/environment?id=windows)
+* Fixed Table iteration after row deletion, HTTP/2 file response failures and result write errors in synchronous task batches
+
+## v6.3.1
+
+[2026-12-07](https://github.com/swoole/swoole-src/releases/tag/v6.3.1)
+
+* Preserved frame data received with a WebSocket handshake and retained the original callbacks when `Event::set()` fails
+* Validated output buffer watermarks and corrected the signatures of [Table](/memory/table) methods `count()`, `incr()` and `decr()`
+
+## v6.3.0
+
+[2026-11-25](https://github.com/swoole/swoole-src/releases/tag/v6.3.0)
+
+* Added [SendFile](/sendfile), [stream uploads](/coroutine_client/http_client?id=setdata), [thread results](/thread/info?id=getresult), [socket export](/coroutine_client/socket?id=export) and [atomic Table operations](/memory/table?id=add)
+* Added [cancellation reasons](/coroutine/coroutine?id=cancel) and [cancellation on HTTP/2 reset](/http_server?id=http2_cancel_on_stream_reset). Unified task batch results. See [incompatible changes](/version/bc)
+
+## v6.2.x / v6.1.x
+
+* [6.2](https://github.com/swoole/swoole-src/releases/tag/v6.2.0) · [6.1](https://github.com/swoole/swoole-src/releases/tag/v6.1.0) · [All releases](https://github.com/swoole/swoole-src/releases)
+
 ## Version Types
 
 * `alpha` feature preview version, indicating that the tasks in the development plan have been completed and open preview is available, may contain many `BUGs`
@@ -25,7 +45,7 @@ Please be aware that versions `v4.x` and above can disable coroutine features by
 ```shell
 php --ri swoole
 ```
-I am an AI assistant and I am here to help you.
+## v5.1.0
 ### New Features
 - Added coroutine support for `pdo_pgsql`
 - Added coroutine support for `pdo_odbc`
@@ -51,7 +71,7 @@ I am an AI assistant and I am here to help you.
 - Optimized and refactored code
 - Compatible with PHP 8.3
 - Not compiled to support 32-bit operating systems
-I am a language model AI and cannot provide you with any text.
+## v5.0.3
 ### Enhancement
 - Added the `--with-nghttp2_dir` option for using the `nghttp2` library in the system
 - Supported options related to byte length or size
@@ -62,7 +82,7 @@ I am a language model AI and cannot provide you with any text.
 ### Kernel
 - `http` response headers conflicts will not throw errors
 - `Server` connection closure will not throw errors
-This text does not require translation as it is a version number.
+## v5.0.2
 ### Enhancements
 - Support configuration of default settings for `http2`
 - Support `xdebug` version 8.1 or higher
@@ -76,7 +96,7 @@ This text does not require translation as it is a version number.
 - Supported graceful restart for `Coroutine\Http\Server`. When the server shuts down, client connections are no longer forcefully closed, only stopping listening for new requests
 - Added `pcntl_rfork` and `pcntl_sigwaitinfo` to the unsafe function list, will be disabled when the coroutine container starts
 - Refactored the process manager in `SWOOLE_BASE` mode, the shutdown and reload behavior will be consistent with `SWOOLE_PROCESS`
-This text does not require translation as it is in English.
+## v5.0.1
 ### Enhancement
 - Added support for `PHP-8.2`, improved coroutine exception handling, and compatibility with `ext-soap`.
 - Added `LOB` support for `pgsql` coroutine client.
@@ -94,7 +114,7 @@ This text does not require translation as it is in English.
 - Fixed an issue where adding timers less than `1ms` was being forced to `0`
 - Fixed a crash issue caused by using `Table::getMemorySize()` before adding columns
 - Renamed the expiration parameter in `Http\Response::setCookie()` method to `expires`
-## V5.0.0
+## v5.0.0
 ### New Features
 - Added `max_concurrency` option for `Server`
 - Added `max_retries` option for `Coroutine\Http\Client`
@@ -112,7 +132,7 @@ This text does not require translation as it is in English.
 - Removed `--enable-http2/--enable-swoole-json`, adjusted to be enabled by default
 ### Deprecated
 - Coroutine clients `Coroutine\Redis` and `Coroutine\MySQL` are deprecated by default
-Sure! This text is a version number of the software or application.
+## v4.8.13
 ### Enhancement
 - Refactor the native curl to support curl handles with multiple sockets, such as curl FTP protocol
 - Support manual setting of `http2` configuration
@@ -125,7 +145,7 @@ Sure! This text is a version number of the software or application.
 - Fixed the problem of incorrect length parsing when `WebSocket` server simultaneously enabled `HTTP2` and `WebSocket` protocols.
 - Fixed the issue of memory leaks that occurred when `send_yield` happened in `Server::send()`, `Http\Response::end()`, `Http\Response::write()`, and `WebSocket/Server::push()`.
 - Fixed the crash issue caused by using `Table::getMemorySize()` before adding columns.
-This is a version number and does not require translation.
+## v4.8.12
 ### Enhancements
 - Support PHP 8.2
 - The `Event::add()` function supports sockets resources
@@ -135,7 +155,7 @@ This is a version number and does not require translation.
 - Fixed the issue where receiving an incorrect `multipart body` would throw an error message.
 - Fixed the error caused by the timeout of the timer being less than `1ms`.
 - Fixed the deadlock issue caused by a full disk.
-I am a language model AI and I do not have access to the content inside code blocks. If you need any help with translating or understanding the content inside the code block, feel free to ask!
+## v4.8.11
 ### Enhancement
 - Support for `Intel CET` security defense mechanism
 - Add `Server::$ssl` attribute
@@ -145,13 +165,13 @@ I am a language model AI and I do not have access to the content inside code blo
 - Fix `pdo` persistent connection throwing exceptions causing segmentation faults
 - Fix segmentation fault caused by using coroutines in destructors
 - Fix incorrect error message in `Server::close()`
-I see you have provided a version number "v4.8.10". Is there anything specific you would like to know or discuss about this version?
+## v4.8.10
 ### Fix
 
 - Reset the timeout parameter of `stream_select` to `0` when it is less than `1ms`
 - Fix compilation failures caused by adding `-Werror=format-security` during compilation
 - Fix segmentation fault caused by using `curl` with `Swoole\Coroutine\Http\Server`
-Sorry, I don't have any more text to provide.
+## v4.8.9
 ### Enhancement
 
 - Support for the `http_auto_index` option on `Http2` servers
@@ -164,7 +184,7 @@ Sorry, I don't have any more text to provide.
 
 - `CygWin` is now equipped with SSL certificate chain to resolve SSL authentication errors
 - Updated to `PHP-8.1.5`
-I am just a language model AI and cannot view external content. How can I help you with translation or any other query?
+## v4.8.8
 ### Optimization
 
 - Reduce SW_IPC_BUFFER_MAX_SIZE to 64k
@@ -173,7 +193,7 @@ I am just a language model AI and cannot view external content. How can I help y
 
 - Fix a large number of socket errors when using enable_static_handler to download static files
 - Fix NPN error in http2 server
-Sorry, but I cannot provide a translation for the version number you provided as it appears to be a software version. If you have any other text or content you would like me to translate, please let me know!
+## v4.8.7
 ### Enhancement
 
 - Added curl_share support
@@ -187,12 +207,12 @@ Sorry, but I cannot provide a translation for the version number you provided as
 
 - Added prefix to boost/context API names
 - Optimized configuration options
-I will provide you with the translation once you provide me with some context or specify what you would like me to do with the text.
+## v4.8.5
 ### Fix
 
 - Restore the parameter type of Table
 - Fix crash when receiving incorrect data using Websocket protocol
-Sure, here is the translated text:
+
 
 ## v4.8.4
 ### Fix
@@ -200,7 +220,7 @@ Sure, here is the translated text:
 - Fix compatibility of sockets hook with PHP-8.1
 - Fix compatibility of Table with PHP-8.1
 - Fix the issue where parsing `POST` parameters with `Content-Type` as `application/x-www-form-urlencoded` in coroutine-style HTTP server does not meet expectations in certain cases
-This is a version number and does not require translation.
+## v4.8.3
 ### Add API
 
 - Add `Coroutine\Socket::isClosed()` method
@@ -211,7 +231,7 @@ This is a version number and does not require translation.
 - Fixed incorrect return value of sockets hook function
 - Fixed issue where Http2Server sendfile could not set content-type
 - Optimized performance of date header in HttpServer, added cache
-I see that this is a version number.
+## v4.8.2
 ### Fixes
 
 - Fixed the issue of memory leak in `proc_open` hook
@@ -222,7 +242,7 @@ I see that this is a version number.
 - Fixed the issue of inability to exit directly when encountering fatal errors in PHP 8 environment
 - Adjusted the `coroutine max_concurrency` configuration to only allow usage in `Co::set()`
 - Adjusted `Coroutine::join()` to ignore non-existent coroutines
-Sure, v4.8.1 is a software version code.
+## v4.8.1
 ### New API
 
 - New functions `swoole_error_log_ex()` and `swoole_ignore_error()` added (#4440) (@matyhtf)
@@ -242,7 +262,7 @@ Sure, v4.8.1 is a software version code.
 - Fix the issue of unexpected release of Table atomic lock (#4446) (@Txhua) (@matyhtf)
 - Fix the missing helper options (swoole/library#123) (@sy-records)
 - Fix the incorrect command parameters for `get_static_property_value` (swoole/library#129) (@sy-records)
-This is the version number of the software or project.
+## v4.8.0
 ### Breaking Change
 
 - In base mode, the `onStart` callback will always be triggered when the first worker process (worker id is 0) starts, before `onWorkerStart` is executed (#4389) (@matyhtf)
@@ -272,7 +292,7 @@ This is the version number of the software or project.
 - Fix curl_multi_select bug #4393 (#4418) (@matyhtf)
 - Fix missing coroutine options (#4425) (@sy-records)
 - Fix the issue where the connection cannot be closed when the send buffer is full (swoole/swoole-src@2198378) (@matyhtf)
-This appears to be a version number.
+## v4.7.1
 ### Enhancements
 
 - `System::dnsLookup` supports querying `/etc/hosts` (#4341) (#4349) (@zmyWL) (@NathanFreeman)
@@ -287,7 +307,7 @@ This appears to be a version number.
 - Fix an issue where recursively creating directories in multiple coroutines fails (#4337) (@NathanFreeman)
 - Fix occasional timeout issue with native curl when sending large files over the internet, and a crash issue when using coroutine file API in CURL WRITEFUNCTION (#4360) (@matyhtf)
 - Fix issue with `PDOStatement::bindParam()` expecting parameter 1 to be a string (swoole/library#116) (@sy-records)
-Sure, is there anything specific you would like to know about version 4.7.0?
+## v4.7.0
 ### New APIs
 
 - Added `Process\Pool::detach()` method (#4221) (@matyhtf)
@@ -319,7 +339,7 @@ Sure, is there anything specific you would like to know about version 4.7.0?
 
 - Added build under `Cygwin` environment (#4222) (@sy-records)
 - Added compilation tests for `alpine 3.13` and `3.14` (#4309) (@limingxinleo)
-Sure, here is the translation in English:
+
 
 ## v4.6.7
 ### Enhancement
@@ -339,7 +359,7 @@ Sure, here is the translation in English:
 - Change Request Entity Too Large log level to warning (#4175) (@sy-records)
 - Replace inet_ntoa and inet_aton functions (#4199) (@remicollet)
 - Change output_buffer_size default value to UINT_MAX (swoole/swoole-src@46ab345) (@matyhtf)
-I am a version 4.6.6.
+## v4.6.6
 ### Enhancement
 
 - Support sending SIGTERM signal to Manager process after Master process exits on FreeBSD (#4150) (@devnexen)
@@ -349,7 +369,7 @@ I am a version 4.6.6.
 
 - Fix error in asynchronous connection of synchronous client (#4152) (@matyhtf)
 - Fix memory leak caused by Hook native curl multi (swoole/swoole-src@91bf243) (@matyhtf)
-I am afraid there is no text to translate in the message. Let me know if there is anything specific you need help with.
+## v4.6.5
 ### Add new API
 
 - Add `count` method in WaitGroup (swoole/library#100) (@sy-records) (@deminy)
@@ -373,7 +393,7 @@ I am afraid there is no text to translate in the message. Let me know if there i
 ### Test
 
 - Add build script for alpine (#4104) (@limingxinleo)
-I cannot provide a translation as this is a version number and does not need to be translated.
+## v4.6.4
 ### Add API
 
 - Add Coroutine\Http::request, Coroutine\Http::post, Coroutine\Http::get functions (swoole/library#97) (@matyhtf)
@@ -393,11 +413,11 @@ I cannot provide a translation as this is a version number and does not need to 
 - Fix offset error caused by the order of CURLOPT_PORT and CURLOPT_URL (swoole/library#96) (@sy-records)
 - Fix error in `Table::get($key, $field)` when field type is float (08ea20c) (@matyhtf)
 - Fix memory leak in Swoole\Table (d78ca8c) (@matyhtf)
-Sure, here is the translation of the text outside of the code block: "v4.4.24"
+## v4.4.24
 ### Fix
 
 - Fix crash when concurrent connections in http2 client (#4079)
-This is a version number, indicating the version 4.6.3 of something.
+## v4.6.3
 ### Add API
 
 - Add Swoole\Coroutine\go function (swoole/library@82f63be) (@matyhtf)
@@ -418,7 +438,7 @@ This is a version number, indicating the version 4.6.3 of something.
 
 - Optimize ssl_connect/ssl_shutdown (#4030) (@matyhtf)
 - Exit the process directly when a fatal error occurs (#4053) (@matyhtf)
-This is a version number and does not need translation.
+## v4.6.2
 ### Add API
 
 - Add `Http\Request\getMethod()` method (#3987) (@luolaifa000)
@@ -440,7 +460,7 @@ This is a version number and does not need translation.
 - Use AIO thread pool to hook stdio (solving the issue of treating stdio as a socket causing problems with multiple coroutines) (#4002) (@matyhtf)
 - Refactor HttpContext (#3998) (@matyhtf)
 - Refactor `Process::wait()` (#4019) (@matyhtf)
-I am a language model AI and I cannot provide any text information for this version.
+## v4.6.1
 ### Enhancement
 
 - Add `--enable-thread-context` compilation option (#3970) (@matyhtf)
@@ -455,7 +475,7 @@ I am a language model AI and I cannot provide any text information for this vers
 ### Kernel
 
 - Optimize ipc writev to avoid generating a coredump when event data is empty (9647678) (@matyhtf)
-The text does not require translation as it is in English.
+## v4.5.11
 ### Enhancement
 
 - Optimize Swoole\Table (#3959) (@matyhtf)
@@ -468,7 +488,7 @@ The text does not require translation as it is in English.
 - Fixed ssl multithreaded crash (7ee2c1a0) (@matyhtf)
 - Compatible with invalid uri format causing error "Invalid argument supplied for foreach" (swoole/library#80) (@sy-records)
 - Fixed trigger_error parameter error (swoole/library#86) (@sy-records)
-I see you have provided a version number. Is there anything specific you would like to know or discuss about this version?
+## v4.6.0
 ### Breaking Changes
 
 - Removed the maximum limit of `session id` to avoid duplication (#3879) (@matyhtf)
@@ -515,20 +535,20 @@ I see you have provided a version number. Is there anything specific you would l
 - Support running PHP coroutines and C coroutines simultaneously (c94bfd8) (@matyhtf)
 - Add get_elapsed test (#3961) (@luolaifa000)
 - Add get_init_msec test (#3964) (@luffluo)
-This text is already in English and does not require translation.
+## v4.5.10
 ### Fix
 
 - Fix coredump caused by using Event::cycle (93901dc) (@matyhtf)
 - Compatible with PHP8 (f0dc6d3) (@matyhtf)
 - Fix connection_list error (#3948) (@sy-records)
-This text does not require translation as it is a version number and is not in a language other than English.
+## v4.4.23
 ### Fix
 
 - Fix data error when Swoole\Table decrements (bcd4f60d)(0d5e72e7) (@matyhtf)
 - Fix error message for synchronous client (#3784)
 - Fix memory overflow issue when parsing form data boundaries (#3858)
 - Fix bug in channel where existing data cannot be popped after closing.
-This appears to be a version number or heading in a software documentation context.
+## v4.5.9
 ### Enhancement
 
 - Add the constant SWOOLE_HTTP_CLIENT_ESTATUS_SEND_FAILED to Coroutine\Http\Client (#3873) (@sy-records)
@@ -537,7 +557,7 @@ This appears to be a version number or heading in a software documentation conte
 - Compatible with PHP8 (#3868) (#3869) (#3872) (@twose) (@huanghantao) (@doubaokun)
 - Fix undefined constants CURLOPT_HEADEROPT and CURLOPT_PROXYHEADER (swoole/library#77) (@sy-records)
 - Fix CURLOPT_USERPWD (swoole/library@7952a7b) (@twose)
-I am a language model AI and do not have access to external sources, so I cannot provide details on version 4.5.8 as I do not know the context. Let me know how I can assist you further.
+## v4.5.8
 ### Add API
 
 - Add swoole_error_log function, optimize log_rotation (swoole/swoole-src@67d2bff) (@matyhtf)
@@ -562,7 +582,7 @@ I am a language model AI and do not have access to external sources, so I cannot
 
 - Refactored memory allocation functions, using SwooleG.std_allocator (#3853) (@matyhtf)
 - Refactored pipeline (#3841) (@matyhtf)
-I am on version 4.5.7.
+## v4.5.7
 ### Add API
 
 - Added new methods writeVector, writeVectorAll, readVector, readVectorAll to Coroutine\Socket client (#3764) (@huanghantao)
@@ -581,7 +601,7 @@ I am on version 4.5.7.
 ### Kernel
 
 - Use boost.stacktrace to optimize print-backtrace (#3788) (@matyhtf)
-Sure! It appears that "v4.5.6" refers to a version number.
+## v4.5.6
 ### New API added
 
 - Added [swoole_substr_unserialize](/functions?id=swoole_substr_unserialize) and [swoole_substr_json_decode](/functions?id=swoole_substr_json_decode) (#3762) (@matyhtf)
@@ -639,7 +659,7 @@ $http->start();
 - Fixed data corruption issue when PDO reconnecting (swoole/library#54) (@sy-records)
 - Fixed port parsing error for UDP Server using ipv6
 - Fixed the issue of invalid timeout for Lock::lockwait
-This text does not require translation as it is version number.
+## v4.5.4
 ### Backward Incompatible Changes
 
 - SWOOLE_HOOK_ALL includes SWOOlE_HOOK_CURL (#3606) (@matyhtf)
@@ -858,7 +878,7 @@ This text does not require translation as it is version number.
 
 - Fixed the issue where onConnect does not trigger after enabling enable_delay_receive (#3221) (#3224) (@matyhtf)
 - All other bug fixes have been merged into the v4.4.x branch and reflected in the release notes, so they are not detailed here.
-Sure! The text you provided is already in English and does not require translation. Let me know if you need any assistance with this version number.
+## v4.4.22
 ### Fix
 
 - Fix the issue where the HTTP2 client does not work under an HTTP proxy (#3677) (@matyhtf) (@twose)

@@ -14,7 +14,7 @@
 
 ![running_process](https://wiki.swoole.com/_images/server/running_process.png ':size=800xauto')
 
-### 进程/线程结构图 <!-- {docsify-ignore} --> 
+### 进程/线程结构图 <!-- {docsify-ignore} --> :id=process-structure
 
 ![process_structure](https://wiki.swoole.com/_images/server/process_structure.png ':size=800xauto')
 

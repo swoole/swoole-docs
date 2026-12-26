@@ -70,7 +70,7 @@ coroutine cid:[2]
 遍历当前进程内的所有协程，并打印调用栈。
 
 ```php
-Swoole\Coroutine::listCoroutines(): Swoole\Coroitine\Iterator
+Swoole\Coroutine::listCoroutines(): Swoole\Coroutine\Iterator
 ```
 
 !> 需要`4.1.0`或更高版本

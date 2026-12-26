@@ -35,7 +35,7 @@ run(function () {
 Constructor method.
 
 ```php
-Swoole\Coroutine\Http2\Client::__construct(string $host, int $port, bool $open_ssl = false): void
+Swoole\Coroutine\Http2\Client->__construct(string $host, int $port = 80, bool $open_ssl = false)
 ```
 
   * **Parameters**
@@ -58,13 +58,13 @@ Swoole\Coroutine\Http2\Client::__construct(string $host, int $port, bool $open_s
   * **Note**
 
     !> - If you need to request external URLs, please adjust the `timeout` to a larger value, refer to [client timeout rules](/coroutine_client/init?id=timeout-rules)  
-    - `$ssl` depends on `openssl` and must be enabled when compiling `Swoole` [--enable-openssl](/environment?id=compilation-options)
+    Swoole 6.3 includes OpenSSL support by default.
 ### set()
 
 Set client parameters, for other detailed configuration items, please refer to [Swoole\Client::set](/client?id=configuration) configuration options
 
 ```php
-Swoole\Coroutine\Http2\Client->set(array $options): void
+Swoole\Coroutine\Http2\Client->set(array $settings): bool
 ```
 ### connect()
 
@@ -85,8 +85,10 @@ Swoole\Coroutine\Http2\Client->connect(): bool
 Get the flow status.
 
 ```php
-Swoole\Coroutine\Http2\Client->stats([$key]): array|bool
+Swoole\Coroutine\Http2\Client->stats(string $key = ''): array|int
 ```
+
+Omit the key for all statistics. `local_settings` and `remote_settings` return arrays. `active_stream_num`, `current_stream_id` and `last_stream_id` return integers.
 
   * **Example**
 
@@ -142,12 +144,12 @@ Swoole\Coroutine\Http2\Client->send(Swoole\Http2\Request $request): int|false
 Send more data frames to the server, you can call write multiple times to write data frames to the same stream.
 
 ```php
-Swoole\Coroutine\Http2\Client->write(int $streamId, mixed $data, bool $end = false): bool
+Swoole\Coroutine\Http2\Client->write(int $stream_id, mixed $data, bool $end_stream = false): bool
 ```
 
   * **Parameters** 
 
-    * **`int $streamId`**
+    * **`int $stream_id`**
       * **Description**: Stream ID returned by the `send` method
       * **Default Value**: None
       * **Other Values**: None
@@ -157,7 +159,7 @@ Swoole\Coroutine\Http2\Client->write(int $streamId, mixed $data, bool $end = fal
       * **Default Value**: None
       * **Other Values**: None
 
-    * **`bool $end`**
+    * **`bool $end_stream`**
       * **Description**: Whether to close the stream
       * **Default Value**: `false`
       * **Other Values**: `true`
@@ -198,13 +200,18 @@ run(function () {
 Once a data frame with `end` set to `true` is sent, the stream will be closed, and you cannot call `write` to send more data to this stream.
 ### recv()
 
+?> Since `v6.3.0` use `$resp->trailers` for the trailing HEADERS fields alone. It is `null` when none arrive. `$resp->headers` continues to expose the combined fields.
+
+
 Receives a request.
 
 !> Calling this method will trigger [coroutine scheduling](/coroutine?id=coroutine-scheduling)
 
 ```php
-Swoole\Coroutine\Http2\Client->recv(float $timeout): Swoole\Http2\Response;
+Swoole\Coroutine\Http2\Client->recv(float $timeout = 0): Swoole\Http2\Response|false
 ```
+
+Returns `false` on timeout or read failure. Check the result before accessing response properties.
 
   * **Parameters** 
 
@@ -227,21 +234,23 @@ var_dump($resp->set_cookie_headers); // Raw COOKIE information returned by the s
 var_dump($resp->data); // Response body sent by the server
 ```
 
-!> Prior to Swoole version < [v4.0.4](/version/bc?id=_404), the `data` attribute was `body`; and prior to Swoole version < [v4.0.3](/version/bc?id=_403), `headers` and `cookies` were in singular form.
+!> Prior to Swoole version < [v4.0.4](/version/bc?id=v404), the `data` attribute was `body`; and prior to Swoole version < [v4.0.3](/version/bc?id=v403), `headers` and `cookies` were in singular form.
 ### read()
 
 Similar to `recv()`, the difference is that for responses of `pipeline` type, `read` allows to read data in multiple times. Each time reading a part of the content to save memory or to quickly receive push information, while `recv` always concatenates all frames into a complete response before returning.
 
-!> Calling this method will result in [coroutine scheduling](/coroutine?id=Coroutine_Scheduling)
+!> Calling this method will result in [coroutine scheduling](/coroutine?id=coroutine-scheduling)
 
 ```php
-Swoole\Coroutine\Http2\Client->read(float $timeout): Swoole\Http2\Response;
+Swoole\Coroutine\Http2\Client->read(float $timeout = 0): Swoole\Http2\Response|false
 ```
+
+Returns `false` on timeout or read failure. Check the result before accessing response properties.
 
   * **Parameters**
 
     * **`float $timeout`**
-      * **Function**: Set the timeout period, refer to [client timeout rules](/coroutine_client/init?id=Timeout_Rules)
+      * **Function**: Set the timeout period, refer to [client timeout rules](/coroutine_client/init?id=timeout-rules)
       * **Unit**: Seconds [Supports floating point numbers, such as `1.5` representing `1s` + `500ms`]
       * **Default Value**: None
       * **Other Values**: None
@@ -254,7 +263,7 @@ Swoole\Coroutine\Http2\Client->read(float $timeout): Swoole\Http2\Response;
 The GOAWAY frame is used to initiate connection closure or send a signal of a severe error state.
 
 ```php
-Swoole\Coroutine\Http2\Client->goaway(int $error_code = SWOOLE_HTTP2_ERROR_NO_ERROR, string $debug_data): bool
+Swoole\Coroutine\Http2\Client->goaway(int $error_code = SWOOLE_HTTP2_ERROR_NO_ERROR, string $debug_data = ''): bool
 ```
 ### ping()
 

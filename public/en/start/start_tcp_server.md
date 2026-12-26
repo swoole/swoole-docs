@@ -61,4 +61,4 @@ Server: hello
 
 ## TCP Data Packet Boundary Issue
 
-Refer to [TCP Data Packet Boundary Issue](/learn?id=tcp数据包边界问题).
+Refer to [TCP Data Packet Boundary Issue](/learn?id=tcp-packet-boundary-issue).

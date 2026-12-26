@@ -13,6 +13,7 @@
     "docsify-cli": "^4.4.4"
   },
   "scripts": {
+    "check": "node bin/check-docs.js",
     "dev": "cd public && npx docsify start .",
     "build": "cd public && { echo 'web working directory: '$(pwd) ; } && { test -f _sidebar.md && rm -f _sidebar.md ; } && npx docsify generate . ",
     "authors": "git log --format=\"%aN <%aE>\" | sort -u"

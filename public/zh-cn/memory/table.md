@@ -79,17 +79,17 @@ Swoole\Table->memorySize;
 创建内存表。
 
 ```php
-Swoole\Table::__construct(int $size, float $conflict_proportion = 0.2);
+Swoole\Table->__construct(int $table_size, float $conflict_proportion = 0.2)
 ```
 
   * **参数** 
 
-    * **`int $size`**
+    * **`int $table_size`**
       * **功能**：指定表格的最大行数
       * **默认值**：无
       * **其它值**：无
 
-      !> 由于`Table`底层是建立在共享内存之上，所以无法动态扩容。所以`$size`必须在创建前自己计算设置好，`Table`能存储的最大行数与`$size`正相关，但不完全一致，如`$size`为`1024`实际可存储的行数**小于**`1024`，如果`$size`过大，机器内存不足`Table`会创建失败。  
+      !> 由于`Table`底层是建立在共享内存之上，所以无法动态扩容。所以`$table_size`必须在创建前自己计算设置好，`Table`能存储的最大行数与`$table_size`正相关，但不完全一致，如`$table_size`为`1024`实际可存储的行数**小于**`1024`，如果`$table_size`过大，机器内存不足`Table`会创建失败。
 
     * **`float $conflict_proportion`**
       * **功能**：哈希冲突的最大比例
@@ -98,9 +98,9 @@ Swoole\Table::__construct(int $size, float $conflict_proportion = 0.2);
 
   * **容量计算**
 
-      * 如果`$size`不是为`2`的`N`次方，如`1024`、`8192`、`65536`等，底层会自动调整为接近的一个数字，如果小于`1024`则默认成`1024`，即`1024`是最小值。从`v4.4.6`版本开始最小值为`64`。
-      * `Table`占用的内存总数为 (`HashTable结构体长度` + `KEY长度64字节` + `$size值`) * (`1 + $conflict_proportion值作为hash冲突`) * (`列尺寸`)。
-      * 如果你的数据`Key`和Hash冲突率超过`20%`，预留的冲突内存块容量不足，`set`新的数据就会报`Unable to allocate memory`错误，并返回`false`，存储失败，此时需要调大`$size`值并重启服务。
+      * 如果`$table_size`不是为`2`的`N`次方，如`1024`、`8192`、`65536`等，底层会自动调整为接近的一个数字，如果小于`1024`则默认成`1024`，即`1024`是最小值。从`v4.4.6`版本开始最小值为`64`。
+      * `Table`占用的内存总数为 (`HashTable结构体长度` + `KEY长度64字节` + `$table_size值`) * (`1 + $conflict_proportion值作为hash冲突`) * (`列尺寸`)。
+      * 如果你的数据`Key`和Hash冲突率超过`20%`，预留的冲突内存块容量不足，`set`新的数据就会报`Unable to allocate memory`错误，并返回`false`，存储失败，此时需要调大`$table_size`值并重启服务。
       * 在内存足够的情况下尽量将此值设置的大一些。
 
 ### column()
@@ -108,7 +108,7 @@ Swoole\Table::__construct(int $size, float $conflict_proportion = 0.2);
 内存表增加一列。
 
 ```php
-Swoole\Table->column(string $name, int $type, int $size = 0);
+Swoole\Table->column(string $name, int $type, int $size = 0): bool
 ```
 
   * **参数** 
@@ -358,70 +358,26 @@ do {
 
 ### incr()
 
-原子自增操作。
+原子增加指定数值列，步长默认为 `1`。行不存在时从 `0` 开始。按列类型返回更新后的整数或浮点数，失败返回 `false`。用 `=== false` 区分失败和结果为零的情况。
 
 ```php
-Swoole\Table->incr(string $key, string $column, mixed $incrby = 1): int
+Swoole\Table->incr(string $key, string $column, mixed $incrby = 1): false|float|int
 ```
-
-  * **参数** 
-
-    * **`string $key`**
-      * **功能**：数据的`key`【如果`$key`对应的行不存在，默认列的值为`0`】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`string $column`**
-      * **功能**：指定列名【仅支持浮点型和整型字段】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`string $incrby`**
-      * **功能**：增量 【如果列为`int`，`$incrby`必须为`int`型，如果列为`float`型，`$incrby`必须为`float`类型】
-      * **默认值**：`1`
-      * **其它值**：无
-
-  * **返回值**
-
-    返回最终的结果数值
 
 ### decr()
 
-原子自减操作。
+原子减少指定数值列，步长默认为 `1`。行不存在时从 `0` 开始。按列类型返回更新后的整数或浮点数，失败返回 `false`。用 `=== false` 区分失败和结果为零的情况。
 
 ```php
-Swoole\Table->decr(string $key, string $column, mixed $decrby = 1): int
+Swoole\Table->decr(string $key, string $column, mixed $incrby = 1): false|float|int
 ```
-
-  * **参数** 
-
-    * **`string $key`**
-      * **功能**：数据的`key`【如果`$key`对应的行不存在，默认列的值为`0`】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`string $column`**
-      * **功能**：指定列名【仅支持浮点型和整型字段】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`string $decrby`**
-      * **功能**：增量 【如果列为`int`，`$decrby`必须为`int`型，如果列为`float`型，`$decrby`必须为`float`类型】
-      * **默认值**：`1`
-      * **其它值**：无
-
-  * **返回值**
-
-    返回最终的结果数值
-
-    !> 数值为`0`时递减会变成负数
 
 ### get()
 
 获取一行数据。
 
 ```php
-Swoole\Table->get(string $key, string $field = null): array|false
+Swoole\Table->get(string $key, ?string $field = null): array|false|string|float|int
 ```
 
   * **参数** 
@@ -433,7 +389,7 @@ Swoole\Table->get(string $key, string $field = null): array|false
 
     * **`string $field`**
       * **功能**：当指定了`$field`时仅返回该字段的值，而不是整个记录
-      * **默认值**：无
+      * **默认值**：`null`
       * **其它值**：无
       
   * **返回值**
@@ -494,10 +450,10 @@ Swoole\Table->exist(string $key): bool
 
 ### count()
 
-返回table中存在的条目数。
+默认返回当前行数。传入 `COUNT_RECURSIVE` 返回行数乘以列数。`v6.3.1` 起反射签名包含可选的 `$mode`。
 
 ```php
-Swoole\Table->count(): int
+Swoole\Table->count(int $mode = 0): int
 ```
 
 ### del()
@@ -546,47 +502,55 @@ Swoole\Table->cmpdel(string $key, array $expected): bool
 $table->cmpdel('user:1', ['version' => 3]);
 ```
 
+### getSize()
+
+```php
+Swoole\Table->getSize(): int
+Swoole\Table->getMemorySize(): int
+```
+
+分别返回表容量和占用的内存字节数。查询当前行数使用 `count()`。
+
+### destroy()
+
+```php
+Swoole\Table->destroy(): bool
+```
+
+销毁共享内存表，成功返回 `true`，失败返回 `false`。确保其他进程不再访问该表。
+
 ### stats()
 
 获取 `Swoole\Table` 状态。
 
 ```php
-Swoole\Table->stats(): array
+Swoole\Table->stats(): false|array
 ```
 
 !> Swoole版本 >= `v4.8.0` 可用
 
-## 助手函数 :id=swoole_table
+## 迁移 swoole_table() :id=swoole_table
 
-方便用户快速创建一个`Swoole\Table`。
-
-```php
-function swoole_table(int $size, string $fields): Swoole\Table
-```
-
-!> Swoole版本 >= `v4.6.0` 可用。`$fields`格式为`foo:i/foo:s:num/foo:f`
-
-| 短名 | 长名   | 类型               |
-| ---- | ------ | ------------------ |
-| i    | int    | Table::TYPE_INT    |
-| s    | string | Table::TYPE_STRING |
-| f    | float  | Table::TYPE_FLOAT  |
-
-示例：
+6.3.3 不提供 `swoole_table()` 助手函数。请在调用 `create()` 前逐列声明类型和长度。例如，原来的 `fd:int, reactor_id:i, data:s:64` 可以写成以下形式。
 
 ```php
-$table = swoole_table(1024, 'fd:int, reactor_id:i, data:s:64');
-var_dump($table);
+<?php
+use Swoole\Table;
 
-$table = new Swoole\Table(1024, 0.25);
-$table->column('fd', Swoole\Table::TYPE_INT);
-$table->column('reactor_id', Swoole\Table::TYPE_INT);
-$table->column('data', Swoole\Table::TYPE_STRING, 64);
-$table->create();
-var_dump($table);
+$table = new Table(1024);
+$table->column('fd', Table::TYPE_INT);
+$table->column('reactor_id', Table::TYPE_INT);
+$table->column('data', Table::TYPE_STRING, 64);
+if (!$table->create()) {
+    throw new RuntimeException('Table creation failed');
+}
+$table->set('client', ['fd' => 1, 'reactor_id' => 0, 'data' => 'hello']);
+echo $table->get('client', 'data'), PHP_EOL;
 ```
 
 ## 完整示例
+
+启动 TCP 服务器后，在同一连接上依次发送 `set hello world` 和 `get`，每条命令以换行符结束。即使两次请求由不同的 Worker 处理，也能读到同一行。
 
 ```php
 <?php
@@ -594,44 +558,33 @@ $table = new Swoole\Table(1024);
 $table->column('fd', Swoole\Table::TYPE_INT);
 $table->column('reactor_id', Swoole\Table::TYPE_INT);
 $table->column('data', Swoole\Table::TYPE_STRING, 64);
-$table->create();
+if (!$table->create()) {
+    throw new RuntimeException('Table creation failed');
+}
 
-$serv = new Swoole\Server('127.0.0.1', 9501);
-$serv->set(['dispatch_mode' => 1]);
-$serv->table = $table;
+$serv = new Swoole\Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$serv->set([
+    'worker_num' => 2,
+    'dispatch_mode' => 1,
+    'open_eof_split' => true,
+    'package_eof' => "\n",
+]);
 
-$serv->on('receive', function ($serv, $fd, $reactor_id, $data) {
-	$cmd = explode(" ", trim($data));
-
-	//get
-	if ($cmd[0] == 'get')
-	{
-		//get self
-		if (count($cmd) < 2)
-		{
-			$cmd[1] = $fd;
-		}
-		$get_fd = intval($cmd[1]);
-		$info = $serv->table->get($get_fd);
-		$serv->send($fd, var_export($info, true)."\n");
-	}
-	//set
-	elseif ($cmd[0] == 'set')
-	{
-		$ret = $serv->table->set($fd, array('reactor_id' => $reactor_id, 'fd' => $fd, 'data' => $cmd[1]));
-		if ($ret === false)
-		{
-			$serv->send($fd, "ERROR\n");
-		}
-		else
-		{
-			$serv->send($fd, "OK\n");
-		}
-	}
-	else
-	{
-		$serv->send($fd, "command error.\n");
-	}
+$serv->on('receive', function ($serv, $fd, $reactorId, $data) use ($table) {
+    $cmd = explode(' ', trim($data), 2);
+    if ($cmd[0] === 'get') {
+        $row = $table->get((string) ($cmd[1] ?? $fd));
+        $serv->send($fd, var_export($row, true) . "\n");
+    } elseif ($cmd[0] === 'set' && isset($cmd[1]) && strlen($cmd[1]) <= 64) {
+        $ok = $table->set((string) $fd, [
+            'reactor_id' => $reactorId,
+            'fd' => $fd,
+            'data' => $cmd[1],
+        ]);
+        $serv->send($fd, $ok ? "OK\n" : "ERROR\n");
+    } else {
+        $serv->send($fd, "command error.\n");
+    }
 });
 
 $serv->start();

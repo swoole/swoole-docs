@@ -15,7 +15,7 @@ Coroutines can be simply understood as threads, except that these threads are in
 `Channel` can be understood as a message queue, specifically for coroutines. Multiple coroutines send and receive messages in this queue through `push` and `pop` operations, enabling communication between coroutines by exchanging data. It is important to note that a `Channel` cannot be used for inter-process communication. It is limited to communication between coroutines within a single `Swoole` process. The most typical applications include connection pooling and concurrent calls.
 ## What is a coroutine container
 
-Use `Coroutine::create` or `go()` method to create a coroutine (refer to the [Aliases Section](/other/alias?id=coroutine-short-names)), the coroutine `API` can only be used in the created coroutine, and the coroutine must be created within a coroutine container, refer to [coroutine container](/coroutine/scheduler).
+Use `Coroutine::create` or `go()` method to create a coroutine (refer to the [Aliases Section](/other/alias?id=coroutine-short-name)), the coroutine `API` can only be used in the created coroutine, and the coroutine must be created within a coroutine container, refer to [coroutine container](/coroutine/scheduler).
 ## Coroutine Scheduling
 
 Here we will try to explain in simple terms what coroutine scheduling is. First of all, each coroutine can be understood as a thread. We know that multithreading is used to improve program concurrency, and similarly, multicoroutines are used for the same purpose.

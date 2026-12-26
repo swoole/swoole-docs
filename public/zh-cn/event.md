@@ -18,45 +18,45 @@
 
 将一个`socket`加入到底层的`reactor`事件监听中。此函数可以用在`Server`或`Client`模式下。
 ```php
-Swoole\Event::add(mixed $sock, callable $read_callback, callable $write_callback = null, int $flags = null): bool
+Swoole\Event::add(mixed $fd, ?callable $read_callback = null, ?callable $write_callback = null, int $events = SWOOLE_EVENT_READ): false|int
 ```
 
 !> 在 `Server` 程序中使用时，必须在 `Worker` 进程启动后使用。在 `Server::start` 之前不得调用任何异步 `IO` 接口
 
 * **参数** 
 
-  * **`mixed $sock`**
-    * **功能**：文件描述符、`stream`资源、`sockets`资源、`object`
+  * **`mixed $fd`**
+    * **功能**：文件描述符、`stream`资源、`Socket` 对象、`object`
     * **默认值**：无
     * **其它值**：无
 
   * **`callable $read_callback`**
     * **功能**：可读事件回调函数
-    * **默认值**：无
+    * **默认值**：`null`
     * **其它值**：无
 
   * **`callable $write_callback`**
     * **功能**：为可写事件回调函数【此参数可以是字符串函数名、对象+方法、类静态方法或匿名函数，当此`socket`可读或者可写时回调指定的函数。】
-    * **默认值**：无
+    * **默认值**：`null`
     * **其它值**：无
 
-  * **`int $flags`**
+  * **`int $events`**
     * **功能**：事件类型的掩码
-    * **默认值**：无
+    * **默认值**：`SWOOLE_EVENT_READ`
     * **其它值**：`SWOOLE_EVENT_READ`监听可读事件，`SWOOLE_EVENT_WRITE`监听可写事件，`SWOOLE_EVENT_READ|SWOOLE_EVENT_WRITE`同时监听可读可写事件
 
-* **$sock 4种类型**
+* **$fd 4种类型**
 
 类型 | 说明
 ---|---
-int | 文件描述符，包括`Swoole\Client->$sock`、`Swoole\Process->$pipe`或者其他`fd`
+int | 文件描述符，包括`Swoole\Client->$fd`、`Swoole\Process->$pipe`或者其他`fd`
 stream资源 | `stream_socket_client`/`fsockopen`创建的资源
-sockets资源 | `sockets`扩展中`socket_create`创建的资源，需要在编译时加入 [./configure --enable-sockets](/environment?id=编译选项)
+Socket 对象 | `sockets`扩展中`socket_create`创建的对象，需要在编译时加入 [./configure --enable-sockets](/environment?id=编译选项)
 object | `Swoole\Process`或`Swoole\Client`，底层自动转换为[UnixSocket](/learn?id=什么是IPC)（`Process`）或客户端连接的`socket`（`Swoole\Client`）
 
 * **返回值**
 
-  * 添加事件监听成功成功返回`true`
+  * 成功返回文件描述符（整数），请用 `=== false` 判断失败
   * 添加失败返回`false`，请使用`swoole_last_error`获取错误码
   * 已添加过的`socket`不能重复添加，重复添加同一个`socket`会抛出错误。可以使用`swoole_event_set`修改`socket`对应的回调函数和事件类型
 
@@ -81,7 +81,7 @@ echo "Finish\n";  //Swoole\Event::add 不会阻塞进程，这行代码会顺序
 
   * 在可读`($read_callback)`事件回调函数中必须使用`fread`、`recv`等函数读取`socket`缓存区中的数据，否则事件会持续触发，如果不希望继续读取必须使用`Swoole\Event::del`移除事件监听
   * 在可写`($write_callback)`事件回调函数中，写入`socket`之后必须调用`Swoole\Event::del`移除事件监听，否则可写事件会持续触发
-  * 执行`fread`、`socekt_recv`、`socket_read`、`Swoole\Client::recv`返回`false`，并且错误码为`EAGAIN`时表示当前`socket`接收缓存区内没有任何数据，这时需要加入可读监听等待[EventLoop](/learn?id=什么是eventloop)通知
+  * 执行`fread`、`socket_recv`、`socket_read`、`Swoole\Client::recv`返回`false`，并且错误码为`EAGAIN`时表示当前`socket`接收缓存区内没有任何数据，这时需要加入可读监听等待[EventLoop](/learn?id=什么是eventloop)通知
   * 执行`fwrite`、`socket_write`、`socket_send`、`Swoole\Client::send`操作返回`false`，并且错误码为`EAGAIN`时表示当前`socket`发送缓存区已满，暂时不能发送数据。需要监听可写事件等待[EventLoop](/learn?id=什么是eventloop)通知
 
 ### set()
@@ -89,16 +89,16 @@ echo "Finish\n";  //Swoole\Event::add 不会阻塞进程，这行代码会顺序
 修改事件监听的回调函数和掩码。
 
 ```php
-Swoole\Event::set($fd, mixed $read_callback, mixed $write_callback, int $flags): bool
+Swoole\Event::set(mixed $fd, ?callable $read_callback = null, ?callable $write_callback = null, int $events = 0): bool
 ```
 
 * **参数** 
 
-  * 参数与[Event::add](/event?id=add)完全相同。如果传入`$fd`在[EventLoop](/learn?id=什么是eventloop)中不存在返回`false`。
+  * `$fd` 必须已注册，否则返回 `false`。`$events` 默认值为 `0`，修改监听方向时请显式传入事件掩码
   * 当`$read_callback`不为`null`时，将修改可读事件回调函数为指定的函数。
   * 当`$write_callback`不为`null`时，将修改可写事件回调函数为指定的函数。
-  * 如果`$flags`为`SWOOLE_EVENT_READ`，意味着只监听可读事件，停止监听可写事件。
-  * 如果`$flags`为`SWOOLE_EVENT_WRITE`，意味着只监听可写事件，停止监听可读事件。 
+  * 如果`$events`为`SWOOLE_EVENT_READ`，意味着只监听可读事件，停止监听可写事件。
+  * 如果`$events`为`SWOOLE_EVENT_WRITE`，意味着只监听可写事件，停止监听可读事件。
 
   !> 注意如果监听了`SWOOLE_EVENT_READ`事件，而当前并未设置`read_callback`，底层会直接返回`false`，添加失败。`SWOOLE_EVENT_WRITE`同理。
 
@@ -130,7 +130,7 @@ Swoole\Event::isset(mixed $fd, int $events = SWOOLE_EVENT_READ | SWOOLE_EVENT_WR
 
   * **`int $events`**
     * **功能**：检测的事件类型
-    * **默认值**：无
+    * **默认值**：`SWOOLE_EVENT_READ | SWOOLE_EVENT_WRITE`
     * **其它值**：无
 
 * **$events**
@@ -166,7 +166,7 @@ var_dump(Event::isset($fp, SWOOLE_EVENT_READ | SWOOLE_EVENT_WRITE)); //返回 tr
 `Event::write`函数可以将`stream/sockets`资源的数据发送变成**异步**的，当缓冲区满了或者返回[EAGAIN](/other/errno?id=linux)，Swoole底层会将数据加入到发送队列，并监听可写。socket可写时Swoole底层会自动写入
 
 ```php
-Swoole\Event::write(mixed $fd, miexd $data): bool
+Swoole\Event::write(mixed $fd, string $data): bool
 ```
 
 * **参数** 
@@ -212,14 +212,14 @@ Event::write($fp, $data);
 从`reactor`中移除监听的`socket`。 `Event::del`应当与`Event::add`成对使用。
 
 ```php
-Swoole\Event::del(mixed $sock): bool
+Swoole\Event::del(mixed $fd): bool
 ```
 
 !> 必须在`socket`的`close`操作前使用`Event::del`移除事件监听，否则可能会产生内存泄漏
 
 * **参数** 
 
-  * **`mixed $sock`**
+  * **`mixed $fd`**
     * **功能**：`socket`的文件描述符
     * **默认值**：无
     * **其它值**：无
@@ -239,15 +239,15 @@ Swoole\Event::exit(): void
 在下一个事件循环开始时执行函数。 
 
 ```php
-Swoole\Event::defer(mixed $callback_function);
+Swoole\Event::defer(callable $callback): bool
 ```
 
 !> `Event::defer`的回调函数会在当前`EventLoop`的事件循环结束、下一次事件循环开始前执行。
 
 * **参数** 
 
-  * **`mixed $callback_function`**
-    * **功能**：时间到期后所执行的函数 【必须是可以调用的。回调函数不接受任何参数，可以使用匿名函数的`use`语法传递参数到回调函数中；在`$callback_function`函数执行过程中添加新的`defer`任务，仍然会在本轮事件循环内执行完成】
+  * **`mixed $callback`**
+    * **功能**：时间到期后所执行的函数 【必须是可以调用的。回调函数不接受任何参数，可以使用匿名函数的`use`语法传递参数到回调函数中；在`$callback`函数执行过程中添加新的`defer`任务，仍然会在本轮事件循环内执行完成】
     * **默认值**：无
     * **其它值**：无
 
@@ -264,19 +264,19 @@ Swoole\Event::defer(function(){
 定义事件循环周期执行函数。此函数会在每一轮事件循环结束时调用。 
 
 ```php
-Swoole\Event::cycle(callable $callback, bool $before = false): bool
+Swoole\Event::cycle(?callable $callback, bool $before = false): bool
 ```
 
 * **参数** 
 
-  * **`callable $callback_function`**
+  * **`?callable $callback`**
     * **功能**：要设置的回调函数 【`$callback`为`null`时表示清除`cycle`函数，已设置cycle函数，重新设置时会覆盖上一次的设定】
-    * **默认值**：无
+    * **默认值**：`null`
     * **其它值**：无
 
   * **`bool $before`**
     * **功能**：在[EventLoop](/learn?id=什么是eventloop)之前调用该函数
-    * **默认值**：无
+    * **默认值**：`false`
     * **其它值**：无
 
 !> 可以同时存在`before=true`和`before=false`两个回调函数。
@@ -324,7 +324,7 @@ Swoole\Event::wait();
 !> 仅执行一次`reactor->wait`操作，在`Linux`平台下相当手动调用一次`epoll_wait`。与`Event::dispatch`不同的是，`Event::wait`在底层内部维持了循环。
 
 ```php
-Swoole\Event::dispatch();
+Swoole\Event::dispatch(): bool
 ```
 
 * **使用示例**

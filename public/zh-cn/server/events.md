@@ -335,6 +335,9 @@ function onPacket(Swoole\Server $server, string $data, array $clientInfo);
 
 ## onClose
 
+?> 自 `v6.3.0` 起，主动调用 `close()` 后，当前 PHP 代码会继续执行，直到返回或让出事件循环，随后才执行 `onClose`。对端断开时，回调直接从事件循环的通知中执行。两种情况都不会在 `send()` 或 `close()` 内嵌套调用。
+
+
 ?> **`TCP`客户端连接关闭后，在`Worker`进程中回调此函数。**
 
 ```php
@@ -552,6 +555,9 @@ function onManagerStart(Swoole\Server $server);
 
 ## onManagerStop
 
+?> 在 `SWOOLE_THREAD` 模式下，`v6.3.0` 起会等事件、任务和用户线程全部结束后再执行 `ManagerStop`。请在 [BeforeShutdown](/server/events?id=onbeforeshutdown) 设置共享退出标志并唤醒用户线程。管理线程中的 `reload()` 会排队，由管理线程的事件循环执行重载回调。
+
+
 ?> **当管理进程结束时触发**
 
 ```php
@@ -676,3 +682,11 @@ $server->on('Finish', function (Swoole\Server $serv, Swoole\Server\TaskResult $r
 * [Swoole\Server\StatusInfo](/server/statusinfo_class)
 * [Swoole\Server\Task](/server/task_class)
 * [Swoole\Server\TaskResult](/server/taskresult_class)
+
+## onBufferFull
+
+达到[高水位](/server/setting?id=buffer_high_watermark)时触发。自 `v6.3.0` 起回调推迟到 Worker 事件循环执行。可暂停向该连接写入，等待 `onBufferEmpty` 后继续。
+
+## onBufferEmpty
+
+输出缓冲区降至[低水位](/server/setting?id=buffer_low_watermark)时触发，回调也会延后执行。自 `v6.3.1` 起，即使没有注册此回调，降到低水位后仍可再次触发 `onBufferFull`。

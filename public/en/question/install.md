@@ -89,9 +89,9 @@ scl enable devtoolset-7 bash
 ```
 ## fatal error: 'openssl/ssl.h' file not found
 
-Please specify the path to the openssl library by adding the [--with-openssl-dir](/environment?id=common-parameters) parameter during compilation.
+Please specify the path to the openssl library by adding the [--with-openssl-dir](/environment?id=general-parameters) parameter during compilation.
 
-!> When installing Swoole using [pecl](/environment?id=pecl), if you want to enable openssl, you can also add the [--with-openssl-dir](/environment?id=common-parameters) parameter, like this: `enable openssl support? [no] : yes --with-openssl-dir=/opt/openssl/`
+!> When installing Swoole using [pecl](/environment?id=pecl), if you want to enable openssl, you can also add the [--with-openssl-dir](/environment?id=general-parameters) parameter, like this: `enable openssl support? [no] : yes --with-openssl-dir=/opt/openssl/`
 ### Unable to execute `make` or `make install`
 
 NOTICE: PHP message: PHP Warning: PHP Startup: swoole: Unable to initialize module  

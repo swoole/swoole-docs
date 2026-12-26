@@ -11,12 +11,12 @@ A thread pool can maintain the operation of multiple worker threads, automatical
 Constructor.
 
 ```php
-Swoole\Thread\Pool::__construct(string $workerThreadClass, int $num);
+Swoole\Thread\Pool->__construct(string $runnableClass, int $threadNum);
 ```
 
 * **Parameters** 
-  * `string $workerThreadClass`: The class that the worker threads run.
-  * `int $worker_num`: Specifies the number of worker threads.
+  * `string $runnableClass`: The class that the worker threads run.
+  * `int $threadNum`: Specifies the number of worker threads.
 
 
 
@@ -25,7 +25,7 @@ Swoole\Thread\Pool::__construct(string $workerThreadClass, int $num);
 Set the arguments for the worker threads, which can be obtained in the `run($args)` method.
 
 ```php
-Swoole\Thread\Pool::withArguments(...$args): static;
+Swoole\Thread\Pool->withArguments(mixed ...$arguments): static;
 ```
 
 
@@ -35,7 +35,7 @@ Swoole\Thread\Pool::withArguments(...$args): static;
 Load the `autoload` file
 
 ```php
-Swoole\Thread\Pool::withAutoloader(string $autoloader): static;
+Swoole\Thread\Pool->withAutoloader(string $autoloader): static;
 ```
 * **Parameters** 
   * `string $autoloader`: The path to the `PHP` `autoload` file.
@@ -51,10 +51,10 @@ Set the definition file for the worker thread class. **This file must only conta
 The worker thread class must inherit from the `Swoole\Thread\Runnable` base class and implement the `run(array $args)` method.
 
 ```php
-Swoole\Thread\Pool::withClassDefinitionFile(string $classFile): static;
+Swoole\Thread\Pool->withClassDefinitionFile(string $classDefinitionFile): static;
 ```
 * **Parameters** 
-  * `string $classFile`: The path to the `PHP` file defining the worker thread class.
+  * `string $classDefinitionFile`: The path to the `PHP` file defining the worker thread class.
 
 If the worker thread class is in the `autoload` path, it is not necessary to set this.
 
@@ -64,7 +64,7 @@ If the worker thread class is in the `autoload` path, it is not necessary to set
 Start all worker threads
 
 ```php
-Swoole\Thread\Pool::start(): void;
+Swoole\Thread\Pool->start(): void;
 ```
 
 
@@ -74,60 +74,60 @@ Swoole\Thread\Pool::start(): void;
 Close the thread pool
 
 ```php
-Swoole\Thread\Pool::shutdown(): void;
+Swoole\Thread\Pool->shutdown(): void;
 ```
 
 
 ## Example
-```php
-$map = new Swoole\Thread\Map();
 
-(new Pool(TestThread::class, 4))
-    ->withAutoloader(__DIR__ . '/vendor/autoload.php')
+Save both files in the same directory and run `php pool.php`. No Composer installation is required. Two workers share a `Map` and the example prints `2`.
+
+**`pool.php`**
+
+```php
+<?php
+use Swoole\Thread\Map;
+use Swoole\Thread\Pool;
+
+$counts = new Map(['done' => 0]);
+(new Pool(TestThread::class, 2))
     ->withClassDefinitionFile(__DIR__ . '/TestThread.php')
-    ->withArguments(uniqid(), $map)
+    ->withArguments($counts)
     ->start();
+echo $counts['done'], PHP_EOL;
 ```
 
-
-## Thread\Runnable
-
-Worker thread classes must inherit from this class.
-
-
-### run(array $args)
-
-This method must be overridden. `$args` are the parameters passed to the thread pool object using the `withArguments()` method.
-
-
-### shutdown()
-
-Close the thread pool
-
-
-### $id 
-The current thread's number, ranging from `0~(total number of threads-1)`. When a thread restarts, the new successor thread has the same thread number as the old one.
-
-
-### Example
+**`TestThread.php`**
 
 ```php
+<?php
 use Swoole\Thread\Runnable;
 
 class TestThread extends Runnable
 {
-    public function run($uuid, $map): void
+    public function run(array $args): void
     {
-        $map->incr('thread', 1);
-
-        for ($i = 0; $i < 5; $i++) {
-            usleep(10000);
-            $map->incr('sleep');
-        }
-
-        if ($map['sleep'] > 50) {
+        [$counts] = $args;
+        if ($counts->incr('done') === 2) {
             $this->shutdown();
+        }
+        while ($this->isRunning()) {
+            usleep(1000);
         }
     }
 }
 ```
+
+## Thread\Runnable
+
+### run(array $args)
+
+Extend `Swoole\Thread\Runnable` and implement `public function run(array $args): void`. All arguments passed to `withArguments()` arrive in one array in order. If `run()` returns while the pool is running, the pool starts a replacement thread for that slot.
+
+### shutdown()
+
+Call `$this->shutdown()` in a worker to request pool shutdown. Other workers should check `$this->isRunning()` and exit promptly.
+
+### $id
+
+Worker IDs range from `0` to `$threadNum - 1`. The replacement worker retains the same ID.

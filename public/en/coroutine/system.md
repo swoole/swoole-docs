@@ -57,125 +57,41 @@ Swoole\Coroutine\System::statvfs(string $path): array|false
     ```
 ### fread()
 
-Read file in coroutine mode.
+6.3.3 no longer provides `System::fread()`, `System::fwrite()` or `System::fgets()`. Enable [SWOOLE_HOOK_FILE](/runtime?id=swoole_hook_file) and use PHP stream functions for regular files in coroutines. To read the entire file, use [readFile()](/coroutine/system?id=readfile).
 
 ```php
-Swoole\Coroutine\System::fread(resource $handle, int $length = 0): string|false
+<?php
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_FILE]);
+Swoole\Coroutine\run(function () {
+    $file = tmpfile();
+    if ($file === false) {
+        return;
+    }
+    try {
+        fwrite($file, "hello\nworld\n");
+        rewind($file);
+        echo fread($file, 6);
+        echo fgets($file);
+    } finally {
+        fclose($file);
+    }
+});
 ```
 
-!> The `fread` method does not support non-file type `stream` (such as `STDIN` or `Socket`) in versions below `v4.0.4`. Please do not use `fread` to operate on such resources.  
-For versions above `v4.0.4`, the `fread` method supports non-file type `stream` resources. The underlying mechanism will automatically choose to use `AIO` thread pool or the [Event Loop](/learn?id=what-is-an-event-loop) to implement it.
-
-  * **Parameters** 
-
-    * **`resource $handle`**
-      * **Description**: File handle [must be a file type `stream` resource opened by `fopen`]
-      * **Default**: None
-      * **Other values**: None
-
-    * **`int $length`**
-      * **Description**: Length to read [default is `0`, meaning reading the entire content of the file]
-      * **Default**: `0`
-      * **Other values**: None
-
-  * **Return Value** 
-
-    * Returns the string content on success; returns `false` on failure.
-
-  * **Usage Example**  
-
-    ```php
-    $fp = fopen(__FILE__, "r");
-    Swoole\Coroutine\run(function () use ($fp)
-    {
-        $r = Swoole\Coroutine\System::fread($fp);
-        var_dump($r);
-    });
-    ```
 ### fwrite()
 
-Write data to a file in coroutine mode.
+Use `fwrite($file, $data)`. It returns the number of bytes written or `false` on failure. Check for zero progress when retrying partial writes.
 
-```php
-Swoole\Coroutine\System::fwrite(resource $handle, string $data, int $length = 0): int|false
-```
-
-!> `fwrite` method does not support non-file type `stream`, such as `STDIN`, `Socket`, in versions prior to `v4.0.4`. Please do not use `fwrite` to operate on such resources.  
-Starting from `v4.0.4`, the `fwrite` method supports non-file type `stream` resources. The underlying system will automatically choose to use either the `AIO` thread pool or [EventLoop](/learn?id=what-is-eventloop) depending on the type of `stream`.
-
-  * **Parameters** 
-
-    * **`resource $handle`**
-      * **Function**: File handle [must be a file type `stream` opened with `fopen`]
-      * **Default**: None
-      * **Other values**: None
-
-    * **`string $data`**
-      * **Function**: Data content to be written [can be text or binary data]
-      * **Default**: None
-      * **Other values**: None
-
-    * **`int $length`**
-      * **Function**: Length to be written [default is `0`, indicating writing all content in `$data`, `$length` must be less than the length of `$data`]
-      * **Default**: `0`
-      * **Other values**: None
-
-  * **Return Value** 
-
-    * Returns the length of data written if successful, `false` on failure.
-
-  * **Usage Example**  
-
-    ```php
-    $fp = fopen(__DIR__ . "/test.data", "a+");
-    Swoole\Coroutine\run(function () use ($fp)
-    {
-        $r = Swoole\Coroutine\System::fwrite($fp, "hello world\n", 5);
-        var_dump($r);
-    });
-    ```
 ### fgets()
 
-Read file content line by line in coroutine mode.
+Read a line with `fgets($file)`. The string includes the newline if one was read. It returns `false` on error or when no data remains at EOF.
 
-It uses the `php_stream` buffer internally with a default size of `8192` bytes, and you can set the buffer size using `stream_set_chunk_size`.
-
-```php
-Swoole\Coroutine\System::fgets(resource $handle): string|false
-```
-
-!> `fgets` function can only be used for file type `stream` resources. Available in Swoole version >= `v4.4.4`
-
-  * **Parameters** 
-
-    * **`resource $handle`**
-      * **Description**: File handle [must be a file type `stream` resource opened with `fopen`]
-      * **Default value**: None
-      * **Other values**: None
-
-  * **Return Values** 
-
-    * If it reads to `EOL` (`\r` or `\n`), it will return a line of data including `EOL`.
-    * If it doesn't read to `EOL` but the content length exceeds the `php_stream` buffer size of `8192` bytes, it will return `8192` bytes of data excluding `EOL`.
-    * When reaching the end of the file (`EOF`), it returns an empty string. You can use `feof` to check if the file has been fully read.
-    * Returns `false` on read failure. Use the [swoole_last_error](/functions?id=swoole_last_error) function to get the error code.
-
-  * **Usage Example**  
-
-    ```php
-    $fp = fopen(__DIR__ . "/defer_client.php", "r");
-    Swoole\Coroutine\run(function () use ($fp)
-    {
-        $r = Swoole\Coroutine\System::fgets($fp);
-        var_dump($r);
-    });
-    ```
 ### readFile()
 
 Coroutine way of reading a file.
 
 ```php
-Swoole\Coroutine\System::readFile(string $filename): string|false
+Swoole\Coroutine\System::readFile(string $filename, int $flag = 0): false|string
 ```
 
   * **Parameters**
@@ -205,7 +121,7 @@ Swoole\Coroutine\System::readFile(string $filename): string|false
 Write to file using coroutines.
 
 ```php
-Swoole\Coroutine\System::writeFile(string $filename, string $fileContent, int $flags): bool
+Swoole\Coroutine\System::writeFile(string $filename, string $fileContent, int $flags = 0): false|int
 ```
 
   * **Parameters** 
@@ -222,12 +138,12 @@ Swoole\Coroutine\System::writeFile(string $filename, string $fileContent, int $f
 
     * **`int $flags`**
       * **Description**：Options for writing【by default, it clears the current file content. Can use `FILE_APPEND` to append to the end of the file】
-      * **Default Value**：None
+      * **Default Value**：`0`
       * **Other Values**：None
 
   * **Return Value** 
 
-    * Returns `true` on successful write
+    * Returns the byte count on success. Writing an empty string can return `0`
     * Returns `false` on failure to write
 
   * **Usage Example**  
@@ -249,7 +165,7 @@ Equivalent to the `sleep` function in `PHP`, the difference is that `Coroutine::
 Using the `sleep` interface can easily implement timeout waiting functionality.
 
 ```php
-Swoole\Coroutine\System::sleep(float $seconds): void
+Swoole\Coroutine\System::sleep(float $seconds): bool
 ```
 
   * **Parameters** 
@@ -278,12 +194,12 @@ Swoole\Coroutine\System::sleep(float $seconds): void
 Execute a shell command. Automatically performs [coroutine scheduling](/coroutine?id=coroutine-scheduling) at the underlying level.
 
 ```php
-Swoole\Coroutine\System::exec(string $cmd): array
+Swoole\Coroutine\System::exec(string $command, bool $get_error_stream = false): array|false
 ```
 
   * **Parameters** 
 
-    * **`string $cmd`**
+    * **`string $command`**
       * **Function**: The shell command to be executed
       * **Default Value**: None
       * **Other Values**: None
@@ -316,17 +232,17 @@ Swoole\Coroutine\System::exec(string $cmd): array
 Resolve a domain name to an IP address. Simulate implementation based on synchronous thread pools, automatically underlying [coroutine scheduling](/coroutine?id=coroutine-scheduling).
 
 ```php
-Swoole\Coroutine\System::gethostbyname(string $domain, int $family = AF_INET, float $timeout = -1): string|false
+Swoole\Coroutine\System::gethostbyname(string $domain_name, int $type = AF_INET, float $timeout = -1): false|string
 ```
 
   * **Parameters** 
 
-    * **`string $domain`**
+    * **`string $domain_name`**
       * **Purpose**: Domain name
       * **Default value**: None
       * **Other values**: None
 
-    * **`int $family`**
+    * **`int $type`**
       * **Purpose**: Address family [`AF_INET` returns `IPv4` address, using `AF_INET6` returns `IPv6` address]
       * **Default value**: `AF_INET`
       * **Other values**: `AF_INET6`
@@ -355,7 +271,7 @@ Swoole\Coroutine\System::gethostbyname(string $domain, int $family = AF_INET, fl
 
       The `$timeout` parameter can control the coroutine waiting time. If no result is returned within the specified time, the coroutine will immediately return `false` and continue executing downstream. In the underlying implementation, this asynchronous task will be marked as `cancel`, and `gethostbyname` will continue to execute in the `AIO` thread pool.
 
-      You can modify `/etc/resolv.conf` to set the timeout for the underlying `C` functions of `gethostbyname` and `getaddrinfo`. For details, please refer to [Setting DNS Resolution Timeout and Retries](/learn_other?id=dns-resolution-timeout-and-retries)
+      You can modify `/etc/resolv.conf` to set the timeout for the underlying `C` functions of `gethostbyname` and `getaddrinfo`. For details, please refer to [Setting DNS Resolution Timeout and Retries](/learn_other?id=setting-dns-resolution-timeout-and-retry)
 
   * **Usage Example**  
 
@@ -372,7 +288,7 @@ Perform DNS resolution to obtain the `IP` address corresponding to a domain name
 Different from `gethostbyname`, `getaddrinfo` supports more parameter settings and can return multiple `IP` results.
 
 ```php
-Swoole\Coroutine\System::getaddrinfo(string $domain, int $family = AF_INET, int $socktype = SOCK_STREAM, int $protocol = STREAM_IPPROTO_TCP, string $service = null, float $timeout = -1): array|false
+Swoole\Coroutine\System::getaddrinfo(string $domain, int $family = AF_INET, int $socktype = SOCK_STREAM, int $protocol = STREAM_IPPROTO_TCP, ?string $service = null, float $timeout = -1): array|bool
 ```
 
   * **Parameters** 
@@ -384,7 +300,7 @@ Swoole\Coroutine\System::getaddrinfo(string $domain, int $family = AF_INET, int 
 
     * **`int $family`**
       * **Function**: domain family [`AF_INET` returns `IPv4` addresses, `AF_INET6` returns `IPv6` addresses]
-      * **Default value**: none
+      * **Default value**: `AF_INET`
       * **Other values**: none
       
       !> Refer to the `man getaddrinfo` document for other parameter settings
@@ -401,7 +317,7 @@ Swoole\Coroutine\System::getaddrinfo(string $domain, int $family = AF_INET, int 
 
     * **`string $service`**
       * **Function**:
-      * **Default value**: none
+      * **Default value**: `null`
       * **Other values**: none
 
     * **`float $timeout`**
@@ -424,19 +340,15 @@ Swoole\Coroutine\System::getaddrinfo(string $domain, int $family = AF_INET, int 
     ```
 ### dnsLookup()
 
-Domain address query.
-
-Different from `Coroutine\System::gethostbyname`, `Coroutine\System::dnsLookup` is directly implemented based on `UDP` client network communication rather than using the `gethostbyname` function provided by `libc`.
-
-!> Available for Swoole version >= `v4.4.3`, the underlying system will read `/etc/resolve.conf` to obtain the `DNS` server address, currently only supporting `AF_INET(IPv4)` domain resolution. Starting from Swoole version >= `v4.7`, you can use the third parameter to support `AF_INET6(IPv6)`.
+Resolve a domain using `AF_INET` or `AF_INET6`. Omitting `$timeout` uses the current DNS timeout, initially `60` seconds.
 
 ```php
-Swoole\Coroutine\System::dnsLookup(string $domain, float $timeout = 5, int $type = AF_INET): string|false
+Swoole\Coroutine\System::dnsLookup(string $domain_name, float $timeout = 60, int $type = AF_INET): string|false
 ```
 
   * **Parameters**
 
-    * **`string $domain`**
+    * **`string $domain_name`**
       * **Function**: domain name
       * **Default Value**: none
       * **Other Values**: none
@@ -444,7 +356,7 @@ Swoole\Coroutine\System::dnsLookup(string $domain, float $timeout = 5, int $type
     * **`float $timeout`**
       * **Function**: timeout duration
       * **Unit**: seconds, with minimum precision as milliseconds (`0.001` seconds)
-      * **Default Value**: `5`
+      * **Default Value**: `60`
       * **Other Values**: none
 
     * **`int $type`**
@@ -565,57 +477,37 @@ Coroutine\run(function () use ($process) {
 ```
 ### waitSignal()
 
-Coroutine version signal listener, which will block the current coroutine until the signal is triggered, can replace `Swoole\Process::signal` and `pcntl_signal` functions.
-
-!> Available in Swoole version >= `v4.5.0`
+Wait for one of the specified signals in a coroutine on the main thread.
 
 ```php
-Swoole\Coroutine\System::waitSignal(int $signo, float $timeout = -1): bool
+Swoole\Coroutine\System::waitSignal(int|array $signals, float $timeout = -1): int|false
 ```
 
-  * **Parameters**
+* `$signals` accepts one signal number or a non-empty array. An empty array raises `ValueError`. Do not register an asynchronous listener for the same signal
+* `$timeout` is in seconds. The default `-1` waits indefinitely
+* Returns the received signal number, or `false` on timeout or failure. Use `swoole_last_error()` to inspect the error
 
-    * **`int $signo`**
-      * **Description**: Type of signal
-      * **Default value**: None
-      * **Other values**: SIG series constants, such as `SIGTERM`, `SIGKILL`, etc.
-
-    * **`float $timeout`**
-      * **Description**: Timeout period, negative value means no timeout
-      * **Unit**: Seconds, with a minimum precision of milliseconds (`0.001` seconds)
-      * **Default value**: `-1`
-      * **Other values**: None
-
-  * **Return Value**
-
-    * Returns `true` when the signal is received
-    * Returns `false` if the signal is not received within the timeout
-
-  * **Example**
+The example uses PCNTL signal constants. The deferred callback signals the current process after the listener has been installed.
 
 ```php
-use Swoole\Coroutine;
+<?php
 use Swoole\Coroutine\System;
-use Swoole\Process;
 
-$process = new Process(function () {
-    Coroutine\run(function () {
-        $bool = System::waitSignal(SIGUSR1);
-        var_dump($bool);
-    });
+Swoole\Coroutine\run(function () {
+    Swoole\Event::defer(fn () => Swoole\Process::kill(getmypid(), SIGUSR2));
+    $signal = System::waitSignal([SIGUSR1, SIGUSR2], 1.0);
+    var_dump($signal === SIGUSR2);
 });
-$process->start();
-sleep(1);
-$process::kill($process->pid, SIGUSR1);
 ```
-### `waitEvent()`
+
+### waitEvent()
 
 Coroutine version of signal listener, which will block the current coroutine until the signal is triggered. Wait for IO events, can replace related functions in `swoole_event`.
 
 !> Swoole version >= `v4.5` is required.
 
 ```php
-Swoole\Coroutine\System::waitEvent(mixed $socket, int $events = SWOOLE_EVENT_READ, float $timeout = -1): int | false
+Swoole\Coroutine\System::waitEvent(mixed $socket, int $events = SWOOLE_EVENT_READ, float $timeout = -1): int|false
 ```
 
 * **Parameters**

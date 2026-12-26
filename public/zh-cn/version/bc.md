@@ -1,5 +1,20 @@
 # 向下不兼容改动
 
+## v6.3.0
+
+* [任务批处理](/server/methods?id=taskwaitmulti) 改为按原键返回。依赖位置索引的代码应传入 `array_values($tasks)`。即使全部超时也可能返回数组
+* 主动关闭触发的 [onClose](/server/events?id=onclose) 和 [onBufferFull](/server/events?id=onbufferfull) 在事件循环中延后执行。`SWOOLE_THREAD` 模式应在 `BeforeShutdown` 通知用户线程退出
+* [sendwait()](/server/methods?id=sendwait) 不接受线程模式或已有异步数据排队的连接。内置静态文件处理器仅处理 `GET` 和 `HEAD`
+* 协程运行期间新增禁用 `pcntl_signal`、`pcntl_sigprocmask`、`pcntl_alarm`、`pcntl_waitid` 和 `pcntl_forkx`，见 [Runtime](/runtime)
+* `Thread` 的构造参数 `$script_file` 改名为 `$entry`。使用 `./` 或绝对路径区分与内置函数同名的文件
+* `Coroutine\Http\Client` 的响应头键统一小写。`ssh2_exec()` 的 `$pty` 改为终端名称或 `null`
+
+### stdext
+
+已移除 `--enable-swoole-stdext` 和实验性的 `stdext` 模块。字符串、数组和流操作可改用 PHP 标准函数，如 `explode()`、`in_array()`、`fread()`。强类型数组和基础类型方法由 [TypePHP](https://github.com/swoole/typephp) 单独维护。
+
+[完整升级步骤](/version/v6.3)
+
 ## v5.0.0
 * 修改`Server`默认运行模式为`SWOOLE_BASE`
 * 最低`PHP`版本要求提高到`8.0`

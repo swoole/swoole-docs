@@ -1,76 +1,33 @@
 # Methods
 ## __construct()
 
-Creates a TCP Server object for [asynchronous I/O](/learn?id=sync-io-async-io).
+Create a server in CLI mode and bind its first listening address. Call [start()](/server/methods?id=start) to process events.
 
 ```php
-Swoole\Server::__construct(string $host = '0.0.0.0', int $port = 0, int $mode = SWOOLE_PROCESS, int $sockType = SWOOLE_SOCK_TCP): \Swoole\Server
+Swoole\Server->__construct(string $host, int $port = 0, int $mode = SWOOLE_BASE, int $sock_type = SWOOLE_SOCK_TCP)
 ```
 
-  * **Parameters**
+* Pass `$host` explicitly. Use `127.0.0.1` for loopback, `0.0.0.0` for all IPv4 interfaces or a file path for a Unix domain socket
+* Set `$port` to `0` to let the OS assign a port and read it from `$server->port`. Unix domain sockets ignore the port
+* `$mode` defaults to [SWOOLE_BASE](/learn?id=swoole_base). Other modes are [SWOOLE_PROCESS](/learn?id=swoole_process) and, with thread support, [SWOOLE_THREAD](/thread/thread?id=thread-server)
+* `$sock_type` accepts `SWOOLE_SOCK_TCP`, `SWOOLE_SOCK_TCP6`, `SWOOLE_SOCK_UDP`, `SWOOLE_SOCK_UDP6`, `SWOOLE_UNIX_STREAM` or `SWOOLE_UNIX_DGRAM`. When adding `| SWOOLE_SSL`, configure the [certificate and key](/server/setting?id=ssl_cert_file)
 
-    * `string $host`
-
-      * Function: specifies the IP address to listen on.
-      * Default: none.
-      * Other values: none.
-
-      !> For IPv4, use `127.0.0.1` to listen on the local machine, and `0.0.0.0` to listen on all addresses.
-      For IPv6, use `::1` to listen on the local machine, and `::` (equivalent to `0:0:0:0:0:0:0:0`) to listen on all addresses.
-
-    * `int $port`
-
-      * Function: specifies the port to listen on, e.g., `9501`.
-      * Default: none.
-      * Other values: none.
-
-      !> If the value of `$sockType` is [UnixSocket Stream/Dgram](/learn?id=ipc), this parameter will be ignored.
-      Listening on ports below `1024` requires `root` permission.
-      If this port is in use, starting the server with `server->start` will fail.
-
-    * `int $mode`
-
-      * Function: specifies the running mode.
-      * Default: [SWOOLE_PROCESS](/learn?id=swoole_process) multi-process mode (default).
-      * Other values: [SWOOLE_BASE](/learn?id=swoole_base) basic mode.
-
-      !> Starting from Swoole 5, the default mode is `SWOOLE_BASE`.
-
-    * `int $sockType`
-
-      * Function: specifies the Server's type.
-      * Default: none.
-      * Other values:
-        * `SWOOLE_TCP/SWOOLE_SOCK_TCP` tcp ipv4 socket
-        * `SWOOLE_TCP6/SWOOLE_SOCK_TCP6` tcp ipv6 socket
-        * `SWOOLE_UDP/SWOOLE_SOCK_UDP` udp ipv4 socket
-        * `SWOOLE_UDP6/SWOOLE_SOCK_UDP6` udp ipv6 socket
-        * [SWOOLE_UNIX_DGRAM](https://github.com/swoole/swoole-src/blob/master/examples/unixsock/dgram_server.php) unix socket dgram
-        * [SWOOLE_UNIX_STREAM](https://github.com/swoole/swoole-src/blob/master/examples/unixsock/stream_server.php) unix socket stream 
-
-      !> Using `$sock_type` | `SWOOLE_SSL` enables `SSL` tunnel encryption. When SSL is enabled, it must be configured with [ssl_key_file](/server/setting?id=ssl_cert_file) and [ssl_cert_file](/server/setting?id=ssl_cert_file).
-
-  * **Examples**
+Add a second TCP port to the same server. On success, `addListener()` returns the listening port object.
 
 ```php
-$server = new \Swoole\Server($host, $port = 0, $mode = SWOOLE_PROCESS, $sockType = SWOOLE_SOCK_TCP);
-
-// Can mix UDP/TCP, listen on internal and external ports, see addlistener section for multi-port listening.
-$server->addlistener("127.0.0.1", 9502, SWOOLE_SOCK_TCP); // Add TCP
-$server->addlistener("192.168.1.100", 9503, SWOOLE_SOCK_TCP); // Add Web Socket
-$server->addlistener("0.0.0.0", 9504, SWOOLE_SOCK_UDP); // UDP
-$server->addlistener("/var/run/myserv.sock", 0, SWOOLE_UNIX_STREAM); // UnixSocket Stream
-$server->addlistener("127.0.0.1", 9502, SWOOLE_SOCK_TCP | SWOOLE_SSL); // TCP + SSL
-
-$port = $server->addListener("0.0.0.0", 0, SWOOLE_SOCK_TCP); // System randomly assigns a port, returned value is the randomly assigned port
-echo $port->port;
+$server = new Swoole\Server('127.0.0.1', 9501);
+$port = $server->addListener('127.0.0.1', 0, SWOOLE_SOCK_TCP);
+if ($port !== false) {
+    echo $port->port, PHP_EOL;
+}
 ```
+
 ## set()
 
 Used to set various parameters at runtime. After the server starts, you can access the parameters array set by `Server->set` method through `$serv->setting`.
 
 ```php
-Swoole\Server->set(array $setting): void
+Swoole\Server->set(array $settings): bool
 ```
 
 !> `Server->set` must be called before `Server->start`. For the specific meaning of each configuration, please refer to [this section](/server/setting).
@@ -91,16 +48,16 @@ $server->set(array(
 Register event callback functions for `Server`.
 
 ```php
-Swoole\Server->on(string $event, callable $callback): bool
+Swoole\Server->on(string $event_name, callable $callback): bool
 ```
 
 !> Calling the `on` method multiple times will override the previous setting.
 
-!> Starting from PHP 8.2, if `$event` is not an event specified by `Swoole`, PHP 8.2 will throw a warning because PHP 8.2 does not support directly setting dynamic properties.
+!> Starting from PHP 8.2, if `$event_name` is not an event specified by `Swoole`, PHP 8.2 will throw a warning because PHP 8.2 does not support directly setting dynamic properties.
 
   * **Parameters**
 
-    * `string $event`
+    * `string $event_name`
     
       * Description: Callback event name
       * Default: None
@@ -114,7 +71,7 @@ Swoole\Server->on(string $event, callable $callback): bool
       * Default: None
       * Other values: None
 
-      !> Can be a string of a function name, a class static method, an object method array, or an anonymous function. Refer to [this section](/learn?id=different-ways-to-set-callback-functions) for more details.
+      !> Can be a string of a function name, a class static method, an object method array, or an anonymous function. Refer to [this section](/learn?id=four-ways-to-set-callback-functions) for more details.
   
   * **Return Value**
 
@@ -141,7 +98,7 @@ $server->start();
 Add a listening port. In your business code, you can call [Swoole\Server->getClientInfo](/server/methods?id=getclientinfo) to find out from which port a connection originates.
 
 ```php
-Swoole\Server->addListener(string $host, int $port, int $sockType): bool|Swoole\Server\Port
+Swoole\Server->addListener(string $host, int $port, int $sock_type): false|Swoole\Server\Port
 ```
 
 !> Listening on ports below `1024` requires `root` permission. 
@@ -162,11 +119,11 @@ You can click [here](/server/server_port) to see detailed information about `Swo
       * Default value: Same as the `$port` in `__construct()`
       * Other values: Same as the `$port` in `__construct()`
 
-    * `int $sockType`
+    * `int $sock_type`
 
-      * Function: Same as the `$sockType` in `__construct()`
-      * Default value: Same as the `$sockType` in `__construct()`
-      * Other values: Same as the `$sockType` in `__construct()`
+      * Function: Same as the `$sock_type` in `__construct()`
+      * Default value: Same as the `$sock_type` in `__construct()`
+      * Other values: Same as the `$sock_type` in `__construct()`
   
   * **Return Value**
 
@@ -180,14 +137,14 @@ You can click [here](/server/server_port) to see detailed information about `Swo
 This method is an alias for `addlistener`.
 
 ```php
-Swoole\Server->listen(string $host, int $port, int $type): bool|Swoole\Server\Port
+Swoole\Server->listen(string $host, int $port, int $sock_type): false|Swoole\Server\Port
 ```
 ## addProcess()
 
 Add a user-defined work process. This function is usually used to create a special work process for monitoring, reporting, or other specific tasks.
 
 ```php
-Swoole\Server->addProcess(Swoole\Process $process): int
+Swoole\Server->addProcess(Swoole\Process $process): int|false
 ```
 
 !> `start` does not need to be executed. The process will be automatically created and the specified child process function will be executed when the `Server` starts.
@@ -202,7 +159,7 @@ Swoole\Server->addProcess(Swoole\Process $process): int
 
   * **Return Value**
 
-    * Returns the process ID number if the operation is successful, otherwise, a fatal error will be thrown by the program.
+    * Returns the assigned worker ID or `false` on failure. Read the OS PID from `$process->pid` after the process starts
 
   * **Note**
 
@@ -215,7 +172,7 @@ Swoole\Server->addProcess(Swoole\Process $process): int
 
   * **Lifecycle**
 
-    ?> - The lifecycle of the user process is the same as that of the `Master` and [Manager](/learn?id=what-is-manager-process) processes and is not affected by [reload](/server/methods?id=reload).     
+    ?> - The lifecycle of the user process is the same as that of the `Master` and [Manager](/learn?id=manager-process) processes and is not affected by [reload](/server/methods?id=reload).
     - User processes are not controlled by the `reload` command and no information is sent to user processes during reloading.        
     - When shutting down the server with `shutdown`, a `SIGTERM` signal will be sent to the user process to close it.            
     - Custom processes are managed by the `Manager` process. If a fatal error occurs, the `Manager` process will reestablish it.         
@@ -267,14 +224,14 @@ Swoole\Server->start(): bool
     - If startup fails, it will immediately return `false`.
     - After successful startup, it will enter the event loop, waiting for client connection requests. Code after the `start` method will not be executed.
     - When the server is closed, the `start` function will return `true` and continue with the execution.
-    - Setting `task_worker_num` will increase the corresponding number of [Task processes](/learn?id=taskworker进程).
+    - Setting `task_worker_num` will increase the corresponding number of [Task processes](/learn?id=taskworker-process).
     - Methods listed before `start` can only be used before the `start` call, and methods listed after `start` can only be used in event callback functions such as [onWorkerStart](/server/events?id=onworkerstart), [onReceive](/server/events?id=onreceive), etc.
 
   * **Extensions**
 
     * Master Process
 
-      * The master process has multiple [Reactor](/learn?id=reactor线程) threads, which perform network event polling based on `epoll/kqueue/select`. It forwards data to `Worker` processes for processing.
+      * The master process has multiple [Reactor](/learn?id=reactor-thread) threads, which perform network event polling based on `epoll/kqueue/select`. It forwards data to `Worker` processes for processing.
     
     * Manager Process
 
@@ -307,13 +264,13 @@ Swoole\Server->reload(bool $only_reload_taskworker = false): bool
 
 !> For example: a busy backend server is always processing requests. If an administrator terminates/restarts the server program through the `kill` process, it may cause the code to be terminated halfway through execution.  
 In this situation, data inconsistency may occur. In a trading system, for example, if the next step after the payment logic is shipping, and the process is terminated after the payment logic, it will result in users paying money but not receiving the shipment, which can have serious consequences.  
-`Swoole` provides a mechanism for a graceful termination/restart. Administrators only need to send a specific signal to the `Server`, and the `Worker` process can safely terminate. See [How to Restart the Service Correctly](/question/use?id=swoole如何正确的重启服务).
+`Swoole` provides a mechanism for a graceful termination/restart. Administrators only need to send a specific signal to the `Server`, and the `Worker` process can safely terminate. See [How to Restart the Service Correctly](/question/use?id=how-to-properly-restart-the-swoole-service).
 
   * **Parameters**
   
     * `bool $only_reload_taskworker`
     
-      * Functionality: Only restart [Task processes](/learn?id=taskworker进程).
+      * Functionality: Only restart [Task processes](/learn?id=taskworker-process).
       * Default value: false
       * Other values: true
 
@@ -353,7 +310,7 @@ In this situation, data inconsistency may occur. In a trading system, for exampl
     
         In the `Base` mode, client connections are maintained directly in the `Worker` process, so reloading will disconnect all connections.
 
-    !> `Base` mode does not support reload of [Task processes](/learn?id=taskworker进程).
+    !> `Base` mode does not support reload of [Task processes](/learn?id=taskworker-process).
 
     * **Reload Scope**
     
@@ -380,34 +337,15 @@ In this situation, data inconsistency may occur. In a trading system, for exampl
     -The `Server` can listen on an internal network port and receive remote control commands to restart all `Worker` processes.
 ## stop()
 
-Stops the current `Worker` process and immediately triggers the `onWorkerStop` callback function.
+Send a stop request to one worker. Use [shutdown()](/server/methods?id=shutdown) to stop the entire server.
 
 ```php
-Swoole\Server->stop(int $workerId = -1, bool $waitEvent = false): bool
+Swoole\Server->stop(int $workerId = -1): bool
 ```
 
-  * **Parameters**
+* A negative `$workerId` selects the current worker. Other processes must specify a valid worker ID
+* Returns `true` when the request is sent. Returns `false` if the server is not running, the ID is invalid or sending fails. The worker may still be running when the call returns
 
-    * `int $workerId`
-
-      * Function: specify the `worker id`
-      * Default value: -1, representing the current process
-      * Other values: N/A
-
-    * `bool $waitEvent`
-
-      * Function: control the exit strategy, `false` means exit immediately, `true` means exit when the event loop is empty
-      * Default value: false
-      * Other values: true
-
-  * **Return Value**
-
-    * Returns `true` if the operation is successful, `false` if the operation fails
-
-  * **Note**
-
-    !> -[Asynchronous IO](/learn?id=同步io异步io) servers may have pending events when calling `stop` to exit the process. For example, if using `Swoole\MySQL->query` to send an SQL statement and waiting for the MySQL server to return the result. In this case, if the process forcefully exits, the result of the SQL execution will be lost.  
-    -Setting `$waitEvent = true` will utilize an [asynchronous-safe restart](/question/use?id=swoole如何正确的重启服务) strategy at the underlying level. It notifies the `Manager` process to restart a new `Worker` to handle new requests. The old `Worker` will wait for events until the event loop is empty or exceeds `max_wait_time`, then exit the process, ensuring the safety of asynchronous events to the maximum extent.
 ## shutdown()
 
 Shutdowns the server.
@@ -430,152 +368,31 @@ kill -15 main_process_PID
 ```  
 ## tick()
 
-Add the `tick` timer, which allows custom callback functions. This function is an alias of [Swoole\Timer::tick](/timer?id=tick).
+In 6.3.3 use [Timer::tick()](/timer?id=tick). The first callback argument is the timer ID.
 
 ```php
-Swoole\Server->tick(int $millisecond, callable $callback): void
-```
-
-  * **Parameters**
-
-    * `int $millisecond`
-
-      * Function: interval time [in milliseconds]
-      * Default value: none
-      * Other values: none
-
-    * `callable $callback`
-
-      * Function: callback function
-      * Default value: none
-      * Other values: none
-
-  * **Note**
-  
-    !> - After the `Worker` process stops running, all timers are automatically destroyed  
-    - `tick/after` timers cannot be used before `Server->start`  
-    - After `Swoole 5`, the usage of this alias has been removed; please directly use `Swoole\Timer::tick()`
-
-  * **Example**
-
-    * Use in [onReceive](/server/events?id=onreceive)
-
-    ```php
-    function onReceive(Swoole\Server $server, int $fd, int $reactorId, mixed $data)
-    {
-        $server->tick(1000, function () use ($server, $fd) {
-            $server->send($fd, "hello world");
+$server->on('WorkerStart', function (Swoole\Server $server, int $workerId) {
+    if ($workerId === 0) {
+        Swoole\Timer::tick(1000, function (int $id) {
+            echo $id, PHP_EOL;
+            Swoole\Timer::clear($id);
         });
     }
-    ```
-
-    * Use in [onWorkerStart](/server/events?id=onworkerstart)
-
-    ```php
-    function onWorkerStart(Swoole\Server $server, int $workerId)
-    {
-        if (!$server->taskworker) {
-            $server->tick(1000, function ($id) {
-              var_dump($id);
-            });
-        } else {
-            //task
-            $server->tick(1000);
-        }
-    }
-    ```
-## after()
-
-Add a one-time timer that will be destroyed after execution. This function is an alias for [Swoole\Timer::after](/timer?id=after).
-
-```php
-Swoole\Server->after(int $millisecond, callable $callback)
-```
-
-  * **Parameters**
-
-    * `int $millisecond`
-
-      * Functionality: Execution time [milliseconds]
-      * Default value: None
-      * Other values: None
-      * Version impact: Maximum not to exceed `86400000` in versions below `Swoole v4.2.10`
-
-    * `callable $callback`
-
-      * Functionality: Callback function, must be callable, the `callback` function does not accept any parameters
-      * Default value: None
-      * Other values: None
-
-  * **Note**
-  
-    !> -The lifecycle of the timer is at the process level. When restarting or shutting down the process with `reload` or `kill`, all timers will be destroyed.  
-    -If there are critical logic and data associated with certain timers, please implement in the `onWorkerStop` callback function, or refer to [How to restart the service correctly](/question/use?id=how-to-restart-the-service-correctly-in-swoole)  
-    -After `Swoole5`, the usage of this alias method has been removed. Please directly use `Swoole\Timer::after()`
-## defer()
-
-Deferred execution of a function, an alias of [Swoole\Event::defer](/event?id=defer).
-
-```php
-Swoole\Server->defer(Callable $callback): void
-```
-
-  * **Parameters**
-
-    * `Callable $callback`
-
-      * Functionality: Callback function [required], can be an executable function variable, a string, an array, or an anonymous function.
-      * Default value: None
-      * Other values: None
-
-  * **Note**
-
-    !> -The underlying system will execute this function after the completion of the [EventLoop](/learn?id=what-is-eventloop) loop. The purpose of this function is to defer the execution of some PHP code so that the program can prioritize handling other `IO` events. For example, if a certain callback function involves CPU-intensive calculations but is not urgent, you can let the process handle other events before proceeding with the CPU-intensive calculations.
-    -The underlying system does not guarantee that the `defer` function will be executed immediately. If it is a critical system logic that needs to be executed as soon as possible, consider using the `after` timer to achieve this.
-    -When executing `defer` in the `onWorkerStart` callback, it will only be called after an event occurs.
-    -Starting from `Swoole5`, the usage of this alias has been removed. Please directly use `Swoole\Event::defer()`.
-
-  * **Example**
-
-```php
-function query($server, $db) {
-    $server->defer(function() use ($db) {
-        $db->close();
-    });
-}
-```
-## clearTimer()
-
-Clear the `tick/after` timer, this function is an alias for [Swoole\Timer::clear](/timer?id=clear).
-
-```php
-Swoole\Server->clearTimer(int $timerId): bool
-```
-
-  * **Parameters**
-
-    * `int $timerId`
-
-      * Functionality: specifies the timer id
-      * Default value: none
-      * Other values: none
-
-  * **Return Value**
-
-    * Returns `true` if the operation is successful, `false` otherwise
-
-  * **Note**
-
-    !> - `clearTimer` can only be used to clear timers in the current process.
-    - After `Swoole 5`, the usage of this alias has been deprecated. Please use `Swoole\Timer::clear()` directly.
-
-  * **Example**
-
-```php
-$timerId = $server->tick(1000, function ($timerId) use ($server) {
-    $server->clearTimer($timerId);// $id is the id of the timer
 });
 ```
+
+## after()
+
+Use [Timer::after()](/timer?id=after) for a one-shot timer. The delay is in milliseconds.
+
+## defer()
+
+Use [Event::defer()](/event?id=defer) to run a callback at the end of the current event loop iteration.
+
+## clearTimer()
+
+Pass the timer ID to [Timer::clear()](/timer?id=clear) in the process that created the timer.
+
 ## close()
 
 Close the client connection.
@@ -620,7 +437,7 @@ $server->on('request', function ($request, $response) use ($server) {
 Send data to the client.
 
 ```php
-Swoole\Server->send(int|string $fd, string $data, int $serverSocket = -1): bool
+Swoole\Server->send(int|string $fd, string $send_data, int $serverSocket = -1): bool
 ```
 
   * **Parameters**
@@ -631,7 +448,7 @@ Swoole\Server->send(int|string $fd, string $data, int $serverSocket = -1): bool
       * Default value: None
       * Other values: None
 
-    * `string $data`
+    * `string $send_data`
 
       * Function: Data to send; for TCP protocol, the maximum is 2M, can be modified by changing [buffer_output_size](/server/setting?id=buffer_output_size) to alter the maximum allowed package length
       * Default value: None
@@ -676,51 +493,20 @@ Swoole\Server->send(int|string $fd, string $data, int $serverSocket = -1): bool
       ```
 ## sendfile()
 
-Send a file to a `TCP` client connection.
+Send a local file to TCP connection `$conn_fd`. Offset and length are in bytes. A zero length sends the remaining bytes. Returns `true` on submission or `false` on failure.
 
 ```php
-Swoole\Server->sendfile(int $fd, string $filename, int $offset = 0, int $length = 0): bool
+Swoole\Server->sendfile(int $conn_fd, Swoole\SendFile|string $filename, int $offset = 0, int $length = 0, bool $delete_file = false): bool
 ```
 
-  * **Parameters**
+`v6.3.0` added `$delete_file` and the [SendFile object](/sendfile). Omit the remaining file arguments when passing an object. For HTTP use [Response::sendfile()](/http_server?id=sendfile).
 
-    * `int $fd`
-
-      * Function: Specify the file descriptor of the client
-      * Default: None
-      * Other values: None
-
-    * `string $filename`
-
-      * Function: The file path to send, returns `false` if the file does not exist
-      * Default: None
-      * Other values: None
-
-    * `int $offset`
-
-      * Function: Specify the file offset, can send data starting from a specific position in the file
-      * Default: 0 【Default is `0`, indicating sending from the beginning of the file】
-      * Other values: None
-
-    * `int $length`
-
-      * Function: Specify the length to send
-      * Default: File size
-      * Other values: None
-
-  * **Return Value**
-
-    * Returns `true` on success, `false` on failure
-
-  * **Note**
-
-  !> This function and `Server->send` both send data to the client, but the data sent by `sendfile` comes from the specified file
 ## sendto()
 
 Send a UDP packet to any client `IP:PORT`.
 
 ```php
-Swoole\Server->sendto(string $ip, int $port, string $data, int $serverSocket = -1): bool
+Swoole\Server->sendto(string $ip, int $port, string $send_data, int $server_socket = -1): bool
 ```
 
   * **Parameters**
@@ -741,13 +527,13 @@ Swoole\Server->sendto(string $ip, int $port, string $data, int $serverSocket = -
 
       ?> `$port` is a network port number from `1` to `65535`, sending will fail if the port is incorrect.
 
-    * `string $data`
+    * `string $send_data`
 
       * Function: the data content to be sent, can be text or binary content
       * Default: none
       * Other values: none
 
-    * `int $serverSocket`
+    * `int $server_socket`
 
       * Function: specify which port to use to send the corresponding server socket descriptor for the data packet 【can be obtained in the `$clientInfo` of the [onPacket event](/server/events?id=onpacket)】
       * Default: -1, indicates the current listening UDP port
@@ -774,46 +560,20 @@ $server->sendto('2600:3c00::f03c:91ff:fe73:e98f', 9501, "hello world");
 ```
 ## sendwait()
 
-Synchronously sends data to the client.
+Write synchronously. This can block the entire worker. Only available in `SWOOLE_BASE` outside task workers.
 
 ```php
-Swoole\Server->sendwait(int $fd, string $data): bool
+Swoole\Server->sendwait(int $conn_fd, string $send_data): bool
 ```
 
-  * **Parameters**
+Returns `true` on success and `false` on failure. Since `v6.3.0`, thread mode or pending asynchronous output causes `false` with `SWOOLE_ERROR_OPERATION_NOT_SUPPORT`. Use [send()](/server/methods?id=send) to append data in order.
 
-    * `int $fd`
-    
-      * Function: specifies the file descriptor of the client
-      * Default value: None
-      * Other values: None
-
-    * `string $data`
-    
-      * Function: data to be sent
-      * Default value: None
-      * Other values: None
-
-  * **Return value**
-
-    * Returns `true` if the operation is successful, returns `false` if the operation fails
-
-  * **Tips**
-
-    * In some special scenarios, the `Server` needs to continuously send data to the client, while the `Server->send` data sending interface is purely asynchronous, which can cause the memory send queue to become full when sending a large amount of data.
-
-    * Using `Server->sendwait` can solve this problem. `Server->sendwait` will wait for the connection to become writable. It will only return after the data has been sent completely.
-
-  * **Note**
-
-  !> `sendwait` is currently only available for [SWOOLE_BASE](/learn?id=swoole_base) mode.
-  `sendwait` is only used for local or internal network communication. Do not use `sendwait` for external network connections, and when `enable_coroutine` => true (default enabled), do not use this function as it will block other coroutines. Only synchronous blocking servers can use it.
 ## sendMessage()
 
 Send messages to any `Worker` process or [Task process](/learn?id=taskworker-process). Can be called in non-main processes and management processes. The process that receives the message will trigger the `onPipeMessage` event.
 
 ```php
-Swoole\Server->sendMessage(mixed $message, int $workerId): bool
+Swoole\Server->sendMessage(mixed $message, int $dst_worker_id): bool
 ```
 
   * **Parameters**
@@ -824,7 +584,7 @@ Swoole\Server->sendMessage(mixed $message, int $workerId): bool
       * Default: none
       * Other values: none
 
-    * `int $workerId`
+    * `int $dst_worker_id`
 
       * Function: the `ID` of the target process, range referring to [$worker_id](/server/properties?id=worker_id)
       * Default: none
@@ -832,13 +592,13 @@ Swoole\Server->sendMessage(mixed $message, int $workerId): bool
 
   * **Tips**
 
-    * Calling `sendMessage` in a `Worker` process is [asynchronous I/O](/learn?id=synchronous-io-and-asynchronous-io); messages will be stored in the buffer first and sent to the [Unix socket](/learn?id=what-is-ipc) when it's writable
-    * Calling `sendMessage` in a [Task process](/learn?id=taskworker-process) is by default [synchronous I/O](/learn?id=synchronous-io-and-asynchronous-io), but in some cases it may automatically switch to asynchronous I/O, see [Switching Synchronous I/O to Asynchronous I/O](/learn?id=synchronous-io-converted-to-asynchronous-io)
-    * Calling `sendMessage` in a [User process](/server/methods?id=addprocess) is similar to Tasks, by default it's synchronous and blocking, see [Switching Synchronous I/O to Asynchronous I/O](/learn?id=synchronous-io-converted-to-asynchronous-io)
+    * Calling `sendMessage` in a `Worker` process is [asynchronous I/O](/learn?id=synchronous-ioasynchronous-io); messages will be stored in the buffer first and sent to the [Unix socket](/learn?id=what-is-ipc) when it's writable
+    * Calling `sendMessage` in a [Task process](/learn?id=taskworker-process) is by default [synchronous I/O](/learn?id=synchronous-ioasynchronous-io), but in some cases it may automatically switch to asynchronous I/O, see [Switching Synchronous I/O to Asynchronous I/O](/learn?id=convert-synchronous-io-to-asynchronous-io)
+    * Calling `sendMessage` in a [User process](/server/methods?id=addprocess) is similar to Tasks, by default it's synchronous and blocking, see [Switching Synchronous I/O to Asynchronous I/O](/learn?id=convert-synchronous-io-to-asynchronous-io)
 
   * **Note**
 
-  !> - If `sendMessage()` is [asynchronous I/O](/learn?id=synchronous-io-converted-to-asynchronous-io), do not continuously call `sendMessage()` if the receiving end process does not accept data for various reasons, as it will consume a large amount of memory resources. You can add a response mechanism and pause the calls if there is no response from the receiving end;  
+  !> - If `sendMessage()` is [asynchronous I/O](/learn?id=convert-synchronous-io-to-asynchronous-io), do not continuously call `sendMessage()` if the receiving end process does not accept data for various reasons, as it will consume a large amount of memory resources. You can add a response mechanism and pause the calls if there is no response from the receiving end;
 -Memory files will be used on `MacOS/FreeBSD` when exceeding `2K`;  
 -Registering an `onPipeMessage` event callback function is mandatory when using [sendMessage](/server/methods?id=sendMessage);  
 -Setting [task_ipc_mode](/server/setting?id=task_ipc_mode) = 3 will prevent using [sendMessage](/server/methods?id=sendMessage) to send messages to specific task processes.
@@ -942,7 +702,7 @@ Swoole\Server->resume(int $fd): bool
 
   * **Tips**
 
-    * After calling this function, the connection will be re-added to the [EventLoop](/learn?id=what-is-an-event-loop), continuing to receive client data
+    * After calling this function, the connection will be re-added to the [EventLoop](/learn?id=what-is-eventloop), continuing to receive client data
 ## getCallback()
 
 Get the callback function for the specified event on the Server
@@ -968,7 +728,7 @@ Swoole\Server->getCallback(string $event_name): \Closure|string|null|array
 Get connection information, alias is `Swoole\Server->connection_info()`
 
 ```php
-Swoole\Server->getClientInfo(int $fd, int $reactorId = -1, bool $ignoreError = false): false|array
+Swoole\Server->getClientInfo(int $fd, int $reactor_id = -1, bool $ignoreError = false): false|array
 ```
 
   * **Parameters**
@@ -979,9 +739,9 @@ Swoole\Server->getClientInfo(int $fd, int $reactorId = -1, bool $ignoreError = f
       * Default value: None
       * Other values: None
 
-    * `int $reactorId`
+    * `int $reactor_id`
 
-      * Function: The ID of the [Reactor](/learn?id=reactor线程) thread in which the connection is located, currently has no effect, solely to maintain API compatibility
+      * Function: The ID of the [Reactor](/learn?id=reactor-thread) thread in which the connection is located, currently has no effect, solely to maintain API compatibility
       * Default value: -1
       * Other values: None
 
@@ -1008,7 +768,9 @@ Swoole\Server->getClientInfo(int $fd, int $reactorId = -1, bool $ignoreError = f
 ```php
 $fd_info = $server->getClientInfo($fd);
 var_dump($fd_info);
+```
 
+```text
 array(15) {
   ["server_port"]=>
   int(9501)
@@ -1068,7 +830,7 @@ ssl_client_cert | [Optional] This information is added additionally when using S
 Traverse all client connections of the current `Server`. The `Server::getClientList` method is based on shared memory, with no `IOWait`, so the traversal speed is very fast. Additionally, `getClientList` will return all `TCP` connections, not just the `TCP` connections of the current `Worker` process. An alias is `Swoole\Server->connection_list()`.
 
 ```php
-Swoole\Server->getClientList(int $start_fd = 0, int $pageSize = 10): false|array
+Swoole\Server->getClientList(int $start_fd = 0, int $find_count = 10): false|array
 ```
 
 * **Parameters**
@@ -1079,7 +841,7 @@ Swoole\Server->getClientList(int $start_fd = 0, int $pageSize = 10): false|array
     * Default Value: 0
     * Other Values: None
 
-  * `int $pageSize`
+  * `int $find_count`
     
     * Function: Number of entries to retrieve per page, with a maximum limit of `100`
     * Default Value: 10
@@ -1224,7 +986,7 @@ Swoole\Server->stats(): array
 
   * **Example**
 
-```php
+```text
 array(25) {
   ["start_time"]=>
   int(1677310656)
@@ -1317,7 +1079,7 @@ task_queue_bytes | Memory usage in bytes of the task message queue [For Task]
 Deliver an asynchronous task to the `task_worker` pool. This function is non-blocking, it will return immediately after execution. The `Worker` process can continue to handle new requests. To use the `Task` feature, you must first set `task_worker_num` and set the [onTask](/server/events?id=ontask) and [onFinish](/server/events?id=onfinish) event callbacks of the `Server`.
 
 ```php
-Swoole\Server->task(mixed $data, int $dstWorkerId = -1, callable $finishCallback): int
+Swoole\Server->task(mixed $data, int $taskWorkerIndex = -1, ?callable $finishCallback = null): int|false
 ```
 
   * **Parameters**
@@ -1328,7 +1090,7 @@ Swoole\Server->task(mixed $data, int $dstWorkerId = -1, callable $finishCallback
       * Default: None
       * Other values: None
 
-    * `int $dstWorkerId`
+    * `int $taskWorkerIndex`
 
       * Function: Specify which [Task process](/learn?id=taskworker-process) you want to deliver the task to, pass the ID of the Task process, range is `[0, $server->setting['task_worker_num']-1]`
       * Default: -1 (Default value `-1` indicates random delivery, the underlying system will automatically select an available [Task process](/learn?id=taskworker-process))
@@ -1348,7 +1110,7 @@ Swoole\Server->task(mixed $data, int $dstWorkerId = -1, callable $finishCallback
   * **Tips**
 
     * This feature is used to asynchronously execute slow tasks, for example, in a chat room server, it can be used to broadcast messages. When the task is completed, call `$serv->finish("finish")` in the [Task process](/learn?id=taskworker-process) to inform the `Worker` process that the task has been completed. Of course, `Swoole\Server->finish` is optional.
-    * `task` uses [unixSocket](/learn?id=IPC) communication at a full memory level, without `IO` consumption. The reading and writing performance of a single process can reach `1 million/s`, different processes use different `unixSocket` communication, maximizing the utilization of multiple cores.
+    * `task` uses [unixSocket](/learn?id=what-is-ipc) communication at a full memory level, without `IO` consumption. The reading and writing performance of a single process can reach `1 million/s`, different processes use different `unixSocket` communication, maximizing the utilization of multiple cores.
     * If no target [Task process](/learn?id=taskworker-process) is specified, the `task` method will check the busy/idle status of the [Task process](/learn?id=taskworker-process), the underlying system will only deliver tasks to idle [Task processes](/learn?id=taskworker-process). If all [Task processes](/learn?id=taskworker-process) are busy, the system will cyclically deliver tasks to different processes. You can use the [server->stats](/server/methods?id=stats) method to get the current number of queued tasks.
     * For the third parameter, you can directly set the [onFinish](/server/events?id=onfinish) function. If the task is set with a callback function, the specified callback function will be executed directly when the Task returns the result, and the `Server`'s [onFinish](/server/events?id=onfinish) callback will not be executed. This is only triggered when a task is delivered in the `Worker` process
 
@@ -1380,7 +1142,7 @@ Swoole\Server->task(mixed $data, int $dstWorkerId = -1, callable $finishCallback
   !> - The `task` method cannot be called in the [Task process](/learn?id=taskworker-process)  
 - For using `task`, the `Server` must set the [onTask](/server/events?id=ontask) and [onFinish](/server/events?id=onfinish) callbacks, otherwise `Server->start` will fail
 - The number of `task` operations must be less than the processing speed of [onTask](/server/events?id=ontask). If the delivery capacity exceeds the processing capability, the `task` data will fill up the cache area, causing the `Worker` process to block. The `Worker` process will not be able to receive new requests.
-- In user processes added using [addProcess](/server/method?id=addProcess), you can use `task` to unidirectionally deliver tasks, but cannot return result data. Please use the [sendMessage](/server/methods?id=sendMessage) interface to communicate with `Worker/Task` processes.
+- In user processes added using [addProcess](/server/methods?id=addprocess), you can use `task` to unidirectionally deliver tasks, but cannot return result data. Please use the [sendMessage](/server/methods?id=sendMessage) interface to communicate with `Worker/Task` processes.
 
   * **Example**
 
@@ -1429,7 +1191,7 @@ $server->start();
 `taskwait` is the method with the same purpose as the `task` method, used to deliver an asynchronous task to the [task worker](/learn?id=taskworker-process) pool for execution. Unlike `task`, `taskwait` is a synchronous function, it waits until the task is completed or times out. `$result` is the result of the task execution, sent out by the `$server->finish` function. If the task times out, it will return `false`.
 
 ```php
-Swoole\Server->taskwait(mixed $data, float $timeout = 0.5, int $dstWorkerId = -1): mixed
+Swoole\Server->taskwait(mixed $data, float $timeout = 0.5, int $taskWorkerIndex = -1): mixed
 ```
 
   * **Parameters**
@@ -1446,7 +1208,7 @@ Swoole\Server->taskwait(mixed $data, float $timeout = 0.5, int $dstWorkerId = -1
       * Default Value: 0.5
       * Other Values: None
 
-    * `int $dstWorkerId`
+    * `int $taskWorkerIndex`
 
       * Function: Specify the [task worker](/learn?id=taskworker-process) to which the task is to be delivered. Simply provide the ID of the task worker, within the range `[0, $server->setting['task_worker_num']-1]`.
       * Default Value: -1 (Default value of `-1` means randomly deliver, the system will automatically select an idle [task worker](/learn?id=taskworker-process).)
@@ -1479,104 +1241,58 @@ Swoole\Server->taskwait(mixed $data, float $timeout = 0.5, int $dstWorkerId = -1
 - The `taskwait` method cannot be called in the [task worker](/learn? id=taskworker-process).
 ## taskWaitMulti()
 
-Concurrently execute multiple asynchronous tasks. This method does not support coroutine scheduling and may cause other coroutines to start. In coroutine environment, you need to use `taskCo` as described below.
+!> Submit fewer than `1024` tasks per batch.
+
+Dispatch a batch from an event worker and wait for task workers to return results. Configure `task_worker_num` and register `onTask`.
 
 ```php
 Swoole\Server->taskWaitMulti(array $tasks, float $timeout = 0.5): false|array
 ```
 
-  * **Parameters**
+?> Since `v6.3.0` this method behaves like [taskCo()](/server/methods?id=taskco). It suspends the calling coroutine or blocks the worker outside a coroutine. `$timeout` is the batch deadline in seconds.
 
-    * `array $tasks`
+| Outcome | Return value |
+| --- | --- |
+| At least one dispatch succeeds | An array with all keys in input order, including strings and sparse integers. Failed dispatches, undecodable results and unfinished tasks have value `false` |
+| Partial or total timeout | Timed-out entries are `false`. `swoole_last_error()` reports `SWOOLE_ERROR_TASK_TIMEOUT`. Late results leave the returned array unchanged |
+| Empty batch or no successful dispatch | The call returns `false` with `SWOOLE_ERROR_TASK_DISPATCH_FAIL` |
+| Setup or result file read fails | The call returns `false` |
 
-      * Function: Must be a numerically indexed array, does not support associative arrays. The underlying system will iterate through `$tasks` and deliver each task to [Task Worker Process](/learn?id=taskworker-process) one by one.
-      * Default: None
-      * Other values: None
+Pass `array_values($tasks)` if older code expects positional indexes. If a task can legitimately return `false`, wrap its value in an array in `onTask`.
 
-    * `float $timeout`
-
-      * Function: Floating point number indicating time in seconds.
-      * Default: 0.5 seconds
-      * Other values: None
-
-  * **Return Value**
-
-    * When tasks are completed or timed out, it returns an array of results. The order of results in the array corresponds to the order of tasks in `$tasks`, for example: `$result[2]` corresponds to `$tasks[2]`.
-    * Timeout of a specific task will not affect other tasks. The results array will not include tasks that have timed out.
-
-  * **Note**
-
-  !> -The maximum number of concurrent tasks should not exceed `1024`.
-
-  * **Example**
-
-```php
-$tasks[] = mt_rand(1000, 9999); // Task 1
-$tasks[] = mt_rand(1000, 9999); // Task 2
-$tasks[] = mt_rand(1000, 9999); // Task 3
-var_dump($tasks);
-
-// Wait for all task results to return, timeout set to 10s
-$results = $server->taskWaitMulti($tasks, 10.0);
-
-if (!isset($results[0])) {
-    echo "Task 1 timed out\n";
-}
-if (isset($results[1])) {
-    echo "Result of Task 2 is {$results[1]}\n";
-}
-if (isset($results[2])) {
-    echo "Result of Task 3 is {$results[2]}\n";
-}
-```
 ## taskCo()
 
-Concurrently execute `Task` and perform coroutine scheduling, used to support the `taskWaitMulti` functionality in a coroutine environment.
+Since `v6.3.0` this also works in a non-coroutine worker. See [taskWaitMulti()](/server/methods?id=taskwaitmulti) for scheduling, parameters and failures.
 
 ```php
-Swoole\Server->taskCo(array $tasks, float $timeout = 0.5): false|array
+Swoole\Server->taskCo(array $tasks, float $timeout = 0.5): array|false
 ```
 
-* `$tasks`: List of tasks, must be an array. The underlying system will iterate through the array, delivering each element as a `task` to the `Task` process pool.
-* `$timeout`: Timeout time, default is `0.5` seconds. If not all tasks are completed within the specified time, the process will immediately terminate and return the results.
-* Upon completion of tasks or timeout, return an array of results. The order of each task result in the result array corresponds to `$tasks`, for example: the result corresponding to `$tasks[2]` is `$result[2]`.
-* If a specific task fails or times out, the corresponding item in the result array will be `false`, for example: if `$tasks[2]` fails, then the value of `$result[2]` will be `false`.
-
-!> The maximum number of concurrent tasks must not exceed `1024`
-
-  * **Scheduling Process**
-
-    * Each task in the `$tasks` list will be randomly delivered to a `Task` worker process. After delivery, `yield` suspends the current coroutine and sets a timer for `$timeout` seconds.
-    * In `onFinish`, collect the corresponding task results and save them to the result array. Check if all tasks have returned results. If not, continue waiting. If yes, `resume` to restore the execution of the corresponding coroutine and clear the timeout timer.
-    * If not all tasks are completed within the specified time, the timer will trigger first, the system will clear the waiting status. Unfinished task results will be marked as `false`, and the corresponding coroutine will be immediately resumed.
-
-  * **Example**
-
 ```php
-$server = new Swoole\Http\Server("127.0.0.1", 9502, SWOOLE_BASE);
-
-$server->set([
-    'worker_num'      => 1,
-    'task_worker_num' => 2,
-]);
-
-$server->on('Task', function (Swoole\Server $serv, $task_id, $worker_id, $data) {
-    echo "#{$serv->worker_id}\tonTask: worker_id={$worker_id}, task_id=$task_id\n";
-    if ($serv->worker_id == 1) {
-        sleep(1);
-    }
-    return $data;
+<?php
+$server = new Swoole\Http\Server('127.0.0.1', 9502);
+$server->set(['worker_num' => 1, 'task_worker_num' => 2]);
+$server->on('Task', function ($server, $taskId, $workerId, $data) {
+    return strtoupper($data);
 });
-
 $server->on('Request', function ($request, $response) use ($server) {
-    $tasks[0] = "hello world";
-    $tasks[1] = ['data' => 1234, 'code' => 200];
-    $result   = $server->taskCo($tasks, 0.5);
-    $response->end('Test End, Result: ' . var_export($result, true));
+    $results = $server->taskCo(['name' => 'ada', 7 => 'php'], 1.0);
+    if ($results === false) {
+        $response->status(503);
+        $response->end('Batch failed');
+        return;
+    }
+    if (in_array(false, $results, true)) {
+        $response->status(503);
+    }
+    $response->header('Content-Type', 'application/json');
+    $response->end(json_encode($results));
 });
-
 $server->start();
 ```
+
+Run `curl http://127.0.0.1:9502/`. When both tasks succeed the response is `{"name":"ADA","7":"PHP"}`.
+
 ## finish()
 
 Used in the [Task Worker process](/learn?id=taskworker-process) to notify the `Worker` process that the delivered task has been completed. This function can pass result data to the `Worker` process.
@@ -1608,30 +1324,23 @@ Swoole\Server->finish(mixed $data): bool
   !> When using the `Server->finish` function, an [onFinish](/server/events?id=onfinish) callback function must be set for the `Server`. This function can only be used in the [Task Worker process](/learn?id=taskworker-process) in the [onTask](/server/events?id=ontask) callback.
 ## heartbeat()
 
-Different from the passive detection of [heartbeat_check_interval](/server/setting?id=heartbeat_check_interval), this method actively checks all connections of the server and identifies the connections that have exceeded the agreed time. If `if_close_connection` is specified, it will automatically close the timed-out connections. If not specified, it will only return an array of connection `fd`.
+Check for connections that exceeded the idle timeout. Configure [heartbeat_check_interval](/server/setting?id=heartbeat_check_interval) first.
 
 ```php
-Swoole\Server->heartbeat(bool $ifCloseConnection = true): bool|array
+Swoole\Server->heartbeat(bool $ifCloseConnection = false): false|array
 ```
 
-  * **Parameters**
-  
-    * `bool $ifCloseConnection`
-    
-      * Functionality: Whether to close timed-out connections
-      * Default value: true
-      * Other values: false
-
-  * **Return Value**
-  
-    * If successful, it will return a continuous array containing closed `$fd`
-    * If not successful, it will return `false`
-
-  * **Example**
+Reflection in 6.3.3 reports a default of `true`. The implementation only lists idle connections when the argument is omitted. Pass the boolean explicitly. Returns an array of connection IDs, or `false` if the server is stopped or heartbeat detection is disabled.
 
 ```php
-$closeFdArrary = $server->heartbeat();
+$idle = $server->heartbeat(false);
+if ($idle !== false) {
+    echo count($idle), PHP_EOL;
+}
 ```
+
+Pass `true` to also close the idle connections.
+
 ## getLastError()
 
 Retrieve the error code of the most recent operation error. In the business code, different logic can be executed based on the error code type.
@@ -1649,16 +1358,16 @@ Error Code | Explanation
 1003 | Currently closing, `send()` cannot be used in the [onClose](/server/events?id=onclose) callback function.
 1004 | The connection has been closed.
 1005 | Connection does not exist; the provided `$fd` may be incorrect.
-1007 | Timeout data received. After `TCP` closes the connection, some data may remain in the [unixSocket](/learn?id=什么是IPC) buffer, and that data will be discarded.
+1007 | Timeout data received. After `TCP` closes the connection, some data may remain in the [unixSocket](/learn?id=what-is-ipc) buffer, and that data will be discarded.
 1008 | Sending buffer is full and cannot proceed with the `send` operation. This error indicates that the peer of this connection is unable to receive data promptly, causing the sending buffer to fill up.
 1202 | The data sent exceeds the [server->buffer_output_size](/server/setting?id=buffer_output_size) setting.
 9007 | Only occurs when using [dispatch_mode](/server/setting?id=dispatch_mode)=3, indicating that currently no available processes are present. You may increase the `worker_num` process count.
 ## getSocket()
 
-Calling this method can obtain the underlying `socket` handle, and the returned object is a `sockets` resource handle.
+Returns a PHP `\Socket` object from the `sockets` extension, or `false` on failure.
 
 ```php
-Swoole\Server->getSocket(): false|\Socket
+Swoole\Server->getSocket(int $port = 0): false|\Socket
 ```
 
 !> This method requires the `sockets` extension of PHP and the `--enable-sockets` option to be enabled when compiling `Swoole`.
@@ -1870,7 +1579,7 @@ Swoole\Server->getMasterPid(): int
 Add a custom command `command`
 
 ```php
-Swoole\Server->addCommand(string $name, int $accepted_process_types, Callable $callback): bool
+Swoole\Server->addCommand(string $name, int $accepted_process_types, callable $callback): bool
 ```
 
 !> -Available in Swoole version >= `v4.8.0`  
@@ -1904,6 +1613,9 @@ Swoole\Server->addCommand(string $name, int $accepted_process_types, Callable $c
 
     * Returning `true` indicates that adding a custom command was successful, returning `false` indicates failure
 ## command()
+
+!> In `SWOOLE_THREAD` mode on `v6.3.0` register only `SWOOLE_SERVER_COMMAND_MASTER` on the main thread before startup. Call `command()` from that thread. Other threads receive `false` with `SWOOLE_ERROR_SERVER_UNRELATED_THREAD`. Other targets from the main thread yield `SWOOLE_ERROR_OPERATION_NOT_SUPPORT`.
+
 
 Call the defined custom command `command`
 

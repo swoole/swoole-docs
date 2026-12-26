@@ -171,7 +171,7 @@ php     26821  htf   22u     IPv4            7452776      0t0     TCP localhost:
 * The so file is the dynamic library loaded by the process.
 * IPv4/IPv6 TCP (LISTEN) represents the server listening port.
 * UDP represents the UDP port that the server is listening on.
-* When `unix type=DGRAM` is shown, it indicates a [unix socket](/learn?id=What_is_IPC) created by the process.
+* When `unix type=DGRAM` is shown, it indicates a [unix socket](/learn?id=what-is-ipc) created by the process.
 * IPv4 (ESTABLISHED) indicates a TCP client connected to the server, including the client's IP and PORT, as well as the status (ESTABLISHED).
 * 9u / 10u indicates the file descriptor (fd) value of the file handle.
 * For more information, please refer to the manual of `lsof`.

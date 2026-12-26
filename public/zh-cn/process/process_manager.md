@@ -41,12 +41,12 @@ Swoole\Process\Manager::__construct(int $ipcType = SWOOLE_IPC_NONE, int $msgQueu
 
   * **`int $ipcType`**
     * **功能**：进程间通信的模式，和`Process\Pool`的`$ipc_type`一致【默认为`0`表示不使用任何进程间通信特性】
-    * **默认值**：`0`
+    * **默认值**：`SWOOLE_IPC_NONE`
     * **其它值**：无
 
   * **`int $msgQueueKey`**
     * **功能**：消息队列的 `key`，和`Process\Pool`的`$msgqueue_key`一致
-    * **默认值**：无
+    * **默认值**：`0`
     * **其它值**：无
 
 ### setIPCType()
@@ -137,7 +137,7 @@ Swoole\Process\Manager->addBatch(int $workerNum, callable $func, bool $enableCor
 
   * **`bool $enableCoroutine`**
     * **功能**：是否为这些进程创建协程来执行回调函数
-    * **默认值**：无
+    * **默认值**：`false`
     * **其它值**：无
 
 ### start()
@@ -147,3 +147,11 @@ Swoole\Process\Manager->addBatch(int $workerNum, callable $func, bool $enableCor
 ```php
 Swoole\Process\Manager->start(): void
 ```
+
+### shutdown()
+
+```php
+Swoole\Process\Manager->shutdown(): bool
+```
+
+请求关闭进程池，返回操作是否成功。

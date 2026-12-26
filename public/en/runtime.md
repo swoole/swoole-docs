@@ -1,6 +1,9 @@
 # Runtime
 
-Compared to `Swoole 1.x`, `Swoole 4+` introduces the coroutine feature, making all business logic synchronous while the underlying I/O operations are asynchronous. This ensures concurrency while avoiding the scattered code logic and code maintenance challenges that traditional asynchronous callbacks bring. To achieve this effect, all `IO` requests must be [asynchronous IO](/learn?id=sync-io-async-io). In the `Swoole 1.x` era, clients such as `MySQL` and `Redis` provided asynchronous IO, but they used asynchronous callback programming instead of coroutine programming. Therefore, in the `Swoole 4` era, these clients were removed.
+!> Since `v6.3.0`, the active coroutine runtime also disables `pcntl_signal()`, `pcntl_sigprocmask()`, `pcntl_alarm()`, `pcntl_waitid()` and `pcntl_forkx()`. Use [Process::signal()](/process/process?id=signal) for callbacks, [Timer](/timer) for timers and [Coroutine\System](/coroutine/system) to wait for children.
+
+
+Compared to `Swoole 1.x`, `Swoole 4+` introduces the coroutine feature, making all business logic synchronous while the underlying I/O operations are asynchronous. This ensures concurrency while avoiding the scattered code logic and code maintenance challenges that traditional asynchronous callbacks bring. To achieve this effect, all `IO` requests must be [asynchronous IO](/learn?id=synchronous-ioasynchronous-io). In the `Swoole 1.x` era, clients such as `MySQL` and `Redis` provided asynchronous IO, but they used asynchronous callback programming instead of coroutine programming. Therefore, in the `Swoole 4` era, these clients were removed.
 
 To address the lack of coroutine support for these clients, the Swoole development team did a lot of work:
 
@@ -10,46 +13,34 @@ To address the lack of coroutine support for these clients, the Swoole developme
   * Users needed to make significant code changes. For example, if the original `MySQL` queries were using PHP's native `PDO`, now they needed to use the methods of [Swoole\Coroutine\MySQL](/coroutine_client/mysql).
   * It was difficult to cover all operations; functions like `proc_open()` and `sleep()` could block and turn the program into a synchronous, blocking one.
 
-- To tackle the above problems, the Swoole development team changed their implementation approach and adopted the `Hook` method to turn PHP native functions into coroutine clients. With just one line of code, synchronous IO code could be transformed into [asynchronous IO](/learn?id=sync-io-async-io) that can be scheduled using coroutines – a concept known as `One-Click Coroutine`.
+- To tackle the above problems, the Swoole development team changed their implementation approach and adopted the `Hook` method to turn PHP native functions into coroutine clients. With just one line of code, synchronous IO code could be transformed into [asynchronous IO](/learn?id=synchronous-ioasynchronous-io) that can be scheduled using coroutines – a concept known as `One-Click Coroutine`.
 
 !> This feature became stable starting from version `v4.3`. As the number of functions that can be made coroutine-aware continues to grow, some coroutine clients previously created may no longer be recommended. For more details, refer to the [Coroutine Client](/coroutine_client/init). For example, in `v4.3+`, file operations (`file_get_contents`, `fread`, etc.) were made coroutine-friendly. If you are using version `v4.3+`, you can directly use coroutine operations instead of using Swoole's provided [coroutine file operations](/coroutine/system).
 ## Function Prototype
 
-Set the range of functions to be `coroutinized` through `flags`.
-
 ```php
-Co::set(['hook_flags'=> SWOOLE_HOOK_ALL]); // Use this method in v4.4 and later versions.
-// Or
-Swoole\Runtime::enableCoroutine($flags = SWOOLE_HOOK_ALL);
+Swoole\Runtime::enableCoroutine(int $flags = SWOOLE_HOOK_ALL): bool
 ```
 
-To enable multiple `flags` at the same time, use the `|` operator.
+`$flags` is a bitmask. Combine options with `|`, or pass `0` to disable hooks. Returns `true` on success or `false` on failure. Call hooked functions inside a coroutine.
+
+Use `Coroutine::set()` before starting the scheduler to set the initial flags. Calling `Runtime::enableCoroutine()` at runtime replaces the current flags.
 
 ```php
-Co::set(['hook_flags'=> SWOOLE_HOOK_TCP | SWOOLE_HOOK_SLEEP]);
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_TCP | SWOOLE_HOOK_SLEEP]);
 ```
 
-!> Functions that are `Hook`ed need to be used in the [Coroutine container](/coroutine/scheduler).
-#### Frequently Asked Questions :id=runtime-qa
-
-!> **Which one to use between `Swoole\Runtime::enableCoroutine()` and `Co::set(['hook_flags'])`**
-
-* `Swoole\Runtime::enableCoroutine()` can dynamically set flags after the service starts (at runtime). Once called, it will take effect globally in the current process and should be placed at the beginning of the project to achieve 100% coverage.
-* `Co::set()` can be understood as PHP's `ini_set()`. It needs to be called before [Server->start()](/server/methods?id=start) or [Co\run()](/coroutine/scheduler) to take effect. In versions `v4.4+`, this method should be used to set flags.
-* Regardless of using `Co::set(['hook_flags'])` or `Swoole\Runtime::enableCoroutine()`, it should only be called once. Repeated calls will be overridden.
 ## Options
 
 The options supported by `flags` are:
 ### SWOOLE_HOOK_ALL
 
-Open all types of flags below (excluding CURL)
-
-!> Starting from version 4.5.4, `SWOOLE_HOOK_ALL` includes `SWOOLE_HOOK_CURL`
+Enable the hooks supported by this build. Native cURL hooks require the corresponding build option. To exclude a hook, clear its bit.
 
 ```php
-Co::set(['hook_flags' => SWOOLE_HOOK_ALL]); // excluding CURL
-Co::set(['hook_flags' => SWOOLE_HOOK_ALL | SWOOLE_HOOK_CURL]); // truly coroutine all types, including CURL
+Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL & ~SWOOLE_HOOK_SLEEP);
 ```
+
 ### SWOOLE_HOOK_TCP
 
 Supported since `v4.1`, the TCP Socket type stream, including the most common ones like `Redis`, `PDO`, `Mysqli`, and operations on TCP connections using PHP's [streams](https://www.php.net/streams) series functions can all be `Hooked`. Example:
@@ -211,8 +202,8 @@ Co\run(function () {
     });
 });
 // Output
-2
-1
+// 2
+// 1
 ```
 ### SWOOLE_HOOK_FILE
 
@@ -338,35 +329,27 @@ Co\run(function () {
 ```
 ### SWOOLE_HOOK_NATIVE_CURL
 
-`Coroutine handling` for native CURL.
+Enable native cURL hooks backed by libcurl. Requires PHP cURL and `--enable-swoole-curl` at build time. The native and `SWOOLE_HOOK_CURL` hooks are mutually exclusive. With `SWOOLE_HOOK_ALL`, a build with native support prefers the native hooks.
 
-!> Available for Swoole version >= `v4.6.0`
-
-!> Before using, you need to enable the [--enable-swoole-curl](/environment?id=common-parameters) option at compile time;  
-Enabling this option will automatically set `SWOOLE_HOOK_NATIVE_CURL` and disable [SWOOLE_HOOK_CURL](/runtime?id=swoole_hook_all);  
-At the same time, `SWOOLE_HOOK_ALL` includes `SWOOLE_HOOK_NATIVE_CURL`
+Start the [local HTTP server](/start/start_http_server) before running this script.
 
 ```php
-Co::set(['hook_flags' => SWOOLE_HOOK_NATIVE_CURL]);
-
-Co::set(['hook_flags' => SWOOLE_HOOK_ALL | SWOOLE_HOOK_NATIVE_CURL]);
-```
-
-Example:
-
-```php
-Co::set(['hook_flags' => SWOOLE_HOOK_ALL]);
-
-Co\run(function () {
-    $ch = curl_init();
-    curl_setopt($ch, CURLOPT_URL, "http://httpbin.org/get");
-    curl_setopt($ch, CURLOPT_HEADER, false);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
-    $result = curl_exec($ch);
-    curl_close($ch);
-    var_dump($result);
+<?php
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_NATIVE_CURL]);
+Swoole\Coroutine\run(function () {
+    $ch = curl_init('http://127.0.0.1:9501/');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 3,
+    ]);
+    $body = curl_exec($ch);
+    if ($body === false) {
+        throw new RuntimeException(curl_error($ch));
+    }
+    echo $body;
 });
 ```
+
 ### SWOOLE_HOOK_SOCKETS
 
 `Coroutine processing` for the sockets extension.
@@ -411,76 +394,42 @@ Process::wait();
 ```
 ### SWOOLE_HOOK_PDO_PGSQL
 
-Cooperative processing for `pdo_pgsql`.
+Build with `--enable-swoole-pgsql`, libpq and PHP PDO. Use `hook_flags` to enable coroutine support for PostgreSQL. `trace_flags` controls tracing.
 
-!> Available in Swoole version >= `v5.1.0`
+Set `PG_DSN` to a connection string such as `pgsql:host=127.0.0.1;port=5432;dbname=test`. Supply credentials through the libpq connection environment as needed.
 
-```php
-Co::set(['hook_flags' => SWOOLE_HOOK_PDO_PGSQL]);
-```
-
-Example:
 ```php
 <?php
-function test()
-{
-    $dbname   = "test";
-    $username = "test";
-    $password = "test";
-    try {
-        $dbh = new PDO("pgsql:dbname=$dbname;host=127.0.0.1:5432", $username, $password);
-        $dbh->exec('create table test (id int)');
-        $dbh->exec('insert into test values(1)');
-        $dbh->exec('insert into test values(2)');
-        $res = $dbh->query("select * from test");
-        var_dump($res->fetchAll());
-        $dbh = null;
-    } catch (PDOException $exception) {
-        echo $exception->getMessage();
-        exit;
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_PDO_PGSQL]);
+Swoole\Coroutine\run(function () {
+    $dsn = getenv('PG_DSN');
+    if (!$dsn) {
+        throw new RuntimeException('Set PG_DSN first');
     }
-}
-
-Co::set(['trace_flags' => SWOOLE_HOOK_PDO_PGSQL]);
-
-Co\run(function () {
-    test();
+    $db = new PDO($dsn);
+    echo $db->query('SELECT 42')->fetchColumn(), PHP_EOL;
 });
 ```
+
 ### SWOOLE_HOOK_PDO_ODBC
 
-Handling `pdo_odbc` in co-routines.
+Enable coroutine support for ODBC. For unixODBC, build with `--with-swoole-odbc=unixODBC,prefix` and install the ODBC driver for the target database.
 
-!> Swoole version >= `v5.1.0` is required.
+Set `ODBC_DSN` to a complete PDO connection string such as `odbc:local-test`. This example requires a driver that supports `SELECT 42`.
 
-```php
-Co::set(['hook_flags' => SWOOLE_HOOK_PDO_ODBC]);
-```
-
-Example:
 ```php
 <?php
-function test()
-{
-    $username = "test";
-    $password = "test";
-    try {
-        $dbh = new PDO("odbc:mysql-test");
-        $res = $dbh->query("select sleep(1) s");
-        var_dump($res->fetchAll());
-        $dbh = null;
-    } catch (PDOException $exception) {
-        echo $exception->getMessage();
-        exit;
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_PDO_ODBC]);
+Swoole\Coroutine\run(function () {
+    $dsn = getenv('ODBC_DSN');
+    if (!$dsn) {
+        throw new RuntimeException('Set ODBC_DSN first');
     }
-}
-
-Co::set(['trace_flags' => SWOOLE_TRACE_CO_ODBC, 'log_level' => SWOOLE_LOG_DEBUG]);
-
-Co\run(function () {
-    test();
+    $db = new PDO($dsn);
+    echo $db->query('SELECT 42')->fetchColumn(), PHP_EOL;
 });
 ```
+
 ### SWOOLE_HOOK_PDO_ORACLE
 
 Coroutine processing for `pdo_oci`.
@@ -519,40 +468,25 @@ Co\run(function () {
 });
 ```
 ### SWOOLE_HOOK_PDO_SQLITE
-Coroutines handling for `pdo_sqlite`.
 
-!> Available in Swoole version >= `v5.1.0`.
+Requires PHP PDO and `--enable-swoole-sqlite`. Use a thread-safe SQLite library and create connections inside a coroutine. This example uses an in-memory database and prints `42`.
 
-```php
-Co::set(['hook_flags' => SWOOLE_HOOK_PDO_SQLITE]);
-```
-
-* **Note**
-
-!> When `swoole` coroutine-izes the `sqlite` database, it uses a `serialization` mode to ensure [thread safety](https://www.sqlite.org/threadsafe.html).  
-If the `sqlite` database is compiled in single-thread mode, `swoole` cannot coroutine-ize `sqlite` and will throw a warning. However, this does not affect usage; it just means that coroutine switching will not occur during insert, delete, or update operations. In this situation, you must recompile `sqlite` and specify the thread mode as `serialization` or `multi-threaded`, [reason](https://www.sqlite.org/compile.html#threadsafe).  
-In a coroutine environment, all `sqlite` connections created are `serialized`, while in a non-coroutine environment, `sqlite` connections are created with the default thread mode of `sqlite`.  
-If the `sqlite` thread mode is `multi-threaded`, then connections created in a non-coroutine environment cannot be shared by multiple coroutines because the database connection is in `multi-threaded mode`, which will not be upgraded to `serialization` in a coroutine environment.  
-The default thread mode for `sqlite` is `serialization`, [serialization explanation](https://www.sqlite.org/c3ref/c_config_covering_index_scan.html#sqliteconfigserialized), [default thread mode](https://www.sqlite.org/compile.html#threadsafe).  
-
-Example:
 ```php
 <?php
-use function Swoole\Coroutine\run;
-use function Swoole\Coroutine\go;
-
-Co::set(['hook_flags'=> SWOOLE_HOOK_PDO_SQLITE]);
-
-run(function() {
-    for($i = 0; $i <= 5; $i++) {
-        go(function() use ($i) {
-            $db = new PDO('sqlite::memory:');
-            $db->query('select randomblob(99999999)');
-            var_dump($i);
-        });
-    }
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_PDO_SQLITE]);
+Swoole\Coroutine\run(function () {
+    $db = new PDO('sqlite::memory:');
+    $db->exec('CREATE TABLE numbers (value INTEGER)');
+    $db->exec('INSERT INTO numbers VALUES (42)');
+    $stmt = $db->query('SELECT value FROM numbers');
+    echo $stmt->fetchColumn(), PHP_EOL;
 });
 ```
+
+* Connections opened in coroutines use serialized mode. A single-threaded SQLite build cannot offload database operations to workers. See [SQLite threading modes](https://www.sqlite.org/threadsafe.html)
+* The `table` field from `PDOStatement::getColumnMeta()` depends on the build. In 6.3.3 it can be absent even when SQLite supports column metadata. Use `$meta['table'] ?? null` for this optional field
+* With the Swoole SQLite driver, `Pdo\Sqlite` methods that register PHP callbacks, such as `createFunction()`, `createAggregate()` and `createCollation()`, throw `Error`
+
 ## Methods
 ### setHookFlags()
 
@@ -598,13 +532,4 @@ Swoole\Runtime::getHookFlags(): int
   * `php-amqp`
 ## API Changes
 
-In version `v4.3` and earlier, the `enableCoroutine` API requires 2 parameters.
-
-```php
-Swoole\Runtime::enableCoroutine(bool $enable = true, int $flags = SWOOLE_HOOK_ALL);
-```
-
-- `$enable`: turn coroutine on or off.
-- `$flags`: choose the type(s) to be coroutine, multiple selections are allowed, default to select all. Only effective when `$enable = true`.
-
-!> `Runtime::enableCoroutine(false)` disables all the coroutine `Hook` settings that were set previously.
+Remove the first boolean argument when migrating older code. Replace `enableCoroutine(true, $flags)` with `enableCoroutine($flags)` and `enableCoroutine(false)` with `enableCoroutine(0)`.

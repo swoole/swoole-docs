@@ -1,5 +1,7 @@
 # PHP 标准库扩展（`stdext`）
 
+!> 本页仅供查阅旧版。`v6.3.0` 已移除 `stdext` 模块，请参阅[迁移说明](/version/bc?id=stdext)。
+
 从`6.1.0`版本开始`Swoole`增加了一个`stdext`模块，用于扩展`PHP`标准库，对`PHP`官方迟迟未能改进，但社区又迫切希望改进的基础语法，进行一些扩展和改进。
 
 ## 安装
@@ -53,5 +55,3 @@ $array = typed_array('<int, string>', [1 => 'a', 2 => 'b', 3 => 'c'];
 $array = typed_array('<string, TestObject>', [ 'first' => new TestObject];
 $array = typed_array('<string, <stdClass>>');
 ```
-
-

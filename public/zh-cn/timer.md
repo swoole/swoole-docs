@@ -58,7 +58,7 @@ Swoole\Event::defer(function () {
 与`after`定时器不同的是`tick`定时器会持续触发，直到调用 [Timer::clear](/timer?id=clear) 清除。
 
 ```php
-Swoole\Timer::tick(int $msec, callable $callback_function, ...$params): int
+Swoole\Timer::tick(int $ms, callable $callback, mixed ...$params): false|int
 ```
 
 !> 1. 定时器仅在当前进程空间内有效  
@@ -67,13 +67,13 @@ Swoole\Timer::tick(int $msec, callable $callback_function, ...$params): int
 
   * **参数** 
 
-    * **`int $msec`**
+    * **`int $ms`**
       * **功能**：指定时间
       * **值单位**：毫秒【如`1000`表示`1`秒，`v4.2.10`以下版本最大不得超过 `86400000`】
       * **默认值**：无
       * **其它值**：无
 
-    * **`callable $callback_function`**
+    * **`callable $callback`**
       * **功能**：时间到期后所执行的函数，必须是可以调用的
       * **默认值**：无
       * **其它值**：无
@@ -85,7 +85,7 @@ Swoole\Timer::tick(int $msec, callable $callback_function, ...$params): int
       
       !> 可以使用匿名函数的`use`语法传递参数到回调函数中
 
-  * **$callback_function 回调函数** 
+  * **$callback 回调函数**
 
     ```php
     callbackFunction(int $timer_id, ...$params);
@@ -97,7 +97,7 @@ Swoole\Timer::tick(int $msec, callable $callback_function, ...$params): int
         * **其它值**：无
 
       * **`...$params`**
-        * **功能**：由`Timer::tick`传入的第三个参数`$param`
+        * **功能**：从第三个参数开始传给 `Timer::tick()` 的所有参数，依次传给回调
         * **默认值**：无
         * **其它值**：无
 
@@ -153,18 +153,18 @@ Swoole\Timer::tick(int $msec, callable $callback_function, ...$params): int
 此函数与`PHP`标准库提供的`sleep`函数不同，`after`是非阻塞的。而`sleep`调用后会导致当前的进程进入阻塞，将无法处理新的请求。
 
 ```php
-Swoole\Timer::after(int $msec, callable $callback_function, ...$params): int
+Swoole\Timer::after(int $ms, callable $callback, mixed ...$params): false|int
 ```
 
   * **参数** 
 
-    * **`int $msec`**
+    * **`int $ms`**
       * **功能**：指定时间
       * **值单位**：毫秒【如`1000`表示`1`秒，`v4.2.10`以下版本最大不得超过 `86400000`】
       * **默认值**：无
       * **其它值**：无
 
-    * **`callable $callback_function`**
+    * **`callable $callback`**
       * **功能**：时间到期后所执行的函数，必须是可以调用的。
       * **默认值**：无
       * **其它值**：无
@@ -196,6 +196,14 @@ Swoole\Timer::after(1000, function() use ($str) {
     echo "Hello, $str\n";
 });
 ```
+
+### exists()
+
+```php
+Swoole\Timer::exists(int $timer_id): bool
+```
+
+判断定时器 ID 在当前进程中是否仍有效。定时器已清除或一次性回调已执行完毕时返回 `false`。
 
 ### clear()
 
@@ -245,12 +253,14 @@ Swoole\Timer::clearAll(): bool
 !> Swoole版本 >= `v4.4.0` 可用
 
 ```php
-Swoole\Timer::info(int $timer_id): array
+Swoole\Timer::info(int $timer_id): ?array
 ```
+
+找到定时器时返回信息数组。6.3.3 声明返回 `?array`，实际还需区分两个状态：定时器系统尚未初始化时返回 `false`，已初始化但找不到该 ID 时返回 `null`。读取字段前可用 `is_array($info)` 检查。
 
   * **返回值**
 
-```php
+```text
 array(5) {
   ["exec_msec"]=>
   int(6000)
@@ -295,7 +305,7 @@ Swoole\Timer::stats(): array
 
   * **返回值**
 
-```php
+```text
 array(3) {
   ["initialized"]=>
   bool(true)
@@ -308,20 +318,16 @@ array(3) {
 
 ### set()
 
-设置定时器相关参数。
-
-```php
-Swoole\Timer::set(array $array): void
-```
-
-!> 此方法从 `v4.6.0` 版本标记为废弃。
+6.3.3 不提供 `Timer::set()`。定时器回调是否创建协程取决于运行环境的协程设置。
 
 ## 关闭协程 :id=close-timer-co
 
-默认定时器在执行回调函数时会自动创建协程，可单独设置定时器关闭协程。
+在 [Server 配置](/server/setting?id=enable_coroutine) 中关闭自动创建协程也会影响其他事件回调。独立脚本可在创建事件循环前调用 `swoole_async_set()`。
 
 ```php
-swoole_async_set([
-  'enable_coroutine' => false,
-]);
+swoole_async_set(['enable_coroutine' => false]);
+Swoole\Timer::after(10, function () {
+    var_dump(Swoole\Coroutine::getCid());
+});
+Swoole\Event::wait();
 ```

@@ -177,7 +177,7 @@ $server->start();
 
 ### $worker_id
 
-Gets the number of the current `Worker` process, including [Task processes](/learn?id=taskworker进程). This property is an integer of type `int`.
+Gets the number of the current `Worker` process, including [Task processes](/learn?id=taskworker-process). This property is an integer of type `int`.
 
 ```php
 Swoole\Server->worker_id
@@ -210,7 +210,7 @@ $server->start();
 
     * This property is the same as `$workerId` during [onWorkerStart](/server/events?id=onworkerstart).
     * The range of `Worker` process numbers is `[0, $server->setting['worker_num'] - 1]`.
-    * The range of [Task processes](/learn?id=taskworker进程) numbers is `[$server->setting['worker_num'], $server->setting['worker_num'] + $server->setting['task_worker_num'] - 1]`.
+    * The range of [Task processes](/learn?id=taskworker-process) numbers is `[$server->setting['worker_num'], $server->setting['worker_num'] + $server->setting['task_worker_num'] - 1]`.
 
 !> The value of `worker_id` remains unchanged after a worker process restarts.
 

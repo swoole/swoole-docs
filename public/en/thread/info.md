@@ -5,24 +5,37 @@
 
 
 ### __construct()
-Multi-threaded constructor
+
+Create and immediately start a thread. Requires PHP ZTS and `--enable-swoole-thread`.
 
 ```php
-Swoole\Thread->__construct(string $script_file, mixed ...$args)
+Swoole\Thread->__construct(string $entry, mixed ...$args)
 ```
-* **Parameters**
-    * `string $script_file`
-        * Function: The file to be executed after the thread starts.
-        * Default value: None.
-        * Other values: None.
 
-    * `mixed $args`
-        * Function: Shared data passed from the main thread to the child thread, which can be obtained using `Swoole\Thread::getArguments()` in the child thread.
-        * Default value: None.
-        * Other values: None.
+Since `v6.3.0`, `$entry` accepts a script path, a registered internal function or a public static method of an internal class. Lookup skips autoloading and user-defined functions. Use `./` or an absolute path to select a script named after an internal function. Use `entry:` for named arguments.
 
-!> Thread creation failure will throw a `Swoole\Exception`, which can be caught using a `try-catch` block.
+Function entries receive positional arguments. Scripts read `Thread::getArguments()`. Arrays passed to internal functions are serialized. Pass shared containers as separate arguments.
 
+### getResult()
+
+?> Swoole >= `v6.3.0`
+
+```php
+Swoole\Thread->getResult(): mixed
+Swoole\Thread->getExitStatus(): int
+```
+
+```php
+<?php
+$thread = new Swoole\Thread('strlen', 'Swoole');
+if ($thread->join() && $thread->getExitStatus() === 0) {
+    var_dump($thread->getResult());
+}
+```
+
+This prints `int(6)`. Calling `getResult()` before worker cleanup finishes throws `Error`. After a successful `join()` each read reconstructs the serialized result. Objects must support serialization. A missing return value or abnormal exit can produce `null`, so check the exit status too.
+
+!> Script entries return `null` on PHP 8.2 and 8.3. On PHP 8.4 and 8.5 the script result is its `return` value, or `1` on normal completion without an explicit return.
 
 ### join()
 The main thread waits for the child thread to exit. If the child thread is still running, `join()` will block until the child thread exits.
@@ -35,18 +48,20 @@ Swoole\Thread->join(): bool
 
 
 ### joinable()
-Check if the child thread has exited.
 
 ```php
 Swoole\Thread->joinable(): bool
 ```
 
+Returns whether the thread can still be joined. A finished thread can remain joinable until joined or detached.
 
-#### Return values
+### isAlive()
 
-- `true` means the child thread has exited, and calling `join()` will not cause blocking
-- `false` means it has not exited
+```php
+Swoole\Thread->isAlive(): bool
+```
 
+Returns whether the thread is still running.
 
 ### detach()
 Detach the child thread from the main thread's control, no longer needing `join()` to wait for the thread to exit.
@@ -69,30 +84,26 @@ Swoole\Thread::getId(): int
 
 
 ### getArguments()
-Static method to get the shared data passed from the main thread when using `new Swoole\Thread()`, called in the child thread.
 
 ```php
 Swoole\Thread::getArguments(): ?array
 ```
 
-* **Return value**
-    * Returns the shared data passed by the parent process in the child thread.
+Returns `null` in the main thread. A worker running a script can retrieve the arguments passed to its constructor. The example uses the same file as the entry point for both threads.
 
-?> The main thread will not have any thread arguments. You can distinguish between parent and child threads by checking if the thread arguments are empty, allowing them to execute different logic.
 ```php
+<?php
 use Swoole\Thread;
 
-$args = Thread::getArguments(); // If it's the main thread, $args is empty, if it's a child thread, $args is not empty
-if (empty($args)) {
-    # Main thread
-    new Thread(__FILE__, 'child thread'); // Pass thread arguments
-    echo "main thread\n";
-} else {
-    # Child thread
-    var_dump($args); // Output: ['child thread']
+$args = Thread::getArguments();
+if ($args !== null) {
+    echo $args[0], PHP_EOL;
+    return;
 }
+$worker = new Thread(__FILE__, 'child');
+$worker->join();
+echo "main\n";
 ```
-
 
 ### getInfo()
 Static method to get information about the current multi-threaded environment.
@@ -110,11 +121,27 @@ The returned array contains the following information:
 - `thread_num`: The number of active threads
 
 
+### activeCount()
+
+```php
+Swoole\Thread::activeCount(): int
+```
+
+Returns the number of active threads, including the main thread.
+
+### yield()
+
+```php
+Swoole\Thread::yield(): void
+```
+
+Yield the current thread to the operating system scheduler.
+
 ### getPriority()
 Static method to get the scheduling information of the current thread
 
 ```php
-Swoole\Thread->getPriority(): array
+Swoole\Thread::getPriority(): array
 ```
 The returned array contains the following information:
 
@@ -125,39 +152,30 @@ The returned array contains the following information:
 
 
 ### setPriority()
-Static method to set the scheduling priority and policy of the current thread
 
-?> Only `root` users can adjust this, and non-`root` users will have their operations rejected.
+Set the scheduling priority and policy of the calling thread. Returns `true` on success or `false` on failure.
 
 ```php
-Swoole\Thread->setPriority(int $priority, int $policy = -1): bool
+Swoole\Thread::setPriority(int $priority, int $policy = -1): bool
 ```
 
-* **Parameters**
-    * `int $priority`
-        * Function: Set the thread scheduling priority
-        * Default value: None.
-        * Other values: None.
+On Linux, `$policy` defaults to `-1` to retain the current policy. `SCHED_OTHER` uses priority `0`. `SCHED_FIFO` and `SCHED_RR` require appropriate real-time scheduling privileges. An out-of-range priority or insufficient permissions cause the call to fail.
 
-    * `mixed $policy`
-        * Function: Set the thread scheduling priority policy
-        * Default value: `-1`, indicating no adjustment to the scheduling policy.
-        * Other values: `Thread::SCHED_*` related constants.
+This example reads and reapplies the current policy and priority.
 
-* **Return value**
-    * Returns `true` on success
-    * Returns `false` on failure, use `swoole_last_error()` to get error information
+```php
+<?php
+use Swoole\Thread;
 
-> `SCHED_BATCH/SCHED_ISO/SCHED_IDLE/SCHED_DEADLINE` are only available on `Linux` systems  
-
-> Threads with `SCHED_FIFO/SCHED_RR` policies are generally real-time threads with higher priority than normal threads and can obtain more CPU time slices
-
+$current = Thread::getPriority();
+var_dump(Thread::setPriority($current['priority'], $current['policy']));
+```
 
 ### getAffinity()
 Static method to get the CPU affinity of the current thread
 
 ```php
-Swoole\Thread->getAffinity(): array
+Swoole\Thread::getAffinity(): array
 ```
 The returned value is an array with elements representing the number of CPU cores, for example: `[0, 1, 3, 4]` indicates that this thread will be scheduled to run on CPU cores `0/1/3/4`.
 
@@ -166,11 +184,11 @@ The returned value is an array with elements representing the number of CPU core
 Static method to set the CPU affinity of the current thread
 
 ```php
-Swoole\Thread->setAffinity(array $cpu_set): bool
+Swoole\Thread::setAffinity(array $cpu_settings): bool
 ```
 
 * **Parameters**
-    * `array $cpu_set`
+    * `array $cpu_settings`
         * Function: List of CPU cores, for example `[0, 1, 3, 4]`
         * Default value: None.
         * Other values: None.
@@ -184,7 +202,7 @@ Swoole\Thread->setAffinity(array $cpu_set): bool
 Static method to set the name of the current thread. This provides a more friendly display when using tools like `ps` and `gdb` for viewing and debugging.
 
 ```php
-Swoole\Thread->setName(string $name): bool
+Swoole\Thread::setName(string $name): bool
 ```
 
 * **Parameters**
@@ -215,7 +233,7 @@ $ ps -T -p 2226813
 Get the system `ID` of the thread, returning an integer similar to the process's `PID`.
 
 ```php
-Swoole\Thread->getNativeId(): int
+Swoole\Thread::getNativeId(): int
 ```
 
 This function calls the `gettid()` system call on `Linux` systems to obtain a system thread `ID`, which is a short integer. It may be reclaimed by the operating system when the process thread is destroyed.
@@ -228,15 +246,14 @@ This `ID` can be used for debugging with `gdb` and `strace`, for example `gdb -p
 
 ### id
 
-Use this object property to get the `ID` of the child thread, which is of type `int`.
-
-> This property is only available in the parent thread. Child threads cannot obtain the `$thread` object and should use the `Thread::getId()` static method to get the thread's `ID`.
+The parent reads the worker ID from `$thread->id`. A worker can call `Thread::getId()` to retrieve its own ID. This example uses a built-in function and requires no separate worker script.
 
 ```php
-$thread = new Swoole\Thread(__FILE__, $i);
-var_dump($thread->id);
+<?php
+$thread = new Swoole\Thread('strlen', 'hello');
+var_dump(is_int($thread->id));
+$thread->join();
 ```
-
 
 ## Constants
 

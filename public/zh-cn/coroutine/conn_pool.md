@@ -4,37 +4,63 @@ Swoole 从`v4.4.13`版本开始提供了内置协程连接池，本章节会说�
 
 ## ConnectionPool
 
-[ConnectionPool](https://github.com/swoole/library/blob/master/src/core/ConnectionPool.php)，原始连接池，基于Channel自动调度，支持传入任意构造器(`callable`)，构造器需返回一个连接对象
+连接池接收一个创建连接对象的回调。按需创建连接，也可用 `fill()` 预先填充。`v6.3` 的内置 Library 提供以下方法。
 
-* `get`方法获取连接（连接池未满时会创建新的连接）
-* `put`方法回收连接
-* `fill`方法填充连接池（提前创建连接）
-* `close`关闭连接池
+```php
+Swoole\ConnectionPool->__construct(callable $constructor, int $size = 64, ?string $proxy = null, ?callable $destructor = null)
+Swoole\ConnectionPool->fill(): void
+Swoole\ConnectionPool->get(float $timeout = -1): mixed
+Swoole\ConnectionPool->withConnection(callable $callback, float $timeout = -1): mixed
+Swoole\ConnectionPool->put(mixed $connection): void
+Swoole\ConnectionPool->discard(object $connection): void
+Swoole\ConnectionPool->close(): void
+```
 
-!> [Simps 框架](https://simps.io) 的 [DB 组件](https://github.com/simple-swoole/db) 基于 Database 进行封装，实现了自动归还连接、事务等功能，可以进行参考或直接使用，具体可查看[Simps 文档](https://simps.io/#/zh-cn/database/mysql)
+* `$size` 必须为正数。`get()` 成功返回连接，等待超时返回 `false`，池已关闭时抛出 `RuntimeException`
+* `withConnection()` 返回回调的结果，并在 `finally` 中归还连接。`$timeout` 只限制等待借出连接的时间，单位为秒。超时、等待被取消或池已关闭时抛出 `RuntimeException`
+* 手动调用 `get()` 时先检查 `false`。使用后调用一次 `put($connection)`。连接已损坏时改用 `discard($connection)`。不要重复归还或归还其他池的连接
+* `Database\PDOConfig` 和 `Database\MysqliConfig` 的 `withRetryOnLostConnection(true)` 可开启断线重试，默认关闭。启用前确认业务能够承受重复执行
+
+先启动[本地 HTTP 服务](/start/start_http_server)，再运行示例。
+
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    $pool = new Swoole\ConnectionPool(
+        fn() => new Swoole\Coroutine\Http\Client('127.0.0.1', 9501),
+        2
+    );
+    try {
+        echo $pool->withConnection(function ($client) {
+            if (!$client->get('/')) {
+                throw new RuntimeException('GET failed');
+            }
+            return $client->body;
+        }, 1.0);
+    } finally {
+        $pool->close();
+    }
+});
+```
 
 ## Database
 
-各种数据库连接池和对象代理的高级封装，支持自动断线重连。目前包含PDO，Mysqli，Redis三种类型的数据库支持：
+* `PDOConfig`、`PDOProxy`、`PDOPool`
+* `MysqliConfig`、`MysqliProxy`、`MysqliPool`
+* `RedisConfig`、`RedisProxy`、`RedisPool`
 
-* `PDOConfig`, `PDOProxy`, `PDOPool`
-* `MysqliConfig`, `MysqliProxy`, `MysqliPool`
-* `RedisConfig`, `RedisProxy`, `RedisPool`
-
-!> 1. MySQL断线重连可自动恢复大部分连接上下文(fetch模式，已设置的attribute，已编译的Statement等等)，但诸如事务等上下文无法恢复，若处于事务中的连接断开，将会抛出异常，请自行评估重连的可靠性；  
-2. 将处于事务中的连接归还给连接池是未定义行为，开发者需要自己保证归还的连接是可重用的；  
-3. 若有连接对象出现异常不可重用，开发者需要调用`$pool->put(null);`归还一个空连接以保证连接池的数量平衡。
+归还之前先提交或回滚事务。若连接已不可复用，使用 `discard($connection)` 指定要丢弃的连接。池中有多个借出的连接时，`put(null)` 无法准确指明是哪一个。断线重连不能恢复事务。
 
 ### PDOPool/MysqliPool/RedisPool :id=pool
 
 用于创建连接池对象，存在两个参数，分别为对应的Config对象和连接池size
 
 ```php
-$pool = new \Swoole\Database\PDOPool(Swoole\Database\PDOConfig $config, int $size);
+Swoole\Database\PDOPool->__construct(Swoole\Database\PDOConfig $config, int $size = 64)
 
-$pool = new \Swoole\Database\MysqliPool(Swoole\Database\MysqliConfig $config, int $size);
+Swoole\Database\MysqliPool->__construct(Swoole\Database\MysqliConfig $config, int $size = 64)
 
-$pool = new \Swoole\Database\RedisPool(Swoole\Database\RedisConfig $config, int $size);
+Swoole\Database\RedisPool->__construct(Swoole\Database\RedisConfig $config, int $size = 64)
 ```
 
   * **参数** 
@@ -51,154 +77,92 @@ $pool = new \Swoole\Database\RedisPool(Swoole\Database\RedisConfig $config, int 
 
 ## 使用示例
 
+以下示例分别保存为 PHP 文件运行。每个池最多创建两个连接，单次借用最多等待一秒。示例只执行读取操作。
+
+PDO 和 MySQLi 示例使用本地 MySQL 或 MariaDB 服务。设置 `MYSQL_SOCKET`、`MYSQL_DB`、`MYSQL_USER`，如需密码再设置 `MYSQL_PASSWORD`。两者均输出 `42`。
+
 ### PDO
+
+需要 PHP 的 `pdo_mysql` 驱动。
 
 ```php
 <?php
-declare(strict_types=1);
-
 use Swoole\Coroutine;
 use Swoole\Database\PDOConfig;
 use Swoole\Database\PDOPool;
-use Swoole\Runtime;
 
-const N = 1024;
-
-Runtime::enableCoroutine();
-$s = microtime(true);
+Coroutine::set(['hook_flags' => SWOOLE_HOOK_ALL]);
 Coroutine\run(function () {
-    $pool = new PDOPool((new PDOConfig)
-        ->withHost('127.0.0.1')
-        ->withPort(3306)
-        // ->withUnixSocket('/tmp/mysql.sock')
-        ->withDbName('test')
-        ->withCharset('utf8mb4')
-        ->withUsername('root')
-        ->withPassword('root')
-    );
-    for ($n = N; $n--;) {
-        Coroutine::create(function () use ($pool) {
-            $pdo = $pool->get();
-            $statement = $pdo->prepare('SELECT ? + ?');
-            if (!$statement) {
-                throw new RuntimeException('Prepare failed');
-            }
-            $a = mt_rand(1, 100);
-            $b = mt_rand(1, 100);
-            $result = $statement->execute([$a, $b]);
-            if (!$result) {
-                throw new RuntimeException('Execute failed');
-            }
-            $result = $statement->fetchAll();
-            if ($a + $b !== (int)$result[0][0]) {
-                throw new RuntimeException('Bad result');
-            }
-            $pool->put($pdo);
-        });
+    $config = (new PDOConfig())
+        ->withHost('localhost')
+        ->withUnixSocket(getenv('MYSQL_SOCKET'))
+        ->withDbname(getenv('MYSQL_DB'))
+        ->withUsername(getenv('MYSQL_USER'))
+        ->withPassword((string) getenv('MYSQL_PASSWORD'));
+    $pool = new PDOPool($config, 2);
+    try {
+        $value = $pool->withConnection(function ($db) {
+            return $db->query('SELECT 42')->fetchColumn();
+        }, 1.0);
+        echo $value, PHP_EOL;
+    } finally {
+        $pool->close();
     }
 });
-$s = microtime(true) - $s;
-echo 'Use ' . $s . 's for ' . N . ' queries' . PHP_EOL;
 ```
 
 ### Redis
 
+需要 PHP 的 `redis` 扩展。将 `REDIS_SOCKET` 设为本地 Redis 的 Unix 套接字路径。示例向无需认证的本地测试实例发送 `PING`。
+
 ```php
 <?php
-declare(strict_types=1);
-
 use Swoole\Coroutine;
 use Swoole\Database\RedisConfig;
 use Swoole\Database\RedisPool;
-use Swoole\Runtime;
 
-const N = 1024;
-
-Runtime::enableCoroutine();
-$s = microtime(true);
+Coroutine::set(['hook_flags' => SWOOLE_HOOK_ALL]);
 Coroutine\run(function () {
-    $pool = new RedisPool((new RedisConfig)
-        ->withHost('127.0.0.1')
-        ->withPort(6379)
-        ->withAuth('')
-        ->withDbIndex(0)
-        ->withTimeout(1)
-    );
-    for ($n = N; $n--;) {
-        Coroutine::create(function () use ($pool) {
-            $redis = $pool->get();
-            $result = $redis->set('foo', 'bar');
-            if (!$result) {
-                throw new RuntimeException('Set failed');
-            }
-            $result = $redis->get('foo');
-            if ($result !== 'bar') {
-                throw new RuntimeException('Get failed');
-            }
-            $pool->put($redis);
-        });
+    $config = (new RedisConfig())
+        ->withHost(getenv('REDIS_SOCKET'))
+        ->withPort(0)
+        ->withTimeout(1.0);
+    $pool = new RedisPool($config, 2);
+    try {
+        $reply = $pool->withConnection(fn ($redis) => $redis->ping(), 1.0);
+        var_dump($reply);
+    } finally {
+        $pool->close();
     }
 });
-$s = microtime(true) - $s;
-echo 'Use ' . $s . 's for ' . (N * 2) . ' queries' . PHP_EOL;
 ```
 
 ### Mysqli
 
+需要启用 mysqlnd 的 `mysqli` 扩展。用 `localhost` 指定本地 Unix 套接字连接。
+
 ```php
 <?php
-declare(strict_types=1);
-
 use Swoole\Coroutine;
 use Swoole\Database\MysqliConfig;
 use Swoole\Database\MysqliPool;
-use Swoole\Runtime;
 
-const N = 1024;
-
-Runtime::enableCoroutine();
-$s = microtime(true);
+Coroutine::set(['hook_flags' => SWOOLE_HOOK_ALL]);
 Coroutine\run(function () {
-    $pool = new MysqliPool((new MysqliConfig)
-        ->withHost('127.0.0.1')
-        ->withPort(3306)
-        // ->withUnixSocket('/tmp/mysql.sock')
-        ->withDbName('test')
-        ->withCharset('utf8mb4')
-        ->withUsername('root')
-        ->withPassword('root')
-    );
-    for ($n = N; $n--;) {
-        Coroutine::create(function () use ($pool) {
-            $mysqli = $pool->get();
-            $statement = $mysqli->prepare('SELECT ? + ?');
-            if (!$statement) {
-                throw new RuntimeException('Prepare failed');
-            }
-            $a = mt_rand(1, 100);
-            $b = mt_rand(1, 100);
-            if (!$statement->bind_param('dd', $a, $b)) {
-                throw new RuntimeException('Bind param failed');
-            }
-            if (!$statement->execute()) {
-                throw new RuntimeException('Execute failed');
-            }
-            if (!$statement->bind_result($result)) {
-                throw new RuntimeException('Bind result failed');
-            }
-            if (!$statement->fetch()) {
-                throw new RuntimeException('Fetch failed');
-            }
-            if ($a + $b !== (int)$result) {
-                throw new RuntimeException('Bad result');
-            }
-            while ($statement->fetch()) {
-                continue;
-            }
-            $pool->put($mysqli);
-        });
+    $config = (new MysqliConfig())
+        ->withHost('localhost')
+        ->withUnixSocket(getenv('MYSQL_SOCKET'))
+        ->withDbname(getenv('MYSQL_DB'))
+        ->withUsername(getenv('MYSQL_USER'))
+        ->withPassword((string) getenv('MYSQL_PASSWORD'));
+    $pool = new MysqliPool($config, 2);
+    try {
+        $value = $pool->withConnection(function ($db) {
+            return $db->query('SELECT 42')->fetch_row()[0];
+        }, 1.0);
+        echo $value, PHP_EOL;
+    } finally {
+        $pool->close();
     }
 });
-$s = microtime(true) - $s;
-echo 'Use ' . $s . 's for ' . N . ' queries' . PHP_EOL;
 ```

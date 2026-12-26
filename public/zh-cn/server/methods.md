@@ -1,80 +1,34 @@
 # 方法
 
-## __construct() 
+## __construct()
 
-创建一个[异步IO](/learn?id=同步io异步io)的TCP Server对象。
-
-```php
-Swoole\Server::__construct(string $host = '0.0.0.0', int $port = 0, int $mode = SWOOLE_PROCESS, int $sockType = SWOOLE_SOCK_TCP): \Swoole\Server
-```
-
-  * **参数**
-
-    * `string $host`
-
-      * 功能：指定监听的ip地址。
-      * 默认值：无。
-      * 其它值：无。
-
-      !> IPv4使用 `127.0.0.1`表示监听本机，`0.0.0.0`表示监听所有地址。
-      IPv6使用`::1`表示监听本机，`::` (相当于`0:0:0:0:0:0:0:0`) 表示监听所有地址。
-
-    * `int $port`
-
-      * 功能：指定监听的端口，如`9501`。
-      * 默认值：无。
-      * 其它值：无。
-
-      !> 如果 `$sockType` 值为 [UnixSocket Stream/Dgram](/learn?id=什么是IPC)，此参数将被忽略。
-      监听小于`1024`端口需要`root`权限。
-      如果此端口被占用 `server->start` 时会失败。
-
-    * `int $mode`
-
-      * 功能：指定运行模式。
-      * 默认值：[SWOOLE_PROCESS](/learn?id=swoole_process) 多进程模式（默认）。
-      * 其它值：[SWOOLE_BASE](/learn?id=swoole_base) 基本模式，[SWOOLE_THREAD](/learn?id=swoole_thread) 多线程模式（Swoole 6.0可用）。
-
-      ?> `SWOOLE_THREAD`模式下，可以点击这里[线程 + 服务端（异步风格）](/thread/thread?id=线程-服务端（异步风格）)查看如何在多线程模式下建立一个服务端。
-
-      !> 从Swoole5开始，运行模式的默认值为`SWOOLE_BASE`。
-
-    * `int $sockType`
-
-      * 功能：指定这组Server的类型。
-      * 默认值：无。
-      * 其它值：
-        * `SWOOLE_TCP/SWOOLE_SOCK_TCP` tcp ipv4 socket
-        * `SWOOLE_TCP6/SWOOLE_SOCK_TCP6` tcp ipv6 socket
-        * `SWOOLE_UDP/SWOOLE_SOCK_UDP` udp ipv4 socket
-        * `SWOOLE_UDP6/SWOOLE_SOCK_UDP6` udp ipv6 socket
-        * [SWOOLE_UNIX_DGRAM](https://github.com/swoole/swoole-src/blob/master/examples/unixsock/dgram_server.php) unix socket dgram
-        * [SWOOLE_UNIX_STREAM](https://github.com/swoole/swoole-src/blob/master/examples/unixsock/stream_server.php) unix socket stream 
-
-      !> 使用 `$sock_type` | `SWOOLE_SSL` 可以启用 `SSL` 隧道加密。启用 `SSL` 后必须配置。 [ssl_key_file](/server/setting?id=ssl_cert_file) 和 [ssl_cert_file](/server/setting?id=ssl_cert_file)
-
-  * **示例**
+在 CLI 中创建服务器并绑定第一个监听地址。调用 [start()](/server/methods?id=start) 后开始处理事件。
 
 ```php
-$server = new \Swoole\Server($host, $port = 0, $mode = SWOOLE_PROCESS, $sockType = SWOOLE_SOCK_TCP);
-
-// 可以混合使用UDP/TCP，同时监听内网和外网端口，多端口监听参考 addlistener 小节。
-$server->addlistener("127.0.0.1", 9502, SWOOLE_SOCK_TCP); // 添加 TCP
-$server->addlistener("192.168.1.100", 9503, SWOOLE_SOCK_TCP); // 添加 Web Socket
-$server->addlistener("0.0.0.0", 9504, SWOOLE_SOCK_UDP); // UDP
-$server->addlistener("/var/run/myserv.sock", 0, SWOOLE_UNIX_STREAM); //UnixSocket Stream
-$server->addlistener("127.0.0.1", 9502, SWOOLE_SOCK_TCP | SWOOLE_SSL); //TCP + SSL
-
-$port = $server->addListener("0.0.0.0", 0, SWOOLE_SOCK_TCP); // 系统随机分配端口，返回值为随机分配的端口
-echo $port->port;
+Swoole\Server->__construct(string $host, int $port = 0, int $mode = SWOOLE_BASE, int $sock_type = SWOOLE_SOCK_TCP)
 ```
-  
+
+* `$host` 必须显式传入。`127.0.0.1` 只监听本机，`0.0.0.0` 监听所有 IPv4 接口。Unix 域套接字使用文件路径
+* `$port` 为 `0` 时由系统分配端口，可通过 `$server->port` 读取。Unix 域套接字忽略此参数
+* `$mode` 默认为 [SWOOLE_BASE](/learn?id=swoole_base)，也支持 [SWOOLE_PROCESS](/learn?id=swoole_process) 和启用线程支持时的 [SWOOLE_THREAD](/learn?id=swoole_thread)
+* `$sock_type` 支持 `SWOOLE_SOCK_TCP`、`SWOOLE_SOCK_TCP6`、`SWOOLE_SOCK_UDP`、`SWOOLE_SOCK_UDP6`、`SWOOLE_UNIX_STREAM`、`SWOOLE_UNIX_DGRAM`。使用 `| SWOOLE_SSL` 时还需配置 [证书和私钥](/server/setting?id=ssl_cert_file)
+
+为同一个服务添加第二个 TCP 端口。`addListener()` 成功时返回监听对象。
+
+```php
+$server = new Swoole\Server('127.0.0.1', 9501);
+$port = $server->addListener('127.0.0.1', 0, SWOOLE_SOCK_TCP);
+if ($port !== false) {
+    echo $port->port, PHP_EOL;
+}
+```
+
 ## set()
 
 用于设置运行时的各项参数。服务器启动后通过`$serv->setting`来访问`Server->set`方法设置的参数数组。
 
 ```php
-Swoole\Server->set(array $setting): void
+Swoole\Server->set(array $settings): bool
 ```
 
 !> `Server->set` 必须在 `Server->start` 前调用，具体每个配置的意义请参考[此节](/server/setting)
@@ -96,16 +50,16 @@ $server->set(array(
 注册`Server`的事件回调函数。
 
 ```php
-Swoole\Server->on(string $event, callable $callback): bool
+Swoole\Server->on(string $event_name, callable $callback): bool
 ```
 
 !> 重复调用`on`方法时会覆盖上一次的设定
 
-!> 从`PHP 8.2`开始不再支持直接设置动态属性，如果`$event`不是`Swoole`规定的事件，会抛出一个的警告
+!> 从`PHP 8.2`开始不再支持直接设置动态属性，如果`$event_name`不是`Swoole`规定的事件，会抛出一个的警告
 
   * **参数**
 
-    * `string $event`
+    * `string $event_name`
 
       * 功能：回调事件名称
       * 默认值：无
@@ -119,7 +73,7 @@ Swoole\Server->on(string $event, callable $callback): bool
       * 默认值：无
       * 其它值：无
 
-      !> 可以是函数名的字符串，类静态方法，对象方法数组，匿名函数 参考[此节](/learn?id=几种设置回调函数的方式)。
+      !> 可以是函数名的字符串，类静态方法，对象方法数组，匿名函数 参考[此节](/learn?id=四种设置回调函数的方式)。
   
   * **返回值**
 
@@ -147,7 +101,7 @@ $server->start();
 增加监听的端口。业务代码中可以通过调用 [Swoole\Server->getClientInfo](/server/methods?id=getclientinfo) 来获取某个连接来自于哪个端口。
 
 ```php
-Swoole\Server->addListener(string $host, int $port, int $sockType): bool|Swoole\Server\Port
+Swoole\Server->addListener(string $host, int $port, int $sock_type): false|Swoole\Server\Port
 ```
 
 !> 监听`1024`以下的端口需要`root`权限  
@@ -168,11 +122,11 @@ Swoole\Server->addListener(string $host, int $port, int $sockType): bool|Swoole\
       * 默认值：与 `__construct()` 的 `$port` 相同
       * 其它值：与 `__construct()` 的 `$port` 相同
 
-    * `int $sockType`
+    * `int $sock_type`
 
-      * 功能：与 `__construct()` 的 `$sockType` 相同
-      * 默认值：与 `__construct()` 的 `$sockType` 相同
-      * 其它值：与 `__construct()` 的 `$sockType` 相同
+      * 功能：与 `__construct()` 的 `$sock_type` 相同
+      * 默认值：与 `__construct()` 的 `$sock_type` 相同
+      * 其它值：与 `__construct()` 的 `$sock_type` 相同
   
   * **返回值**
 
@@ -187,7 +141,7 @@ Swoole\Server->addListener(string $host, int $port, int $sockType): bool|Swoole\
 此方法是 `addlistener` 的别名。
 
 ```php
-Swoole\Server->listen(string $host, int $port, int $type): bool|Swoole\Server\Port
+Swoole\Server->listen(string $host, int $port, int $sock_type): false|Swoole\Server\Port
 ```
 
 ## addProcess()
@@ -195,7 +149,7 @@ Swoole\Server->listen(string $host, int $port, int $type): bool|Swoole\Server\Po
 添加一个用户自定义的工作进程。此函数通常用于创建一个特殊的工作进程，用于监控、上报或者其他特殊的任务。
 
 ```php
-Swoole\Server->addProcess(Swoole\Process $process): int
+Swoole\Server->addProcess(Swoole\Process $process): int|false
 ```
 
 !> 不需要执行`start`。在`Server`启动时会自动创建进程，并执行指定的子进程函数
@@ -210,7 +164,7 @@ Swoole\Server->addProcess(Swoole\Process $process): int
 
   * **返回值**
 
-    * 返回进程id编号表示操作成功，否则程序会抛出致命错误。
+    * 成功返回分配的 Worker ID，失败返回 `false`。进程启动后从 `$process->pid` 读取系统 PID
 
   * **注意**
 
@@ -392,35 +346,14 @@ Swoole\Server->reload(bool $only_reload_taskworker = false): bool
 
 ## stop()
 
-使当前`Worker`进程停止运行，并立即触发`onWorkerStop`回调函数。
+向指定的 Worker 发送停止请求。关闭整个服务请使用 [shutdown()](/server/methods?id=shutdown)。
 
 ```php
-Swoole\Server->stop(int $workerId = -1, bool $waitEvent = false): bool
+Swoole\Server->stop(int $workerId = -1): bool
 ```
 
-  * **参数**
-
-    * `int $workerId`
-
-      * 功能：指定 `worker id`
-      * 默认值：-1，表示当前进程
-      * 其它值：无
-
-    * `bool $waitEvent`
-
-      * 功能：控制退出策略，`false`表示立即退出，`true`表示等待事件循环为空时再退出
-      * 默认值：false
-      * 其它值：true
-      * 在`v6.1.0`版本之后，此参数已被移除，退出逻辑由`reload_async`选项控制
-
-  * **返回值**
-
-    * 返回`true`表示操作成功，返回`false`表示操作失败
-
-  * **提示**
-
-    !> -[异步IO](/learn?id=同步io异步io)服务器在调用`stop`退出进程时，可能仍然有事件在等待。比如使用了`Swoole\MySQL->query`，发送了`SQL`语句，但还在等待`MySQL`服务器返回结果。这时如果进程强制退出，`SQL`的执行结果就会丢失了。  
-    -设置`$waitEvent = true`后，底层会使用[异步安全重启](/question/use?id=swoole如何正确的重启服务)策略。先通知`Manager`进程，重新启动一个新的`Worker`来处理新的请求。当前旧的`Worker`会等待事件，直到事件循环为空或者超过`max_wait_time`后，退出进程，最大限度的保证异步事件的安全性。
+* `$workerId` 为负数时选择当前 Worker。在其他进程中必须指定有效的 Worker ID
+* 发送成功返回 `true`，服务未启动、ID 无效或发送失败时返回 `false`。成功仅表示请求已发出
 
 ## shutdown()
 
@@ -445,155 +378,30 @@ kill -15 主进程PID
 
 ## tick()
 
-添加`tick`定时器，可以自定义回调函数。此函数是 [Swoole\Timer::tick](/timer?id=tick) 的别名。
+6.3.3 中请使用 [Timer::tick()](/timer?id=tick)。回调的第一个参数是定时器 ID。
 
 ```php
-Swoole\Server->tick(int $millisecond, callable $callback): void
-```
-
-  * **参数**
-
-    * `int $millisecond`
-
-      * 功能：间隔时间【毫秒】
-      * 默认值：无
-      * 其它值：无
-
-    * `callable $callback`
-
-      * 功能：回调函数
-      * 默认值：无
-      * 其它值：无
-
-  * **注意**
-  
-    !> -`Worker`进程结束运行后，所有定时器都会自动销毁  
-    -`tick/after`定时器不能在`Server->start`之前使用  
-    -`Swoole5`之后，该别名使用方法已被删除，请直接使用`Swoole\Timer::tick()`
-
-  * **示例**
-
-    * 在 [onReceive](/server/events?id=onreceive) 中使用
-
-    ```php
-    function onReceive(Swoole\Server $server, int $fd, int $reactorId, mixed $data)
-    {
-        $server->tick(1000, function () use ($server, $fd) {
-            $server->send($fd, "hello world");
+$server->on('WorkerStart', function (Swoole\Server $server, int $workerId) {
+    if ($workerId === 0) {
+        Swoole\Timer::tick(1000, function (int $id) {
+            echo $id, PHP_EOL;
+            Swoole\Timer::clear($id);
         });
     }
-    ```
-
-    * 在 [onWorkerStart](/server/events?id=onworkerstart) 中使用
-
-    ```php
-    function onWorkerStart(Swoole\Server $server, int $workerId)
-    {
-        if (!$server->taskworker) {
-            $server->tick(1000, function ($id) {
-              var_dump($id);
-            });
-        } else {
-            //task
-            $server->tick(1000);
-        }
-    }
-    ```
+});
+```
 
 ## after()
 
-添加一个一次性定时器，执行完成后就会销毁。此函数是 [Swoole\Timer::after](/timer?id=after) 的别名。
-
-```php
-Swoole\Server->after(int $millisecond, callable $callback)
-```
-
-  * **参数**
-
-    * `int $millisecond`
-
-      * 功能：执行时间【毫秒】
-      * 默认值：无
-      * 其它值：无
-      * 版本影响：在 `Swoole v4.2.10` 以下版本最大不得超过 `86400000`
-
-    * `callable $callback`
-
-      * 功能：回调函数，必须是可以调用的，`callback` 函数不接受任何参数
-      * 默认值：无
-      * 其它值：无
-
-  * **注意**
-  
-    !> -定时器的生命周期是进程级的，当使用`reload`或`kill`重启关闭进程时，定时器会全部被销毁  
-    -如果有某些定时器存在关键逻辑和数据，请在`onWorkerStop`回调函数中实现，或参考 [如何正确的重启服务](/question/use?id=swoole如何正确的重启服务)  
-    -`Swoole5`之后，该别名使用方法已被删除，请直接使用`Swoole\Timer::after()`
+使用 [Timer::after()](/timer?id=after) 注册一次性定时器，延迟以毫秒为单位。
 
 ## defer()
 
-延后执行一个函数，是 [Swoole\Event::defer](/event?id=defer) 的别名。
-
-```php
-Swoole\Server->defer(Callable $callback): void
-```
-
-  * **参数**
-
-    * `Callable $callback`
-
-      * 功能：回调函数【必填】，可以是可执行的函数变量，可以是字符串、数组、匿名函数
-      * 默认值：无
-      * 其它值：无
-
-  * **注意**
-
-    !> -底层会在[EventLoop](/learn?id=什么是eventloop)循环完成后执行此函数。此函数的目的是为了让一些PHP代码延后执行，程序优先处理其他的`IO`事件。比如某个回调函数有CPU密集计算又不是很着急，可以让进程处理完其他的事件再去CPU密集计算  
-    -底层不保证`defer`的函数会立即执行，如果是系统关键逻辑，需要尽快执行，请使用`after`定时器实现  
-    -在`onWorkerStart`回调中执行`defer`时，必须要等到有事件发生才会回调
-    -`Swoole5`之后，该别名使用方法已被删除，请直接使用`Swoole\Event::defer()`
-
-  * **示例**
-
-```php
-function query($server, $db) {
-    $server->defer(function() use ($db) {
-        $db->close();
-    });
-}
-```
+使用 [Event::defer()](/event?id=defer) 在本轮事件循环结束时执行回调。
 
 ## clearTimer()
 
-清除`tick/after`定时器，此函数是 [Swoole\Timer::clear](/timer?id=clear) 的别名。
-
-```php
-Swoole\Server->clearTimer(int $timerId): bool
-```
-
-  * **参数**
-
-    * `int $timerId`
-
-      * 功能：指定定时器id
-      * 默认值：无
-      * 其它值：无
-
-  * **返回值**
-
-    * 返回`true`表示操作成功，返回`false`表示操作失败
-
-  * **注意**
-
-    !> -`clearTimer`仅可用于清除当前进程的定时器     
-    -`Swoole5`之后，该别名使用方法已被删除，请直接使用`Swoole\Timer::clear()` 
-
-  * **示例**
-
-```php
-$timerId = $server->tick(1000, function ($timerId) use ($server) {
-    $server->clearTimer($timerId);//$id是定时器的id
-});
-```
+将定时器 ID 传给 [Timer::clear()](/timer?id=clear)。定时器只能在创建它的进程中清除。
 
 ## close()
 
@@ -640,7 +448,7 @@ $server->on('request', function ($request, $response) use ($server) {
 向客户端发送数据。
 
 ```php
-Swoole\Server->send(int|string $fd, string $data, int $serverSocket = -1): bool
+Swoole\Server->send(int|string $fd, string $send_data, int $serverSocket = -1): bool
 ```
 
   * **参数**
@@ -651,7 +459,7 @@ Swoole\Server->send(int|string $fd, string $data, int $serverSocket = -1): bool
       * 默认值：无
       * 其它值：无
 
-    * `string $data`
+    * `string $send_data`
 
       * 功能：发送的数据，`TCP`协议最大不得超过`2M`，可修改 [buffer_output_size](/server/setting?id=buffer_output_size) 改变允许发送的最大包长度
       * 默认值：无
@@ -697,52 +505,20 @@ Swoole\Server->send(int|string $fd, string $data, int $serverSocket = -1): bool
 
 ## sendfile()
 
-发送文件到`TCP`客户端连接。
+向 TCP 连接发送本地文件。`$conn_fd` 为连接标识。`$offset` 和 `$length` 的单位是字节，长度为 `0` 时发送到文件末尾。成功提交返回 `true`，失败返回 `false`。
 
 ```php
-Swoole\Server->sendfile(int $fd, string $filename, int $offset = 0, int $length = 0): bool
+Swoole\Server->sendfile(int $conn_fd, Swoole\SendFile|string $filename, int $offset = 0, int $length = 0, bool $delete_file = false): bool
 ```
 
-  * **参数**
-
-    * `int $fd`
-
-      * 功能：指定客户端的文件描述符
-      * 默认值：无
-      * 其它值：无
-
-    * `string $filename`
-
-      * 功能：要发送的文件路径，如果文件不存在会返回`false`
-      * 默认值：无
-      * 其它值：无
-
-    * `int $offset`
-
-      * 功能：指定文件偏移量，可以从文件的某个位置起发送数据
-      * 默认值：0 【默认为`0`，表示从文件头部开始发送】
-      * 其它值：无
-
-    * `int $length`
-
-      * 功能：指定发送的长度
-      * 默认值：文件尺寸
-      * 其它值：无
-
-  * **返回值**
-
-    * 返回`true`表示操作成功，返回`false`表示操作失败
-
-  * **注意**
-
-  !> 此函数与`Server->send`都是向客户端发送数据，不同的是`sendfile`的数据来自于指定的文件
+`v6.3.0` 新增 `$delete_file` 和 [SendFile 对象](/sendfile)。传入对象时其余文件参数必须省略。HTTP 响应请使用 [Response::sendfile()](/http_server?id=sendfile)。
 
 ## sendto()
 
 向任意的客户端`IP:PORT`发送`UDP`数据包。
 
 ```php
-Swoole\Server->sendto(string $ip, int $port, string $data, int $serverSocket = -1): bool
+Swoole\Server->sendto(string $ip, int $port, string $send_data, int $server_socket = -1): bool
 ```
 
   * **参数**
@@ -763,13 +539,13 @@ Swoole\Server->sendto(string $ip, int $port, string $data, int $serverSocket = -
 
       ?> `$port`为 `1-65535`的网络端口号，如果端口错误发送会失败
 
-    * `string $data`
+    * `string $send_data`
 
       * 功能：要发送的数据内容，可以是文本或者二进制内容
       * 默认值：无
       * 其它值：无
 
-    * `int $serverSocket`
+    * `int $server_socket`
 
       * 功能：指定使用哪个端口发送数据包的对应端口`server_socket`描述符【可以在[onPacket事件](/server/events?id=onpacket)的`$clientInfo`中获取】
       * 默认值：-1，表示当前监听的udp端口
@@ -797,47 +573,20 @@ $server->sendto('2600:3c00::f03c:91ff:fe73:e98f', 9501, "hello world");
 
 ## sendwait()
 
-同步地向客户端发送数据。
+同步写入连接，可能阻塞整个 Worker。仅适用于 `SWOOLE_BASE` 模式的非 Task Worker。
 
 ```php
-Swoole\Server->sendwait(int $fd, string $data): bool
+Swoole\Server->sendwait(int $conn_fd, string $send_data): bool
 ```
 
-  * **参数**
-
-    * `int $fd`
-
-      * 功能：指定客户端的文件描述符
-      * 默认值：无
-      * 其它值：无
-
-    * `string $data`
-
-      * 功能：要发送的数据
-      * 默认值：无
-      * 其它值：无
-
-  * **返回值**
-
-    * 返回`true`表示操作成功，返回`false`表示操作失败
-
-  * **提示**
-
-    * 有一些特殊的场景，`Server`需要连续向客户端发送数据，而`Server->send`数据发送接口是纯异步的，大量数据发送会导致内存发送队列塞满。
-
-    * 使用`Server->sendwait`就可以解决此问题，`Server->sendwait`会等待连接可写。直到数据发送完毕才会返回。
-
-  * **注意**
-
-  !> `sendwait`目前仅可用于[SWOOLE_BASE](/learn?id=swoole_base)模式  
-  `sendwait`只用于本机或内网通信，外网连接请勿使用`sendwait`，在`enable_coroutine`=>true(默认开启)的时候也不要用这个函数，会卡死其他协程，只有同步阻塞的服务器才可以用。
+成功返回 `true`，失败返回 `false`。从 `v6.3.0` 起，在线程模式下或连接仍有异步数据排队时，返回 `false` 并设置 `SWOOLE_ERROR_OPERATION_NOT_SUPPORT`。请用 [send()](/server/methods?id=send) 按顺序追加数据。
 
 ## sendMessage()
 
 向任意`Worker`进程或者 [Task进程](/learn?id=taskworker进程)发送消息。在非主进程和管理进程中可调用。收到消息的进程会触发`onPipeMessage`事件。
 
 ```php
-Swoole\Server->sendMessage(mixed $message, int $workerId): bool
+Swoole\Server->sendMessage(mixed $message, int $dst_worker_id): bool
 ```
 
   * **参数**
@@ -848,7 +597,7 @@ Swoole\Server->sendMessage(mixed $message, int $workerId): bool
       * 默认值：无
       * 其它值：无
 
-    * `int $workerId`
+    * `int $dst_worker_id`
 
       * 功能：目标进程的`ID`，范围参考[$worker_id](/server/properties?id=worker_id)
       * 默认值：无
@@ -997,7 +746,7 @@ Swoole\Server->getCallback(string $event_name): \Closure|string|null|array
 获取连接的信息，别名是`Swoole\Server->connection_info()`
 
 ```php
-Swoole\Server->getClientInfo(int $fd, int $reactorId = -1, bool $ignoreError = false): false|array
+Swoole\Server->getClientInfo(int $fd, int $reactor_id = -1, bool $ignoreError = false): false|array
 ```
 
   * **参数**
@@ -1008,7 +757,7 @@ Swoole\Server->getClientInfo(int $fd, int $reactorId = -1, bool $ignoreError = f
       * 默认值：无
       * 其它值：无
 
-    * `int $reactorId`
+    * `int $reactor_id`
 
       * 功能：连接所在的[Reactor](/learn?id=reactor线程)线程`ID`，目前没有任何作用，仅仅是为了保持API兼容
       * 默认值：-1
@@ -1037,7 +786,9 @@ Swoole\Server->getClientInfo(int $fd, int $reactorId = -1, bool $ignoreError = f
 ```php
 $fd_info = $server->getClientInfo($fd);
 var_dump($fd_info);
+```
 
+```text
 array(15) {
   ["server_port"]=>
   int(9501)
@@ -1100,7 +851,7 @@ ssl_client_cert | [可选项] 使用SSL隧道加密，并且客户端设置了�
 遍历当前`Server`所有的客户端连接，`Server::getClientList`方法是基于共享内存的，不存在`IOWait`，遍历的速度很快。另外`getClientList`会返回所有`TCP`连接，而不仅仅是当前`Worker`进程的`TCP`连接。别名是`Swoole\Server->connection_list()`
 
 ```php
-Swoole\Server->getClientList(int $start_fd = 0, int $pageSize = 10): false|array
+Swoole\Server->getClientList(int $start_fd = 0, int $find_count = 10): false|array
 ```
 
   * **参数**
@@ -1111,7 +862,7 @@ Swoole\Server->getClientList(int $start_fd = 0, int $pageSize = 10): false|array
       * 默认值：0
       * 其它值：无
 
-    * `int $pageSize`
+    * `int $find_count`
 
       * 功能：每页取多少条，最大不得超过`100`
       * 默认值：10
@@ -1258,7 +1009,7 @@ Swoole\Server->stats(): array
 
   * **示例**
 
-```php
+```text
 array(25) {
   ["start_time"]=>
   int(1677310656)
@@ -1352,7 +1103,7 @@ task_queue_bytes | 消息队列的内存占用字节数【用于 Task】
 投递一个异步任务到`task_worker`池中。此函数是非阻塞的，执行完毕会立即返回。`Worker`进程可以继续处理新的请求。使用`Task`功能，必须先设置 `task_worker_num`，并且必须设置`Server`的[onTask](/server/events?id=ontask)和[onFinish](/server/events?id=onfinish)事件回调函数。
 
 ```php
-Swoole\Server->task(mixed $data, int $dstWorkerId = -1, callable $finishCallback): int
+Swoole\Server->task(mixed $data, int $taskWorkerIndex = -1, ?callable $finishCallback = null): int|false
 ```
 
   * **参数**
@@ -1363,7 +1114,7 @@ Swoole\Server->task(mixed $data, int $dstWorkerId = -1, callable $finishCallback
       * 默认值：无
       * 其它值：无
 
-    * `int $dstWorkerId`
+    * `int $taskWorkerIndex`
 
       * 功能：可以指定要给投递给哪个 [Task进程](/learn?id=taskworker进程)，传入 Task 进程的`ID`即可，范围为`[0, $server->setting['task_worker_num']-1]`
       * 默认值：-1【默认为`-1`表示随机投递，底层会自动选择一个空闲 [Task进程](/learn?id=taskworker进程)】
@@ -1416,7 +1167,7 @@ Swoole\Server->task(mixed $data, int $dstWorkerId = -1, callable $finishCallback
   !> -`task`方法不能在[task进程](/learn?id=taskworker进程)中调用  
 -使用`task`必须为`Server`设置[onTask](/server/events?id=ontask)和[onFinish](/server/events?id=onfinish)回调，否则`Server->start`会失败  
 -`task`操作的次数必须小于[onTask](/server/events?id=ontask)处理速度，如果投递容量超过处理能力，`task`数据会塞满缓存区，导致`Worker`进程发生阻塞。`Worker`进程将无法接收新的请求  
--使用[addProcess](/server/method?id=addProcess)添加的用户进程中可以使用`task`单向投递任务，但不能返回结果数据。请使用[sendMessage](/server/methods?id=sendMessage)接口与`Worker/Task`进程通信
+-使用[addProcess](/server/methods?id=addprocess)添加的用户进程中可以使用`task`单向投递任务，但不能返回结果数据。请使用[sendMessage](/server/methods?id=sendMessage)接口与`Worker/Task`进程通信
 
   * **示例**
 
@@ -1466,7 +1217,7 @@ $server->start();
 `taskwait`与`task`方法作用相同，用于投递一个异步的任务到 [task进程](/learn?id=taskworker进程)池去执行。与`task`不同的是`taskwait`是同步等待的，直到任务完成或者超时返回。`$result`为任务执行的结果，由`$server->finish`函数发出。如果此任务超时，这里会返回`false`。
 
 ```php
-Swoole\Server->taskwait(mixed $data, float $timeout = 0.5, int $dstWorkerId = -1): mixed
+Swoole\Server->taskwait(mixed $data, float $timeout = 0.5, int $taskWorkerIndex = -1): mixed
 ```
 
   * **参数**
@@ -1483,7 +1234,7 @@ Swoole\Server->taskwait(mixed $data, float $timeout = 0.5, int $dstWorkerId = -1
       * 默认值：0.5
       * 其它值：无
 
-    * `int $dstWorkerId`
+    * `int $taskWorkerIndex`
 
       * 功能：指定要给投递给哪个 [Task进程](/learn?id=taskworker进程)，传入 Task 进程的`ID`即可，范围为`[0, $server->setting['task_worker_num']-1]`
       * 默认值：-1【默认为`-1`表示随机投递，底层会自动选择一个空闲 [Task进程](/learn?id=taskworker进程)】
@@ -1517,105 +1268,57 @@ Swoole\Server->taskwait(mixed $data, float $timeout = 0.5, int $dstWorkerId = -1
 
 ## taskWaitMulti()
 
-并发执行多个`task`异步任务，此方法不支持[协程调度](/coroutine?id=协程调度)，会导致其他协程开始，协程环境下需要用下文的`taskCo`。
+!> 每批任务数量必须小于 `1024`。
+
+从事件 Worker 向 Task Worker 批量投递任务，等待结果。需要配置 `task_worker_num` 并注册 `onTask`。
 
 ```php
 Swoole\Server->taskWaitMulti(array $tasks, float $timeout = 0.5): false|array
 ```
 
-  * **参数**
+?> 从 `v6.3.0` 起，此方法与 [taskCo()](/server/methods?id=taskco) 行为相同。在协程内只挂起当前协程，协程外阻塞当前 Worker。`$timeout` 是整批等待时间，单位为秒。
 
-    * `array $tasks`
+| 情况 | 返回值 |
+| --- | --- |
+| 至少一个任务投递成功 | 按输入顺序保留全部键，包含字符串键和不连续的整数键。投递失败、解包失败或未完成的项为 `false` |
+| 部分或全部超时 | 超时项为 `false`，`swoole_last_error()` 为 `SWOOLE_ERROR_TASK_TIMEOUT`。迟到结果不会修改已返回的数组 |
+| 空数组或全部投递失败 | 整体返回 `false`，错误码为 `SWOOLE_ERROR_TASK_DISPATCH_FAIL` |
+| 批次初始化或结果文件读取失败 | 整体返回 `false` |
 
-      * 功能：必须为数字索引数组，不支持关联索引数组，底层会遍历`$tasks`将任务逐个投递到 [Task进程](/learn?id=taskworker进程)
-      * 默认值：无
-      * 其它值：无
-
-    * `float $timeout`
-
-      * 功能：为浮点型，单位为秒
-      * 默认值：0.5秒
-      * 其它值：无
-
-  * **返回值**
-
-    * 任务完成或超时，返回结果数组。结果数组中每个任务结果的顺序与`$tasks`对应，如：`$tasks[2]`对应的结果为`$result[2]`
-    * 某个任务执行超时不会影响其他任务，返回的结果数据中将不包含超时的任务
-
-  * **注意**
-
-  !> -最大并发任务不得超过`1024`
-
-  * **示例**
-
-```php
-$tasks[] = mt_rand(1000, 9999); //任务1
-$tasks[] = mt_rand(1000, 9999); //任务2
-$tasks[] = mt_rand(1000, 9999); //任务3
-var_dump($tasks);
-
-//等待所有Task结果返回，超时为10s
-$results = $server->taskWaitMulti($tasks, 10.0);
-
-if (!isset($results[0])) {
-    echo "任务1执行超时了\n";
-}
-if (isset($results[1])) {
-    echo "任务2的执行结果为{$results[1]}\n";
-}
-if (isset($results[2])) {
-    echo "任务3的执行结果为{$results[2]}\n";
-}
-```
+旧代码依赖连续数字下标时，先调用 `array_values($tasks)`。若业务结果也可能是 `false`，建议在 `onTask` 中将结果包装成数组。
 
 ## taskCo()
 
-并发执行`Task`并进行[协程调度](/coroutine?id=协程调度)，用于支持协程环境下的`taskWaitMulti`功能。
+`v6.3.0` 起也可在非协程 Worker 中调用。参数、调度方式和错误处理见 [taskWaitMulti()](/server/methods?id=taskwaitmulti)。
 
 ```php
-Swoole\Server->taskCo(array $tasks, float $timeout = 0.5): false|array
+Swoole\Server->taskCo(array $tasks, float $timeout = 0.5): array|false
 ```
-  
-* `$tasks`任务列表，必须为数组。底层会遍历数组，将每个元素作为`task`投递到`Task`进程池
-* `$timeout`超时时间，默认为`0.5`秒，当规定的时间内任务没有全部完成，立即中止并返回结果
-* 任务完成或超时，返回结果数组。结果数组中每个任务结果的顺序与`$tasks`对应，如：`$tasks[2]`对应的结果为`$result[2]`
-* 某个任务执行失败或超时，对应的结果数组项为`false`，如：`$tasks[2]`失败了，那么`$result[2]`的值为`false`
-
-!> 最大并发任务不得超过`1024`  
-
-  * **调度过程**
-
-    * `$tasks`列表中的每个任务会随机投递到一个`Task`工作进程，投递完毕后，`yield`让出当前协程，并设置一个`$timeout`秒的定时器
-    * 在`onFinish`中收集对应的任务结果，保存到结果数组中。判断是否所有任务都返回了结果，如果为否，继续等待。如果为是，进行`resume`恢复对应协程的运行，并清除超时定时器
-    * 在规定的时间内任务没有全部完成，定时器先触发，底层清除等待状态。将未完成的任务结果标记为`false`，立即`resume`对应协程
-
-  * **示例**
 
 ```php
-$server = new Swoole\Http\Server("127.0.0.1", 9502, SWOOLE_BASE);
-
-$server->set([
-    'worker_num'      => 1,
-    'task_worker_num' => 2,
-]);
-
-$server->on('Task', function (Swoole\Server $serv, $task_id, $worker_id, $data) {
-    echo "#{$serv->worker_id}\tonTask: worker_id={$worker_id}, task_id=$task_id\n";
-    if ($serv->worker_id == 1) {
-        sleep(1);
-    }
-    return $data;
+<?php
+$server = new Swoole\Http\Server('127.0.0.1', 9502);
+$server->set(['worker_num' => 1, 'task_worker_num' => 2]);
+$server->on('Task', function ($server, $taskId, $workerId, $data) {
+    return strtoupper($data);
 });
-
 $server->on('Request', function ($request, $response) use ($server) {
-    $tasks[0] = "hello world";
-    $tasks[1] = ['data' => 1234, 'code' => 200];
-    $result   = $server->taskCo($tasks, 0.5);
-    $response->end('Test End, Result: ' . var_export($result, true));
+    $results = $server->taskCo(['name' => 'ada', 7 => 'php'], 1.0);
+    if ($results === false) {
+        $response->status(503);
+        $response->end('Batch failed');
+        return;
+    }
+    if (in_array(false, $results, true)) {
+        $response->status(503);
+    }
+    $response->header('Content-Type', 'application/json');
+    $response->end(json_encode($results));
 });
-
 $server->start();
 ```
+
+执行 `curl http://127.0.0.1:9502/`。两个任务均成功时返回 `{"name":"ADA","7":"PHP"}`。
 
 ## finish()
 
@@ -1649,30 +1352,22 @@ Swoole\Server->finish(mixed $data): bool
 
 ## heartbeat()
 
-与[heartbeat_check_interval](/server/setting?id=heartbeat_check_interval)的被动检测不同，此方法主动检测服务器所有连接，并找出已经超过约定时间的连接。如果指定`if_close_connection`，则自动关闭超时的连接。未指定仅返回连接的`fd`数组。
+主动检查超过空闲时间限制的连接。请先配置 [heartbeat_check_interval](/server/setting?id=heartbeat_check_interval)。
 
 ```php
-Swoole\Server->heartbeat(bool $ifCloseConnection = true): bool|array
+Swoole\Server->heartbeat(bool $ifCloseConnection = false): false|array
 ```
 
-  * **参数**
-
-    * `bool $ifCloseConnection`
-
-      * 功能：是否关闭超时的连接
-      * 默认值：true
-      * 其它值：false
-
-  * **返回值**
-
-    * 调用成功将返回一个连续数组，元素是已关闭的`$fd`
-    * 调用失败返回`false`
-
-  * **示例**
+6.3.3 的反射声明将默认值列为 `true`，但省略参数时实现只列出超时连接。建议显式传入布尔值。成功时返回连接 ID 数组，服务未启动或未配置心跳检测时返回 `false`。
 
 ```php
-$closeFdArrary = $server->heartbeat();
+$idle = $server->heartbeat(false);
+if ($idle !== false) {
+    echo count($idle), PHP_EOL;
+}
 ```
+
+传入 `true` 会同时关闭这些连接。
 
 ## getLastError()
 
@@ -1698,10 +1393,10 @@ Swoole\Server->getLastError(): int
 
 ## getSocket()
 
-调用此方法可以得到底层的`socket`句柄，返回的对象为`sockets`资源句柄。
+成功返回 PHP `sockets` 扩展的 `\Socket` 对象，失败返回 `false`。
 
 ```php
-Swoole\Server->getSocket(): false|\Socket
+Swoole\Server->getSocket(int $port = 0): false|\Socket
 ```
 
 !> 此方法需要依赖PHP的`sockets`扩展，并且编译`Swoole`时需要开启`--enable-sockets`选项
@@ -1921,7 +1616,7 @@ Swoole\Server->getMasterPid(): int
 添加一个自定义命令`command`
 
 ```php
-Swoole\Server->addCommand(string $name, int $accepted_process_types, Callable $callback): bool
+Swoole\Server->addCommand(string $name, int $accepted_process_types, callable $callback): bool
 ```
 
 !> -Swoole版本 >= `v4.8.0` 可用         
@@ -1956,6 +1651,9 @@ Swoole\Server->addCommand(string $name, int $accepted_process_types, Callable $c
     * 返回`true`表示添加自定义命令成功，返回`false`表示失败
 
 ## command()
+
+!> `v6.3.0` 的 `SWOOLE_THREAD` 模式仅支持主线程在启动前注册 `SWOOLE_SERVER_COMMAND_MASTER` 目标，并从主线程调用 `command()`。其他线程调用返回 `false`，错误码为 `SWOOLE_ERROR_SERVER_UNRELATED_THREAD`。主线程调用其他目标会得到 `SWOOLE_ERROR_OPERATION_NOT_SUPPORT`。
+
 
 调用定义的自定义命令`command`
 

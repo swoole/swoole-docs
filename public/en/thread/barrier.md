@@ -5,27 +5,28 @@
 For example, let's create `4` threads that we want to start executing their tasks together after all are ready. This is like the starting pistol in a race, where all runners start at the same time after the signal is given. This can be achieved using `Thread\Barrier`.
 
 ## Example
+
+Save this code as a PHP file. The main thread and both workers call `wait()`, so the count is `3`. After the barrier opens, the main thread still calls `join()` to wait for the workers to exit.
+
 ```php
+<?php
 use Swoole\Thread;
 use Swoole\Thread\Barrier;
 
-const N = 4;
 $args = Thread::getArguments();
-
-if (empty($args)) {
-    $barrier = new Barrier(N);
-    $n = N;
-    $threads = [];
-    while($n--) {
-        $threads[] = new Thread(__FILE__, $barrier, $n);
-    }
-} else {
-    $barrier = $args[0];
-    $n = $args[1];
-    // Wait for all threads to be ready
+if ($args !== null) {
+    [$barrier] = $args;
     $barrier->wait();
-    echo "thread $n is running\n";
+    return;
 }
+
+$barrier = new Barrier(3);
+$workers = [new Thread(__FILE__, $barrier), new Thread(__FILE__, $barrier)];
+$barrier->wait();
+foreach ($workers as $worker) {
+    $worker->join();
+}
+echo "done\n";
 ```
 
 ## Methods
@@ -34,7 +35,7 @@ if (empty($args)) {
 Constructor
 
 ```php
-Thread\Barrier()->__construct(int $count): void
+Swoole\Thread\Barrier->__construct(int $count)
 ```
 
   * **Parameters**
@@ -50,5 +51,5 @@ The number of threads executing the `wait` operation must match the set count; o
 Block and wait for other threads; once all threads are in a `wait` state, they will be awakened simultaneously and continue executing downstream.
 
 ```php
-Thread\Barrier()->wait(): void
+Swoole\Thread\Barrier->wait(): void
 ```

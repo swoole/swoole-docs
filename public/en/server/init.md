@@ -6,15 +6,15 @@ Conveniently create an asynchronous server program that supports three types of 
 
 Learn more:
 
-[Introduction to two running modes of Server](/learn?id=introduction-to-two-running-modes-of-server ':target=_blank')  
-[What are the differences between Process, ProcessPool, and UserProcess](/learn?id=what-are-the-differences ':target=_blank')  
-[Differences and relations between Master Process, Reactor Thread, Worker Process, Task Process, and Manager Process](/learn?id=differences-and-relationships ':target=_blank')
+[Introduction to two running modes of Server](/learn?id=introduction-to-the-two-operation-modes-of-server ':target=_blank')
+[What are the differences between Process, ProcessPool, and UserProcess](/learn?id=process-diff ':target=_blank')
+[Differences and relations between Master Process, Reactor Thread, Worker Process, Task Process, and Manager Process](/learn?id=diff-process ':target=_blank')
 
 ### Running Flowchart <!-- {docsify-ignore} -->
 
 ![running_process](https://cdn.jsdelivr.net/gh/sy-records/staticfile/images/swoole/running_process.png ':size=800xauto')
 
-### Process/Thread Structure Diagram <!-- {docsify-ignore} -->
+### Process/Thread Structure Diagram <!-- {docsify-ignore} --> :id=process-structure
 
 ![process_structure](https://cdn.jsdelivr.net/gh/sy-records/staticfile/images/swoole/process_structure.png ':size=800xauto')
 

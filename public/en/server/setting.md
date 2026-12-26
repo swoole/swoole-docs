@@ -14,7 +14,7 @@ PHP Warning:  unsupported option [foo] in @swoole-src/library/core/Server/Helper
 ```php
 $server->set([
   'debug_mode' => true
-])
+]);
 ```
 ### trace_flags
 
@@ -74,11 +74,11 @@ After enabling daemon mode `(daemonize => true)`, standard output will be redire
 
 ?> **Set the level of `Server` error log printing, ranging from `0-6`. Log information below the `log_level` set will not be thrown.**【Default value: `SWOOLE_LOG_INFO`】
 
-Corresponding level constants refer to [Log Level](/consts?id=Log Level)
+Corresponding level constants refer to [Log Level](/consts?id=log-levels)
 
   * **Note**
 
-    !> `SWOOLE_LOG_DEBUG` and `SWOOLE_LOG_TRACE` are only available when compiling with [--enable-debug-log](/environment?id=debug parameters) and [--enable-trace-log](/environment?id=debug parameters) versions;  
+    !> `SWOOLE_LOG_DEBUG` and `SWOOLE_LOG_TRACE` are only available when compiling with [--enable-debug-log](/environment?id=debug-parameters) and [--enable-trace-log](/environment?id=debug-parameters) versions;
     When `daemonize` is enabled, the underlying system will write all screen output in the program to [log_file](/server/setting?id=log_file), and this part of content is not controlled by `log_level`.
 ### log_date_format
 
@@ -110,7 +110,7 @@ Setting for the precision of the `Server` log, whether to include microseconds. 
 ```php
 $server->set([
   'display_errors' => true
-])
+]);
 ```
 ### dns_server
 
@@ -235,8 +235,8 @@ However, the more processes that are started, the significantly more memory will
 
   * **Tips**
 
-    * If the business code is fully [asynchronous I/O](/learn?id=sync-io-vs-async-io), setting this to `1-4` times the number of CPU cores is the most reasonable.
-    * If the business code is [synchronous I/O](/learn?id=sync-io-vs-async-io), it needs to be adjusted based on request response times and system load, for example: `100-500`.
+    * If the business code is fully [asynchronous I/O](/learn?id=synchronous-ioasynchronous-io), setting this to `1-4` times the number of CPU cores is the most reasonable.
+    * If the business code is [synchronous I/O](/learn?id=synchronous-ioasynchronous-io), it needs to be adjusted based on request response times and system load, for example: `100-500`.
     * Default setting is [swoole_cpu_num()](/functions?id=swoole_cpu_num), with a maximum not to exceed [swoole_cpu_num()](/functions?id=swoole_cpu_num) * 1000.
     * Assuming each process consumes `40M` memory, `100` processes will require `4G` memory.
 ### max_request
@@ -494,7 +494,7 @@ $server->set(array(
 
   * **Write PHP Function**
 
-    ?> Since `ZendVM` does not support a multi-threaded environment, even if multiple [Reactor](/learn?id=reactor线程) threads are set up, only one `dispatch_func` can be executed at any given time. Therefore, the underlying layer will lock when executing this PHP function, which may lead to contention issues with the lock. Do not perform any blocking operations in `dispatch_func`, as it may cause the `Reactor` thread group to stop working.
+    ?> Since `ZendVM` does not support a multi-threaded environment, even if multiple [Reactor](/learn?id=reactor-thread) threads are set up, only one `dispatch_func` can be executed at any given time. Therefore, the underlying layer will lock when executing this PHP function, which may lead to contention issues with the lock. Do not perform any blocking operations in `dispatch_func`, as it may cause the `Reactor` thread group to stop working.
 
     ```php
     $server->set(array(
@@ -665,7 +665,7 @@ array(
     * If only `heartbeat_idle_time` is set without setting `heartbeat_check_interval`, the underlying system will not create a heartbeat detection thread, and `PHP` code can call the `heartbeat` method to manually handle timed-out connections
 ### open_eof_check
 
-?> **Open `EOF` check** [default: `false`], refer to [TCP packet boundary problem](/learn?id=tcp数据包边界问题)
+?> **Open `EOF` check** [default: `false`], refer to [TCP packet boundary problem](/learn?id=tcp-packet-boundary-issue)
 
 ?> This option will check the data sent by the client connection. The data packet will only be delivered to the `Worker` process when the end of the packet is the specified string. Otherwise, it will keep concatenating the data packet until it exceeds the buffer or timeout before aborting. In case of an error, the underlying system will consider it as a malicious connection, discard the data, and forcefully close the connection.  
 Common protocols like `Memcache/SMTP/POP` end with `\r\n`, so this configuration can be used. Enabling this ensures that the `Worker` process always receives one or more complete data packets at once.
@@ -674,7 +674,7 @@ Common protocols like `Memcache/SMTP/POP` end with `\r\n`, so this configuration
 array(
     'open_eof_check' => true,   // Open EOF check
     'package_eof'    => "\r\n", // Set EOF
-)
+);
 ```
 
   * **Note**
@@ -685,7 +685,7 @@ array(
 
 Enable `EOF` automatic splitting
 
-When `open_eof_check` is set, multiple pieces of data may be combined into one packet. The `open_eof_split` parameter can solve this problem. Refer to [TCP packet boundary issues](/learn?id=tcp数据包边界问题).
+When `open_eof_check` is set, multiple pieces of data may be combined into one packet. The `open_eof_split` parameter can solve this problem. Refer to [TCP packet boundary issues](/learn?id=tcp-packet-boundary-issue).
 
 Setting this parameter requires traversing the entire content of the data packet to find `EOF`, which will consume a lot of `CPU` resources. Suppose each data packet is `2M`, with `10000` requests per second, this may generate `20G` CPU character matching instructions.
 
@@ -693,7 +693,7 @@ Setting this parameter requires traversing the entire content of the data packet
 array(
     'open_eof_split' => true,   // Enable EOF_SPLIT check
     'package_eof'    => "\r\n", // Set EOF
-)
+);
 ```
 
   * **Tips**
@@ -708,7 +708,7 @@ array(
         * `open_eof_split` compares the data byte by byte from left to right to find `EOF` in the data for packet splitting, which has poor performance. However, it will only return one data packet at a time. 
 ### package_eof
 
-?> **Set the `EOF` string.** See [TCP packet boundary issues](/learn?id=tcp数据包边界问题)
+?> **Set the `EOF` string.** See [TCP packet boundary issues](/learn?id=tcp-packet-boundary-issue)
 
 ?> Need to work with `open_eof_check` or `open_eof_split`.
 
@@ -718,7 +718,7 @@ array(
     !> `package_eof` only allows up to `8` bytes of string to be entered.
 ### open_length_check
 
-?> **Enable package length check feature**[Default: `false`], refer to [TCP data packet boundary issue](/learn?id=tcp数据包边界问题)
+?> **Enable package length check feature**[Default: `false`], refer to [TCP data packet boundary issue](/learn?id=tcp-packet-boundary-issue)
 
 ?> The length check provides parsing for fixed header + body format protocols. When enabled, it ensures that the `Worker` process receives a complete data packet each time in the [onReceive](/server/events?id=onreceive) event.  
 For length-checking protocols, only the length needs to be calculated once, and data processing involves only pointer shifting, resulting in high performance. **Recommended for use**.
@@ -968,7 +968,7 @@ In IO-intensive programs, all network interrupts are processed using CPU0. If th
 If this option is not set, Swoole will use all CPU cores, and the underlying system will set CPU bindings based on the reactor_id or worker_id and the number of CPU cores. If the kernel and NIC have multi-queue features, network interrupts will be distributed across multiple cores, which can alleviate the pressure on network interrupts.
 
 ```php
-array('cpu_affinity_ignore' => array(0, 1)) // Accepts an array as a parameter, where array(0, 1) means not using CPU0 and CPU1, specifically left free to handle network interrupts.
+array('cpu_affinity_ignore' => array(0, 1)); // Accepts an array as a parameter, where array(0, 1) means not using CPU0 and CPU1, specifically left free to handle network interrupts.
 ```
 
   * **Note**
@@ -1045,7 +1045,7 @@ $server->set(array(
     - Browsers will not trust `SSL` certificates, causing `wss` not to work;
     - Files must be in `PEM` format, `DER` format is not supported, you can use the `openssl` tool for conversion.
 
-    !> To use SSL, you must include the [--enable-openssl](/environment?id=编译选项) option when compiling Swoole.
+    Swoole 6.3 includes OpenSSL support by default.
 
     ```php
     $server = new Swoole\Server('0.0.0.0', 9501, SWOOLE_PROCESS, SWOOLE_SOCK_TCP | SWOOLE_SSL);
@@ -1056,7 +1056,7 @@ $server->set(array(
     ```
 ### ssl_method
 
-!> This parameter has been removed in [v4.5.4](/version/bc?id=_454), please use `ssl_protocols` instead.
+!> This parameter has been removed in [v4.5.4](/version/bc?id=v454), please use `ssl_protocols` instead.
 
 ?> **Set the encryption method for OpenSSL tunnels.** 【Default value: `SWOOLE_SSLv23_METHOD`】, refer to [SSL encryption methods](/consts?id=ssl-encryption-methods) for supported types.
 
@@ -1251,7 +1251,7 @@ $server->set([
     * The unit is in bytes, default is `2M`. For example, setting `32 * 1024 * 1024` means the maximum data allowed to be sent in one `Server->send` is `32M` bytes.
     * When calling `Server->send`, `Http\Server->end/write`, `WebSocket\Server->push`, etc., sending data instructions, the maximum data that can be sent in `one shot` must not exceed the `buffer_output_size` configuration.
 
-    !> This parameter only takes effect in [SWOOLE_PROCESS](/learn?id=swoole_process) mode because in the PROCESS mode, data from Worker processes needs to be sent to the main process before sending to clients. Hence, each Worker process will have a buffer area opened with the main process. [Reference](/learn?id=reactor线程)
+    !> This parameter only takes effect in [SWOOLE_PROCESS](/learn?id=swoole_process) mode because in the PROCESS mode, data from Worker processes needs to be sent to the main process before sending to clients. Hence, each Worker process will have a buffer area opened with the main process. [Reference](/learn?id=reactor-thread)
 ### socket_buffer_size
 
 ?> **Configuration of the length of the buffer for client connections.**【Default value: `2M`】
@@ -1322,7 +1322,7 @@ $server->set(array(
 ));
 
 $server->on("Connect", function ($server, $fd, $reactorId) {
-    $server->after(2000, function() use ($server, $fd) {
+    Swoole\Timer::after(2000, function() use ($server, $fd) {
         // Confirm the connection to start receiving data
         $server->confirm($fd);
     });
@@ -1332,7 +1332,7 @@ $server->on("Connect", function ($server, $fd, $reactorId) {
 
 ?> **Set asynchronous restart switch.**【Default value: `true`】
 
-?> Set the asynchronous restart switch. When set to `true`, the asynchronous safe restart feature will be enabled, and the `Worker` process will wait for asynchronous events to complete before exiting. For more information, please refer to [How to restart the service correctly](/question/use?id=swoole如何正确的重启服务)
+?> Set the asynchronous restart switch. When set to `true`, the asynchronous safe restart feature will be enabled, and the `Worker` process will wait for asynchronous events to complete before exiting. For more information, please refer to [How to restart the service correctly](/question/use?id=how-to-properly-restart-the-swoole-service)
 
 ?> The main purpose of enabling `reload_async` is to ensure that coroutines or asynchronous tasks can end normally during service reloads.
 
@@ -1349,7 +1349,7 @@ $server->set([
 
 ?> **Set the maximum waiting time for the `Worker` process after receiving a stop service notification**【Default: `3`】
 
-?> It is common to encounter situations where the `worker` process is blocked and cannot be reloaded properly, which fails to meet certain production scenarios such as code hot reloading requiring process reloads. Therefore, Swoole has introduced an option for process restart timeout. For more details, please refer to [How to properly restart a service](/question/use?id=swoole如何正确的重启服务)
+?> It is common to encounter situations where the `worker` process is blocked and cannot be reloaded properly, which fails to meet certain production scenarios such as code hot reloading requiring process reloads. Therefore, Swoole has introduced an option for process restart timeout. For more details, please refer to [How to properly restart a service](/question/use?id=how-to-properly-restart-the-swoole-service)
 
   * **Tips**
 
@@ -1530,22 +1530,20 @@ $server->set([
 ```
 ### buffer_high_watermark
 
-?> **Set the buffer high watermark, in bytes.**
+High watermark in bytes per listening port. Zero selects 80% of `socket_buffer_size`, rounded down to at least one byte. Reaching it triggers [onBufferFull](/server/events?id=onbufferfull). Remaining file bytes in a queued file transfer do not count.
 
-```php
-$server->set([
-    'buffer_high_watermark' => 8 * 1024 * 1024,
-]);
-```
 ### buffer_low_watermark
 
-?> **Set the low watermark of the buffer, in bytes.**
+Defaults to zero bytes. Draining to this threshold triggers [onBufferEmpty](/server/events?id=onbufferempty). Since `v6.3.1` startup checks that `0 <= buffer_low_watermark < buffer_high_watermark <= socket_buffer_size` after resolving defaults.
 
 ```php
 $server->set([
-    'buffer_low_watermark' => 1 * 1024 * 1024,
+    'socket_buffer_size' => 8 * 1024 * 1024,
+    'buffer_high_watermark' => 6 * 1024 * 1024,
+    'buffer_low_watermark' => 1024 * 1024,
 ]);
 ```
+
 ### tcp_user_timeout
 
 ?> The TCP_USER_TIMEOUT option is a socket option at the TCP layer, with a value indicating the maximum time in milliseconds to wait for an ACK confirmation after a data packet is sent. Please refer to the man page for details.
@@ -1570,7 +1568,7 @@ $server->set([
 !> Available in Swoole version >= `v4.5.5`
 ### event_object
 
-?> **When this option is set, the event callback will use [object style](/server/events?id=callback-object).** 【Default value: `false`】
+?> **When this option is set, the event callback will use [object style](/server/events?id=object-oriented-style).** 【Default value: `false`】
 
 ```php
 $server->set([
@@ -1623,3 +1621,39 @@ $server->set([
 ```
 
 !> Available for Swoole version >= `v4.8.0`
+
+### bootstrap
+
+In `SWOOLE_THREAD` mode, choose the PHP script each worker loads. Defaults to the current script. Build with PHP ZTS and `--enable-swoole-thread`.
+
+### init_arguments
+
+Provide a callback to create arguments for worker threads. Return thread-safe values such as a [Thread\Map](/thread/map). See [data transfer](/thread/transfer).
+
+### service_name
+
+?> Swoole >= `v6.3.0`
+
+With the embedded library enabled, `Server` can register a service at startup, renew it periodically and deregister it on graceful shutdown. Omit `service_name` to disable automatic registration. This configuration assumes a local Consul agent. Apply it before `start()`.
+
+```php
+$server->set([
+    'service_name' => 'orders',
+    'name_resolver' => [new Swoole\NameResolver\Consul('http://127.0.0.1:8500')],
+    'service_address' => '127.0.0.1',
+    'service_port' => 9501,
+    'service_heartbeat_interval' => 5.0,
+]);
+```
+
+| Setting | Description |
+| --- | --- |
+| `service_name` | Nonempty service name |
+| `name_resolver` | Array of resolvers. Defaults to the coroutine setting. Exactly one resolver must match the name after filtering |
+| `service_resolver` | Explicit `NameResolver` instance. Overrides automatic selection |
+| `service_address` | Defaults to the listener address. Supply a reachable IP for wildcard addresses and Unix sockets |
+| `service_port` | Defaults to the listener port. Advertise an integer in `1–65535` |
+| `service_options` | Resolver options, default `[]` |
+| `service_heartbeat_interval` | Renewal interval in seconds. Defaults to `5` and must be positive and at most `86400` |
+
+The loopback address in this example is for local clients. Advertise a reachable address when deploying across hosts.

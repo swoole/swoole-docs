@@ -1,6 +1,6 @@
 # High-performance shared memory Table
 
-Since the `PHP` language does not support multithreading, `Swoole` uses a multi-process model. In the multi-process mode, there is process memory isolation, so modifying `global` global variables and superglobal variables within the working process is ineffective in other processes.
+Worker processes have separate PHP memory. Create a table before forking to share rows between them.
 
 > When setting `worker_num=1`, there is no process isolation, and global variables can be used to store data.
 
@@ -68,22 +68,22 @@ Get the actual memory size occupied, measured in bytes.
 Swoole\Table->memorySize;
 ```
 ## Method
-### \_\_construct()
+### __construct()
 
 Create a memory table.
 
 ```php
-Swoole\Table::__construct(int $size, float $conflict_proportion = 0.2);
+Swoole\Table->__construct(int $table_size, float $conflict_proportion = 0.2)
 ```
 
   * **Parameters** 
 
-    * **`int $size`**
+    * **`int $table_size`**
       * **Function**: Specify the maximum number of rows in the table.
       * **Default Value**: None
       * **Other Values**: None
 
-      !> Since the `Table` is built on shared memory, it cannot be dynamically expanded. Therefore, the `$size` must be calculated and set before creation. The maximum number of rows that `Table` can store is directly related to `$size`, but not exactly the same. For example, if `$size` is set to `1024`, the actual number of rows that can be stored is **less than** `1024`. If `$size` is too large and the machine's memory is insufficient, the creation of `Table` will fail.
+      !> Since the `Table` is built on shared memory, it cannot be dynamically expanded. Therefore, the `$table_size` must be calculated and set before creation. The maximum number of rows that `Table` can store is directly related to `$table_size`, but not exactly the same. For example, if `$table_size` is set to `1024`, the actual number of rows that can be stored is **less than** `1024`. If `$table_size` is too large and the machine's memory is insufficient, the creation of `Table` will fail.
 
     * **`float $conflict_proportion`**
       * **Function**: The maximum ratio of hash conflicts.
@@ -92,16 +92,16 @@ Swoole\Table::__construct(int $size, float $conflict_proportion = 0.2);
 
   * **Capacity Calculation**
 
-      * If `$size` is not a power of `2` such as `1024`, `8192`, `65536`, etc., the underlying system will automatically adjust it to the closest number. If it is less than `1024`, it will default to `1024`, which is the minimum value. Starting from version `v4.4.6`, the minimum value is `64`.
-      * The total memory occupied by the `Table` is calculated as (`HashTable structure length` + `KEY length 64 bytes` + `$size value`) * (`1 + $conflict_proportion value as hash conflict`) * (`column size`).
-      * If your data keys and hash conflict rate exceed `20%`, causing the allocated conflict memory block capacity to be insufficient, attempting to `set` new data will result in an `Unable to allocate memory` error, returning `false` and failing to store the data. In this case, you need to increase the `$size` value and restart the service.
+      * If `$table_size` is not a power of `2` such as `1024`, `8192`, `65536`, etc., the underlying system will automatically adjust it to the closest number. If it is less than `1024`, it will default to `1024`, which is the minimum value. Starting from version `v4.4.6`, the minimum value is `64`.
+      * The total memory occupied by the `Table` is calculated as (`HashTable structure length` + `KEY length 64 bytes` + `$table_size value`) * (`1 + $conflict_proportion value as hash conflict`) * (`column size`).
+      * If your data keys and hash conflict rate exceed `20%`, causing the allocated conflict memory block capacity to be insufficient, attempting to `set` new data will result in an `Unable to allocate memory` error, returning `false` and failing to store the data. In this case, you need to increase the `$table_size` value and restart the service.
       * If there is enough memory available, try to set this value larger.
 ### column()
 
 Add a column to the memory table.
 
 ```php
-Swoole\Table->column(string $name, int $type, int $size = 0);
+Swoole\Table->column(string $name, int $type, int $size = 0): bool
 ```
 
   * **Parameters** 
@@ -349,68 +349,26 @@ do {
 
 ### incr()
 
-Atomic increment operation.
+Atomically increment a numeric column. The step defaults to `1`. A missing row starts at zero. Returns the updated integer or float, or `false` on failure. Compare with `=== false` to distinguish failure from zero.
 
 ```php
-Swoole\Table->incr(string $key, string $column, mixed $incrby = 1): int
+Swoole\Table->incr(string $key, string $column, mixed $incrby = 1): false|float|int
 ```
 
-  * **Parameters**
-
-    * **`string $key`**
-      * **Description**: Key for the data【If the row corresponding to `$key` does not exist, the default value of the column is `0`】
-      * **Default Value**: None
-      * **Other Values**: None
-
-    * **`string $column`**
-      * **Description**: Specify the column name【Only support float and integer fields】
-      * **Default Value**: None
-      * **Other Values**: None
-
-    * **`string $incrby`**
-      * **Description**: Increment value【If the column is `int`, `$incrby` must be of type `int`, if the column is `float`, `$incrby` must be of type `float`】
-      * **Default Value**: `1`
-      * **Other Values**: None
-
-  * **Return Value**
-
-    Returns the final result number.
 ### decr()
 
-Atomic decrement operation.
+Atomically decrement a numeric column. The step defaults to `1`. A missing row starts at zero. Returns the updated integer or float, or `false` on failure. Compare with `=== false` to distinguish failure from zero.
 
 ```php
-Swoole\Table->decr(string $key, string $column, mixed $decrby = 1): int
+Swoole\Table->decr(string $key, string $column, mixed $incrby = 1): false|float|int
 ```
 
-  * **Parameters**
-
-    * **`string $key`**
-      * **Function**: Key of the data【If the row corresponding to `$key` does not exist, the default value of the column is `0`】
-      * **Default Value**: None
-      * **Other Values**: None
-
-    * **`string $column`**
-      * **Function**: Specify the column name【Supports only float and integer fields】
-      * **Default Value**: None
-      * **Other Values**: None
-
-    * **`string $decrby`**
-      * **Function**: Increment【If the column is `int`, `$decrby` must be `int`, if the column is `float`, `$decrby` must be of `float` type】
-      * **Default Value**: `1`
-      * **Other Values**: None
-
-  * **Return Value**
-
-    Returns the final result number
-
-    !> If the number is `0`, decrementing will result in a negative number
 ### get()
 
 Get a row of data.
 
 ```php
-Swoole\Table->get(string $key, string $field = null): array|false
+Swoole\Table->get(string $key, ?string $field = null): array|false|string|float|int
 ```
 
   * **Parameters** 
@@ -422,7 +380,7 @@ Swoole\Table->get(string $key, string $field = null): array|false
 
     * **`string $field`**
       * **Function**: If `$field` is specified, only return the value of that field, not the entire record
-      * **Default**: None
+      * **Default**: `null`
       * **Other values**: None
       
   * **Return Value**
@@ -482,11 +440,12 @@ Swoole\Table->exist(string $key): bool
       * **Other values**: None
 ### count()
 
-Returns the number of entries in the table.
+Returns the row count by default. `COUNT_RECURSIVE` returns rows multiplied by columns. Since `v6.3.1` the reflected signature includes the optional `$mode`.
 
 ```php
-Swoole\Table->count(): int
+Swoole\Table->count(int $mode = 0): int
 ```
+
 ### del()
 
 Delete data.
@@ -533,45 +492,54 @@ Swoole\Table->cmpdel(string $key, array $expected): bool
 $table->cmpdel('user:1', ['version' => 3]);
 ```
 
+### getSize()
+
+```php
+Swoole\Table->getSize(): int
+Swoole\Table->getMemorySize(): int
+```
+
+Return the capacity and memory size in bytes respectively. Use `count()` for the current number of rows.
+
+### destroy()
+
+```php
+Swoole\Table->destroy(): bool
+```
+
+Destroy the shared memory table. Returns `true` on success or `false` on failure. Ensure other processes have finished using the table.
+
 ### stats()
 
 Get the `Swoole\Table` status.
 
 ```php
-Swoole\Table->stats(): array
+Swoole\Table->stats(): false|array
 ```
 
 !> Available since Swoole version >= `v4.8.0`
-## Helper function: id = swoole_table
+## Migrating from swoole_table() :id=swoole_table
 
-Convenient for users to quickly create a `Swoole\Table`.
-
-```php
-function swoole_table(int $size, string $fields): Swoole\Table
-```
-
-!> Available in Swoole version >= `v4.6.0`. The `$fields` format is `foo:i/foo:s:num/foo:f`
-
-| Short Name | Long Name | Type               |
-| ---------- | --------- | ------------------ |
-| i          | int       | Table::TYPE_INT    |
-| s          | string    | Table::TYPE_STRING |
-| f          | float     | Table::TYPE_FLOAT  |
-
-Example:
+6.3.3 does not provide the `swoole_table()` helper. Define each column before calling `create()`. For example, the old schema `fd:int, reactor_id:i, data:s:64` becomes the following.
 
 ```php
-$table = swoole_table(1024, 'fd:int, reactor_id:i, data:s:64');
-var_dump($table);
+<?php
+use Swoole\Table;
 
-$table = new Swoole\Table(1024, 0.25);
-$table->column('fd', Swoole\Table::TYPE_INT);
-$table->column('reactor_id', Swoole\Table::TYPE_INT);
-$table->column('data', Swoole\Table::TYPE_STRING, 64);
-$table->create();
-var_dump($table);
+$table = new Table(1024);
+$table->column('fd', Table::TYPE_INT);
+$table->column('reactor_id', Table::TYPE_INT);
+$table->column('data', Table::TYPE_STRING, 64);
+if (!$table->create()) {
+    throw new RuntimeException('Table creation failed');
+}
+$table->set('client', ['fd' => 1, 'reactor_id' => 0, 'data' => 'hello']);
+echo $table->get('client', 'data'), PHP_EOL;
 ```
+
 ## Complete Example
+
+Start the TCP server and send `set hello world` followed by `get` over the same connection. End each command with a newline. Both workers can read the same row even if they handle different commands.
 
 ```php
 <?php
@@ -579,43 +547,31 @@ $table = new Swoole\Table(1024);
 $table->column('fd', Swoole\Table::TYPE_INT);
 $table->column('reactor_id', Swoole\Table::TYPE_INT);
 $table->column('data', Swoole\Table::TYPE_STRING, 64);
-$table->create();
+if (!$table->create()) {
+    throw new RuntimeException('Table creation failed');
+}
 
-$serv = new Swoole\Server('127.0.0.1', 9501);
-$serv->set(['dispatch_mode' => 1]);
-$serv->table = $table;
+$serv = new Swoole\Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$serv->set([
+    'worker_num' => 2,
+    'dispatch_mode' => 1,
+    'open_eof_split' => true,
+    'package_eof' => "\n",
+]);
 
-$serv->on('receive', function ($serv, $fd, $reactor_id, $data) {
-
-    $cmd = explode(" ", trim($data));
-
-    //get
-    if ($cmd[0] == 'get')
-    {
-        //get self
-        if (count($cmd) < 2)
-        {
-            $cmd[1] = $fd;
-        }
-        $get_fd = intval($cmd[1]);
-        $info = $serv->table->get($get_fd);
-        $serv->send($fd, var_export($info, true)."\n");
-    }
-    //set
-    elseif ($cmd[0] == 'set')
-    {
-        $ret = $serv->table->set($fd, array('reactor_id' => $data, 'fd' => $fd, 'data' => $cmd[1]));
-        if ($ret === false)
-        {
-            $serv->send($fd, "ERROR\n");
-        }
-        else
-        {
-            $serv->send($fd, "OK\n");
-        }
-    }
-    else
-    {
+$serv->on('receive', function ($serv, $fd, $reactorId, $data) use ($table) {
+    $cmd = explode(' ', trim($data), 2);
+    if ($cmd[0] === 'get') {
+        $row = $table->get((string) ($cmd[1] ?? $fd));
+        $serv->send($fd, var_export($row, true) . "\n");
+    } elseif ($cmd[0] === 'set' && isset($cmd[1]) && strlen($cmd[1]) <= 64) {
+        $ok = $table->set((string) $fd, [
+            'reactor_id' => $reactorId,
+            'fd' => $fd,
+            'data' => $cmd[1],
+        ]);
+        $serv->send($fd, $ok ? "OK\n" : "ERROR\n");
+    } else {
         $serv->send($fd, "command error.\n");
     }
 });

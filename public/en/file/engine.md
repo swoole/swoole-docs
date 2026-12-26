@@ -10,14 +10,6 @@ Swoole's [one-click coroutineization](/runtime) can easily transform PHP's file 
 
 ## io_uring
 
-* `io_uring` is an internal strategy in Swoole v6.0 and later, based on `io_uring` and `epoll` to achieve asynchrony.
-* It offers high throughput and can handle a large number of file asynchronous operations.
-* It has requirements for the Linux version and also depends on the `liburing` shared library, making it unavailable on some operating systems.
-* Since it is based on file descriptors, it only supports a few PHP file operation functions.
-* There are high requirements for the Linux kernel version.
+On Linux, `--enable-iouring` allows Swoole to submit file operations through io_uring. For this option, 6.3.3 requires `liburing` version `2.8` or later. Available operations depend on the kernel, build checks and runtime environment. Some operations still use the thread pool.
 
-!> `liburing` must be installed on the system and Swoole must be compiled with `--enable-iouring` to use this feature.
-
-!> Enabling `io_uring` does not replace the `Thread Pool` mode; some functions that cannot be coroutineized by `io_uring` will still be handled by the `Thread Pool`.
-
-!> The `io_uring` strategy can only handle `file_get_contents`, `file_put_contents`, `fopen`, `fclose`, `fread`, `fwrite`, `mkdir`, `unlink`, `fsync`, `fdatasync`, `rename`, `fstat`, `lstat`, and `filesize` functions.
+See the [build options and file example](/coroutine/iouring) and [file engine settings](/file/setting).

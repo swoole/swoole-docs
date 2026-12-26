@@ -15,7 +15,7 @@ PHP Warning:  unsupported option [foo] in @swoole-src/library/core/Server/Helper
 ```php
 $server->set([
   'debug_mode' => true
-])
+]);
 ```
 
 ### trace_flags
@@ -118,7 +118,7 @@ $server->set([
 ```php
 $server->set([
   'display_errors' => true
-])
+]);
 ```
 
 ### dns_server
@@ -703,7 +703,7 @@ array(
 array(
     'open_eof_check' => true,   //打开EOF检测
     'package_eof'    => "\r\n", //设置EOF
-)
+);
 ```
 
   * **注意**
@@ -723,7 +723,7 @@ array(
 array(
     'open_eof_split' => true,   //打开EOF_SPLIT检测
     'package_eof'    => "\r\n", //设置EOF
-)
+);
 ```
 
   * **提示**
@@ -1012,7 +1012,7 @@ $server->start();
 如果内核与网卡有多队列特性，网络中断会分布到多核，可以缓解网络中断的压力
 
 ```php
-array('cpu_affinity_ignore' => array(0, 1)) // 接受一个数组作为参数，array(0, 1) 表示不使用CPU0,CPU1，专门空出来处理网络中断。
+array('cpu_affinity_ignore' => array(0, 1)); // 接受一个数组作为参数，array(0, 1) 表示不使用CPU0,CPU1，专门空出来处理网络中断。
 ```
 
   * **提示**
@@ -1100,7 +1100,7 @@ $server->set(array(
     -浏览器不信任`SSL`证书将无法使用 `wss` ；  
     -文件必须为`PEM`格式，不支持`DER`格式，可使用`openssl`工具进行转换。
 
-    !> 使用`SSL`必须在编译`Swoole`时加入[--enable-openssl](/environment?id=编译选项)选项
+    Swoole 6.3 默认包含 OpenSSL 支持。
 
     ```php
     $server = new Swoole\Server('0.0.0.0', 9501, SWOOLE_PROCESS, SWOOLE_SOCK_TCP | SWOOLE_SSL);
@@ -1112,7 +1112,7 @@ $server->set(array(
 
 ### ssl_method
 
-!> 此参数已在 [v4.5.4](/version/bc?id=_454) 版本移除，请使用`ssl_protocols`
+!> 此参数已在 [v4.5.4](/version/bc?id=v454) 版本移除，请使用`ssl_protocols`
 
 ?> **设置OpenSSL隧道加密的算法。**【默认值：`SWOOLE_SSLv23_METHOD`】，支持的类型请参考[SSL 加密方法](/consts?id=ssl-加密方法)
 
@@ -1401,7 +1401,7 @@ $server->set(array(
 ));
 
 $server->on("Connect", function ($server, $fd, $reactorId) {
-    $server->after(2000, function() use ($server, $fd) {
+    Swoole\Timer::after(2000, function() use ($server, $fd) {
         //确认连接，开始接收数据
         $server->confirm($fd);
     });
@@ -1652,21 +1652,17 @@ $server->set([
 
 ### buffer_high_watermark
 
-?> **设置缓存区高水位线，单位为字节。**
-
-```php
-$server->set([
-    'buffer_high_watermark' => 8 * 1024 * 1024,
-]);
-```
+每个监听端口的输出缓冲区高水位，单位为字节。设为 `0` 时取 `socket_buffer_size` 的 80%，向下取整，最小为 1 字节。达到高水位会触发 [onBufferFull](/server/events?id=onbufferfull)。排队发送的文件剩余字节数不计入水位。
 
 ### buffer_low_watermark
 
-?> **设置缓存区低水位线，单位为字节。**
+默认 `0` 字节。降到低水位时触发 [onBufferEmpty](/server/events?id=onbufferempty)。`v6.3.1` 起，启动前校验最终配置，必须满足 `0 <= buffer_low_watermark < buffer_high_watermark <= socket_buffer_size`。
 
 ```php
 $server->set([
-    'buffer_low_watermark' => 1 * 1024 * 1024,
+    'socket_buffer_size' => 8 * 1024 * 1024,
+    'buffer_high_watermark' => 6 * 1024 * 1024,
+    'buffer_low_watermark' => 1024 * 1024,
 ]);
 ```
 
@@ -1696,7 +1692,7 @@ $server->set([
 
 ### event_object
 
-?> **设置此选项后，事件回调将使用[对象风格](/server/events?id=回调对象)。**【默认值：`false`】
+?> **设置此选项后，事件回调将使用[对象风格](/server/events?id=面向对象风格)。**【默认值：`false`】
 
 ```php
 $server->set([
@@ -1783,3 +1779,31 @@ $server->on('request', function($request, $response) {
     $map = Swoole\Thread::getArguments();
 });
 ```
+
+### service_name
+
+?> Swoole >= `v6.3.0`
+
+启用内置 Library 后，`Server` 可以在启动时注册服务、定期续约，并在正常关闭时注销。未设置 `service_name` 时不自动注册。以下配置假定本机已有 Consul 服务，调用 `start()` 前设置。
+
+```php
+$server->set([
+    'service_name' => 'orders',
+    'name_resolver' => [new Swoole\NameResolver\Consul('http://127.0.0.1:8500')],
+    'service_address' => '127.0.0.1',
+    'service_port' => 9501,
+    'service_heartbeat_interval' => 5.0,
+]);
+```
+
+| 配置项 | 说明 |
+| --- | --- |
+| `service_name` | 非空服务名 |
+| `name_resolver` | 解析器数组，未设置时使用协程配置。按服务名过滤后必须恰好匹配一个解析器 |
+| `service_resolver` | 直接指定一个 `NameResolver` 对象，优先于自动选择 |
+| `service_address` | 默认取监听地址。监听 `0.0.0.0`、`::` 或 Unix Socket 时必须指定客户端可访问的 IP |
+| `service_port` | 默认取监听端口，注册端口范围为 `1–65535` |
+| `service_options` | 传给解析器的选项数组，默认 `[]` |
+| `service_heartbeat_interval` | 续约间隔，单位为秒，默认 `5`，大于 `0` 且不超过 `86400` |
+
+仅本机客户端可以访问示例的回环地址。跨主机部署时请替换为实际服务地址。

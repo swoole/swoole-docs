@@ -82,7 +82,7 @@ Swoole\Server\Task->finish(mixed $data): bool
 Serialize the given data.
 
 ```php
-Swoole\Server\Task->pack(mixed $data): string|false
+Swoole\Server\Task::pack(mixed $data): string|false
 ```
 
   * **Parameters**
@@ -101,7 +101,7 @@ Swoole\Server\Task->pack(mixed $data): string|false
 Deserialize the given data.
 
 ```php
-Swoole\Server\Task->unpack(string $data): mixed
+Swoole\Server\Task::unpack(string $data): mixed
 ```
 
   * **Parameters**

@@ -1,5 +1,7 @@
 # Stream 方法
 
+!> 本页仅供查阅旧版。`v6.3.0` 已移除 `stdext` 模块，请参阅[迁移说明](/version/bc?id=stdext)。
+
 ## 映射关系列表
 例如`$fp = fopen($file, 'r+')` 使用 `$fp->read(1024)` 从流中读取数据，等同于调用 `fread($fp, 1024)`。
 
@@ -29,4 +31,3 @@ while (!$fp->eof()) {
     echo $line;
 }
 ```
-

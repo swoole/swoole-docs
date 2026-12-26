@@ -24,28 +24,17 @@ Starting from Swoole version **v4.1.0**, direct support was provided for using P
 `Swoole\ExitException` inherits from `Exception` and adds two new methods `getStatus` and `getFlags`:
 
 ```php
-namespace Swoole;
-
-class ExitException extends \Exception
-{
-	public function getStatus(): mixed
-	public function getFlags(): int
-}
+Swoole\ExitException->getStatus(): mixed
+Swoole\ExitException->getFlags(): int
 ```
 #### getStatus()
 
 Obtains the `status` parameter passed during the `exit($status)` call, supports any variable type.
 
-```php
-public function getStatus(): mixed
-```
 #### getFlags()
 
 Obtain the environment information mask when exiting.
 
-```php
-public function getFlags(): int
-```
 
 Currently, the following masks are available:
 

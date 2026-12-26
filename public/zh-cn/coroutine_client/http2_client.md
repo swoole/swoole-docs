@@ -40,7 +40,7 @@ run(function () {
 构造方法。
 
 ```php
-Swoole\Coroutine\Http2\Client::__construct(string $host, int $port, bool $open_ssl = false): void
+Swoole\Coroutine\Http2\Client->__construct(string $host, int $port = 80, bool $open_ssl = false)
 ```
 
   * **参数** 
@@ -63,14 +63,14 @@ Swoole\Coroutine\Http2\Client::__construct(string $host, int $port, bool $open_s
   * **注意**
 
     !> -如果你需要请求外网URL请修改`timeout`为更大的数值，参考[客户端超时规则](/coroutine_client/init?id=超时规则)  
-    -`$ssl`需要依赖`openssl`，必须在编译`Swoole`时启用[--enable-openssl](/environment?id=编译选项)
+    Swoole 6.3 默认包含 OpenSSL 支持。
 
 ### set()
 
 设置客户端参数，其它详细配置项请参考 [Swoole\Client::set](/client?id=配置) 配置选项
 
 ```php
-Swoole\Coroutine\Http2\Client->set(array $options): void
+Swoole\Coroutine\Http2\Client->set(array $settings): bool
 ```
 
 ### connect()
@@ -93,8 +93,10 @@ Swoole\Coroutine\Http2\Client->connect(): bool
 获取流状态。
 
 ```php
-Swoole\Coroutine\Http2\Client->stats([$key]): array|bool
+Swoole\Coroutine\Http2\Client->stats(string $key = ''): array|int
 ```
+
+不传参数时返回全部统计信息。`local_settings` 和 `remote_settings` 返回数组，`active_stream_num`、`current_stream_id` 和 `last_stream_id` 返回整数。
 
   * **示例**
 
@@ -153,12 +155,12 @@ Swoole\Coroutine\Http2\Client->send(Swoole\Http2\Request $request): int|false
 向服务器发送更多数据帧，可以多次调用write向同一个stream写入数据帧。
 
 ```php
-Swoole\Coroutine\Http2\Client->write(int $streamId, mixed $data, bool $end = false): bool
+Swoole\Coroutine\Http2\Client->write(int $stream_id, mixed $data, bool $end_stream = false): bool
 ```
 
   * **参数** 
 
-    * **`int $streamId`**
+    * **`int $stream_id`**
       * **功能**：流编号，由`send`方法返回
       * **默认值**：无
       * **其它值**：无
@@ -168,7 +170,7 @@ Swoole\Coroutine\Http2\Client->write(int $streamId, mixed $data, bool $end = fal
       * **默认值**：无
       * **其它值**：无
 
-    * **`bool $end`**
+    * **`bool $end_stream`**
       * **功能**：是否关闭流
       * **默认值**：`false`
       * **其它值**：`true`
@@ -210,13 +212,18 @@ run(function () {
 
 ### recv()
 
+?> `v6.3.0` 起，可用 `$resp->trailers` 单独读取响应末尾的 HEADERS，未收到尾部字段时为 `null`。原有 `$resp->headers` 仍包含合并后的字段。
+
+
 接收请求。
 
 !> 调用此方法时会产生[协程调度](/coroutine?id=协程调度)
 
 ```php
-Swoole\Coroutine\Http2\Client->recv(float $timeout): Swoole\Http2\Response;
+Swoole\Coroutine\Http2\Client->recv(float $timeout = 0): Swoole\Http2\Response|false
 ```
+
+超时或读取失败时返回 `false`。请在访问响应属性前先判断返回值。
 
   * **参数** 
 
@@ -239,7 +246,7 @@ var_dump($resp->set_cookie_headers); // 服务器端返回的原始COOKIE信息�
 var_dump($resp->data); // 服务器发送的响应包体
 ```
 
-!> Swoole版本 < [v4.0.4](/version/bc?id=_404) 时，`data`属性是`body`属性；Swoole版本 < [v4.0.3](/version/bc?id=_403) 时，`headers`和`cookies`为单数形式。
+!> Swoole版本 < [v4.0.4](/version/bc?id=v404) 时，`data`属性是`body`属性；Swoole版本 < [v4.0.3](/version/bc?id=v403) 时，`headers`和`cookies`为单数形式。
 
 ### read()
 
@@ -248,8 +255,10 @@ var_dump($resp->data); // 服务器发送的响应包体
 !> 调用此方法时会产生[协程调度](/coroutine?id=协程调度)
 
 ```php
-Swoole\Coroutine\Http2\Client->read(float $timeout): Swoole\Http2\Response;
+Swoole\Coroutine\Http2\Client->read(float $timeout = 0): Swoole\Http2\Response|false
 ```
+
+超时或读取失败时返回 `false`。请在访问响应属性前先判断返回值。
 
   * **参数** 
 
@@ -268,7 +277,7 @@ Swoole\Coroutine\Http2\Client->read(float $timeout): Swoole\Http2\Response;
 GOAWAY帧用于启动连接关闭或发出严重错误状态信号。
 
 ```php
-Swoole\Coroutine\Http2\Client->goaway(int $error_code = SWOOLE_HTTP2_ERROR_NO_ERROR, string $debug_data): bool
+Swoole\Coroutine\Http2\Client->goaway(int $error_code = SWOOLE_HTTP2_ERROR_NO_ERROR, string $debug_data = ''): bool
 ```
 
 ### ping()

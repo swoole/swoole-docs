@@ -1,16 +1,8 @@
-# 协程客户端 <!-- {docsify-ignore-all} -->
+# 协程客户端
 
-下列协程客户端是Swoole内置的类，其中标有 ⚠️ 标志的不推荐再继续使用，可以使用PHP原生的函数+[一键协程化](/runtime)。
+* [TCP/UDP](/coroutine_client/client) · [Socket](/coroutine_client/socket) · [HTTP/WebSocket](/coroutine_client/http_client) · [HTTP/2](/coroutine_client/http2_client) · [FastCGI 迁移](/coroutine_client/fastcgi) · [SSH2](/ssh2)
 
-* [TCP/UDP/UnixSocket客户端](coroutine_client/client.md)
-* [Socket客户端](coroutine_client/socket.md)
-* [HTTP/WebSocket客户端](coroutine_client/http_client.md)
-* [HTTP2客户端](coroutine_client/http2_client.md)
-* [PostgreSQL客户端](coroutine_client/postgresql.md)
-* [FastCGI客户端](coroutine_client/fastcgi.md)
-* ⚠️ [Redis客户端](coroutine_client/redis.md)
-* ⚠️ [MySQL客户端](coroutine_client/mysql.md)
-* [System](/coroutine/system)系统API
+`6.3` 中访问数据库请使用 [Runtime Hook](/runtime) 配合 `pdo_mysql`、`mysqli`、`pdo_pgsql` 或 `phpredis`。旧的协程 MySQL、PostgreSQL 和 Redis 客户端已移除。
 
 ## 超时规则
 

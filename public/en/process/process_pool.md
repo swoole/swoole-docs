@@ -22,7 +22,7 @@ $msg = 'Hello Swoole';
 $packet = pack('N', strlen($msg)) . $msg;
 ```
 ### UnixSocket
-When the second parameter of `Swoole\Process\Pool->__construct` is set to `SWOOLE_IPC_UNIXSOCK`, it means using [UnixSocket](/learn?id=什么是IPC), **strongly recommended for inter-process communication**.
+When the second parameter of `Swoole\Process\Pool->__construct` is set to `SWOOLE_IPC_UNIXSOCK`, it means using [UnixSocket](/learn?id=what-is-ipc), **strongly recommended for inter-process communication**.
 
 This method is relatively simple, just need to use the [Swoole\Process\Pool->sendMessage()](/process/process_pool?id=sendMessage) method and the [Message event](/process/process_pool?id=on) to complete inter-process communication.
 
@@ -33,9 +33,9 @@ Alternatively, after enabling 'coroutine mode', you can also obtain the `Swoole\
 
 Constant | Description
 ---|---
-SWOOLE_IPC_MSGQUEUE | System [message queue](/learn?id=What is IPC) communication
+SWOOLE_IPC_MSGQUEUE | System [message queue](/learn?id=what-is-ipc) communication
 SWOOLE_IPC_SOCKET | Socket communication
-SWOOLE_IPC_UNIXSOCK | [UnixSocket](/learn?id=What is IPC) communication (v4.4+)
+SWOOLE_IPC_UNIXSOCK | [UnixSocket](/learn?id=what-is-ipc) communication (v4.4+)
 ## Coroutine Support
 
 Support for coroutines has been added in version `v4.4.0`, please refer to [Swoole\Process\Pool::__construct](/process/process_pool?id=__construct) for more information.
@@ -71,7 +71,7 @@ $pool->start();
 Constructor method.
 
 ```php
-Swoole\Process\Pool::__construct(int $worker_num, int $ipc_type = SWOOLE_IPC_NONE, int $msgqueue_key = 0, bool $enable_coroutine = false);
+Swoole\Process\Pool->__construct(int $worker_num, int $ipc_type = SWOOLE_IPC_NONE, int $msgqueue_key = 0, bool $enable_coroutine = false)
 ```
 
 * **Parameters**
@@ -89,7 +89,7 @@ Swoole\Process\Pool::__construct(int $worker_num, int $ipc_type = SWOOLE_IPC_NON
     !> -When set to `SWOOLE_IPC_NONE`, `onWorkerStart` callback must be set, and a looping logic must be implemented in `onWorkerStart`. When the `onWorkerStart` function exits, the worker process will immediately exit, and it will be restarted by the `Manager` process afterwards.  
     -Setting to `SWOOLE_IPC_MSGQUEUE` indicates using system message queue communication, where `$msgqueue_key` can be set to specify the message queue `KEY`. If the message queue `KEY` is not set, a private queue will be requested.  
     -Setting to `SWOOLE_IPC_SOCKET` indicates using `Socket` for communication, requiring the use of the [listen](/process/process_pool?id=listen) method to specify the listening address and port.  
-    -Setting to `SWOOLE_IPC_UNIXSOCK` indicates using [unixSocket](/learn?id=What_is_IPC) for communication, which is used in coroutine mode. **It is strongly recommended to use this method for inter-process communication**, see usage details below.  
+    -Setting to `SWOOLE_IPC_UNIXSOCK` indicates using [unixSocket](/learn?id=what-is-ipc) for communication, which is used in coroutine mode. **It is strongly recommended to use this method for inter-process communication**, see usage details below.
     -When using a non-`SWOOLE_IPC_NONE` setting, `onMessage` callback must be set, and `onWorkerStart` becomes optional.
 
   * **`int $msgqueue_key`**
@@ -119,7 +119,7 @@ $pool->on('workerStart', function (Swoole\Process\Pool $pool, int $workerId) {
 $pool->start();
 ```
 
-When coroutines are enabled, Swoole will prohibit setting the `onMessage` event callback. If inter-process communication is needed, set the second parameter to `SWOOLE_IPC_UNIXSOCK` to use [unixSocket](/learn?id=What_is_IPC) for communication. Then use `$pool->getProcess()->exportSocket()` to export the [Swoole\Coroutine\Socket](/coroutine_client/socket) object for implementing communication between `Worker` processes. Example:
+When coroutines are enabled, Swoole will prohibit setting the `onMessage` event callback. If inter-process communication is needed, set the second parameter to `SWOOLE_IPC_UNIXSOCK` to use [unixSocket](/learn?id=what-is-ipc) for communication. Then use `$pool->getProcess()->exportSocket()` to export the [Swoole\Coroutine\Socket](/coroutine_client/socket) object for implementing communication between `Worker` processes. Example:
 
 ```php
 $pool = new Swoole\Process\Pool(2, SWOOLE_IPC_UNIXSOCK, 0, true);
@@ -179,17 +179,17 @@ max_package_size|int|Restricts the maximum amount of data the process can receiv
 Set the callback function for the process pool.
 
 ```php
-Swoole\Process\Pool->on(string $event, callable $function): bool;
+Swoole\Process\Pool->on(string $name, callable $callback): bool
 ```
 
 * **Parameters** 
 
-  * **`string $event`**
+  * **`string $name`**
     * **Description**：Specify the event
     * **Default value**：None
     * **Other values**：None
 
-  * **`callable $function`**
+  * **`callable $callback`**
     * **Description**：Callback function
     * **Default value**：None
     * **Other values**：None
@@ -347,7 +347,7 @@ Swoole\Process\Pool->sendMessage(string $data, int $dst_worker_id): bool
 
   * **`int $dst_worker_id`**
     * **Function**: Target process ID
-    * **Default Value**: `0`
+    * **Default Value**: `required`
     * **Other Values**: None
 
 * **Return Value**
@@ -402,8 +402,10 @@ $pool->start();
 Start the worker process.
 
 ```php
-Swoole\Process\Pool->start(): bool
+Swoole\Process\Pool->start(): null|false
 ```
+
+Blocks in the manager after startup. Returns `null` after normal shutdown or `false` on startup failure.
 
 !> If started successfully, the current process enters the `wait` state to manage the worker processes;  
 If start fails, it returns `false`, and you can get the error code using `swoole_errno`.
@@ -472,7 +474,7 @@ $pool->on("WorkerStart", function ($pool, $workerId) {
 Remove the current process socket from the event loop. This function only works after starting the coroutine.
 
 ```php
-Swoole\Process\Pool->stop(): bool
+Swoole\Process\Pool->stop(): void
 ```
 ### shutdown()
 
@@ -488,14 +490,16 @@ Get the current working process object. Returns a [Swoole\Process](/process/proc
 !> Available in Swoole version >= `v4.2.0`
 
 ```php
-Swoole\Process\Pool->getProcess(int $worker_id): Swoole\Process
+Swoole\Process\Pool->getProcess(int $work_id = -1): Swoole\Process|false
 ```
+
+Pass `-1` for the current worker. Returns `false` on failure.
 
 * **Parameters**
 
-  * **`int $worker_id`**
+  * **`int $work_id`**
     * **Functionality**: Specify the `worker` to get the process for【Optional parameter, default is the current `worker`】
-    * **Default value**: None
+    * **Default value**: `-1`
     * **Other values**: None
 
 !> Must be called after `start`, in the `onWorkerStart` of the working process or other callback functions;  

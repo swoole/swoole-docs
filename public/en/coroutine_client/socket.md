@@ -52,7 +52,7 @@ Error Code
 Constructor method. Constructs a `Coroutine\Socket` object.
 
 ```php
-Swoole\Coroutine\Socket::__construct(int $domain, int $type, int $protocol);
+Swoole\Coroutine\Socket->__construct(int $domain, int $type, int $protocol = IPPROTO_IP)
 ```
 
 !> For details, refer to the `man socket` documentation.
@@ -85,7 +85,7 @@ This method is equivalent to the `socket_get_option` function of the `sockets` e
 !> Swoole version >= v4.3.2
 
 ```php
-Swoole\Coroutine\Socket->getOption(int $level, int $optname): mixed
+Swoole\Coroutine\Socket->getOption(int $level, int $opt_name): mixed
 ```
 
   * **Parameters**
@@ -98,7 +98,7 @@ Swoole\Coroutine\Socket->getOption(int $level, int $optname): mixed
       !> For example, to retrieve an option at the socket level, the `level` parameter will use `SOL_SOCKET`.  
       Other levels can be used by specifying the protocol number for that level, such as `TCP`. Protocol numbers can be found using the [getprotobyname](https://www.php.net/manual/en/function.getprotobyname.php) function.
 
-    * **`int $optname`**
+    * **`int $opt_name`**
       * **Function** : Available socket options are the same as those in the [socket_get_option()](https://www.php.net/manual/en/function.socket-get-option.php) function.
       * **Default Value** : None
       * **Other Values** : None
@@ -111,7 +111,7 @@ Set configuration.
 !> Swoole version >= v4.3.2
 
 ```php
-Swoole\Coroutine\Socket->setOption(int $level, int $optname, mixed $optval): bool
+Swoole\Coroutine\Socket->setOption(int $level, int $opt_name, mixed $opt_value): bool
 ```
 
   * **Parameters**
@@ -124,12 +124,12 @@ Swoole\Coroutine\Socket->setOption(int $level, int $optname, mixed $optval): boo
       !> For example, to retrieve options at the socket level, the `level` parameter will use `SOL_SOCKET`.  
       Other levels can be used by specifying the protocol number of that level, such as `TCP`. You can use the [getprotobyname](https://www.php.net/manual/en/function.getprotobyname.php) function to find the protocol number.
 
-    * **`int $optname`**
+    * **`int $opt_name`**
       * **Description**: Available socket options are the same as those of the [socket_get_option()](https://www.php.net/manual/en/function.socket-get-option.php) function.
       * **Default**: None
       * **Other values**: None
 
-    * **`int $optval`**
+    * **`int $opt_value`**
       * **Description**: Value of the option 【It can be `int`, `bool`, `string`, `array` based on `level` and `optname`.】
       * **Default**: None
       * **Other values**: None
@@ -208,14 +208,14 @@ Listen on a `Socket`.
 !> This method does not involve any `IO` operations and does not cause coroutine switches.
 
 ```php
-Swoole\Coroutine\Socket->listen(int $backlog = 0): bool
+Swoole\Coroutine\Socket->listen(int $backlog = 512): bool
 ```
 
   * **Parameters** 
 
     * **`int $backlog`**
-      * **Function**: Length of the listen queue【Default is `0`, asynchronous `IO` is implemented using `epoll` at the system level, so the significance of `backlog` is not high】
-      * **Default**: `0`
+      * **Purpose** — Queue length for pending connections, subject to the system limit
+      * **Default**: `512`
       * **Other values**: N/A
 
       !> If there is blocking or time-consuming logic in the application, and `accept` does not accept connections in time, newly created connections will accumulate in the `backlog` listen queue. If the backlog length is exceeded, the service will reject new connections.
@@ -238,12 +238,12 @@ Swoole\Coroutine\Socket->listen(int $backlog = 0): bool
 
 Accept the connection initiated by the client.
 
-Calling this method will immediately suspend the current coroutine, join the [EventLoop](/learn?id=what-is-an-event-loop) to listen for readable events. When a connection comes in through the `Socket`, the coroutine will be automatically awakened, and the `Socket` object corresponding to the client connection will be returned.
+Calling this method will immediately suspend the current coroutine, join the [EventLoop](/learn?id=what-is-eventloop) to listen for readable events. When a connection comes in through the `Socket`, the coroutine will be automatically awakened, and the `Socket` object corresponding to the client connection will be returned.
 
 !> This method must be used after using the `listen` method and is suitable for the `Server` side.
 
 ```php
-Swoole\Coroutine\Socket->accept(float $timeout = 0): Coroutine\Socket|false;
+Swoole\Coroutine\Socket->accept(float $timeout = 0): Swoole\Coroutine\Socket|false
 ```
 
   * **Parameters**
@@ -365,7 +365,7 @@ Send data to the other end. Unlike the `send` method, `sendAll` will try to send
 !> Swoole version >= v4.3.0
 
 ```php
-Swoole\Coroutine\Socket->sendAll(string $data, float $timeout = 0) : int | false;
+Swoole\Coroutine\Socket->sendAll(string $data, float $timeout = 0): int|false
 ```
 
   * **Parameters**
@@ -387,26 +387,48 @@ Swoole\Coroutine\Socket->sendAll(string $data, float $timeout = 0) : int | false
     * Returns `false` on sending failure and sets the `errCode` property.
 ### peek()
 
-Peek at the data in the read buffer, equivalent to `recv(length, MSG_PEEK)` in system calls.
-
-In PHP:
+Inspect up to `$length` bytes without consuming them. The next `recv()` can read the same bytes.
 
 ```php
-Swoole\Coroutine\Socket->peek(int $length = 65535): string|false
+Swoole\Coroutine\Socket->peek(int $length = 65536, float $timeout = 0, int $flags = 0): string|false
 ```
 
-* **Parameters**
+`v6.3.0` added `$timeout` in seconds and `$flags`. Zero uses the current read timeout. The coroutine may suspend while waiting. Where supported, pass `MSG_DONTWAIT` for an immediate attempt. Failure returns `false` and sets `errCode`. An empty string on a stream indicates EOF.
 
-  * **`int $length`**
-    * **Description**: Specify the size of memory used to copy the peeked data (note: memory will be allocated here, overly large length may lead to memory exhaustion)
-    * **Unit**: bytes
-    * **Default**: None
-    * **Other values**: None
+### export()
 
-* **Return Value**
+?> Swoole >= `v6.3.0`
 
-  * Data if peek is successful
-  * `false` if peek fails, and set `errCode` attribute
+```php
+Swoole\Coroutine\Socket->export(): resource|false
+```
+
+Export a PHP stream or return `false` on failure. Each call duplicates the descriptor. Close the stream with `fclose()` and the socket with `close()`. Both refer to one connection, so `shutdown()` affects both. Avoid competing reads or attempting to transfer an existing TLS session this way.
+
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    $listener = new Swoole\Coroutine\Socket(AF_INET, SOCK_STREAM, 0);
+    $listener->bind('127.0.0.1', 0);
+    $listener->listen();
+    $client = new Swoole\Coroutine\Socket(AF_INET, SOCK_STREAM, 0);
+    $client->connect('127.0.0.1', $listener->getsockname()['port']);
+    $peer = $listener->accept();
+    $listener->close();
+    $peer->sendAll('ping');
+    echo $client->peek(4, 1.0), PHP_EOL;
+    $stream = $client->export();
+    $client->close();
+    if ($stream !== false) {
+        echo fread($stream, 4), PHP_EOL;
+        fclose($stream);
+    }
+    $peer->close();
+});
+```
+
+Both reads print `ping`.
+
 ### recv()
 
 Receiving data.
@@ -414,7 +436,7 @@ Receiving data.
 !> The `recv` method suspends the current coroutine immediately, listens for read events, waits for the peer to send data, triggers the read event, performs the `recv` system call to retrieve the data from the socket buffer, and wakes up the coroutine.
 
 ```php
-Swoole\Coroutine\Socket->recv(int $length = 65535, float $timeout = 0): string|false
+Swoole\Coroutine\Socket->recv(int $length = 65536, float $timeout = 0): string|false
 ```
 
   * **Parameters** 
@@ -422,7 +444,7 @@ Swoole\Coroutine\Socket->recv(int $length = 65535, float $timeout = 0): string|f
     * **`int $length`**
       * **Function**: Specifies the size of memory used for receiving data (note: memory will be allocated here, too large a length may lead to memory exhaustion)
       * **Unit**: bytes
-      * **Default Value**: N/A
+      * **Default Value**: `65536`
       * **Other Values**: N/A
 
     * **`float $timeout`**
@@ -448,7 +470,7 @@ Receives data. Different from `recv`, `recvAll` will try to receive the full len
 !> Swoole version >= v4.3.0
 
 ```php
-Swoole\Coroutine\Socket->recvAll(int $length = 65535, float $timeout = 0): string|false
+Swoole\Coroutine\Socket->recvAll(int $length = 65536, float $timeout = 0): false|string
 ```
 
   * **Parameters**
@@ -456,7 +478,7 @@ Swoole\Coroutine\Socket->recvAll(int $length = 65535, float $timeout = 0): strin
     * **`int $length`**
       * **Function**: Expected size of data to receive (note: memory is allocated here, excessively large lengths may lead to memory exhaustion)
       * **Unit of Value**: bytes
-      * **Default Value**: None
+      * **Default Value**: `65536`
       * **Other Values**: None
 
     * **`float $timeout`**
@@ -479,7 +501,7 @@ Receive data in segments.
 !> Swoole version >= v4.5.7
 
 ```php
-Swoole\Coroutine\Socket->readVector(array $io_vector, float $timeout = 0): array|false
+Swoole\Coroutine\Socket->readVector(array $io_vector, float $timeout = 0): false|array
 ```
 
   * **Parameters** 
@@ -499,7 +521,7 @@ Swoole\Coroutine\Socket->readVector(array $io_vector, float $timeout = 0): array
   * **Return Value**
 
     * Segmented data received successfully
-    * Returns an empty array on receive failure, and sets the `errCode` attribute
+    * Returns an empty array at EOF with no data, or `false` on error with `errCode` set
     * Indicates a timeout with error code `ETIMEDOUT`
 
   * **Example** 
@@ -519,7 +541,7 @@ Receive data in segments.
 !> Swoole version >= v4.5.7
 
 ```php
-Swoole\Coroutine\Socket->readVectorAll(array $io_vector, float $timeout = 0): array|false
+Swoole\Coroutine\Socket->readVectorAll(array $io_vector, float $timeout = 0): false|array
 ```
 
   * **Parameters** 
@@ -539,7 +561,7 @@ Swoole\Coroutine\Socket->readVectorAll(array $io_vector, float $timeout = 0): ar
   * **Return Value**
 
     * If successful, it returns segmented data.
-    * If failed to receive, it returns an empty array and sets the `errCode` property.
+    * Returns an empty array at EOF with no data, or `false` on error with `errCode` set
     * If timeout occurs, the error code is `ETIMEDOUT`.
 ### writeVector()
 
@@ -550,7 +572,7 @@ Send data in segments.
 !> Swoole version >= v4.5.7
 
 ```php
-Swoole\Coroutine\Socket->writeVector(array $io_vector, float $timeout = 0): int|false
+Swoole\Coroutine\Socket->writeVector(array $io_vector, float $timeout = 0): false|int
 ```
 
   * **Parameters** 
@@ -588,7 +610,7 @@ Send data to the peer. Different from the `writeVector` method, `writeVectorAll`
 !> Swoole version >= v4.5.7
 
 ```php
-Swoole\Coroutine\Socket->writeVectorAll(array $io_vector, float $timeout = 0): int|false
+Swoole\Coroutine\Socket->writeVectorAll(array $io_vector, float $timeout = 0): false|int
 ```
 
   * **Parameters**
@@ -624,7 +646,7 @@ For a Socket object with a protocol set via the `setProtocol` method, you can ca
 !> Swoole version >= v4.4.0
 
 ```php
-Swoole\Coroutine\Socket->recvPacket(float $timeout = 0): string|false
+Swoole\Coroutine\Socket->recvPacket(float $timeout = 0): false|string
 ```
 
   * **Parameters** 
@@ -644,14 +666,14 @@ Swoole\Coroutine\Socket->recvPacket(float $timeout = 0): string|false
 Used to solve compatibility issues with [socket_read](https://www.php.net/manual/en/function.socket-read.php)
 
 ```php
-Swoole\Coroutine\Socket->recvLine(int $length = 65535, float $timeout = 0): string|false
+Swoole\Coroutine\Socket->recvLine(int $length = 65536, float $timeout = 0): string|false
 ```
 ### recvWithBuffer()
 
 Used to solve the problem of generating a large number of system calls when receiving byte by byte with `recv(1)`
 
 ```php
-Swoole\Coroutine\Socket->recvWithBuffer(int $length = 65535, float $timeout = 0): string|false
+Swoole\Coroutine\Socket->recvWithBuffer(int $length = 65536, float $timeout = 0): string|false
 ```
 ### recvfrom()
 
@@ -660,12 +682,12 @@ Receive data and set the address and port of the source host. Used for `SOCK_DGR
 !> This method will cause [coroutine scheduling](/coroutine?id=coroutine-scheduling), the underlying will suspend the current coroutine immediately and listen for readable events. When a readable event is triggered, the data is received and the `recvfrom` system call is executed to obtain the data packet.
 
 ```php
-Swoole\Coroutine\Socket->recvfrom(array &$peer, float $timeout = 0): string|false
+Swoole\Coroutine\Socket->recvfrom(mixed &$peername, float $timeout = 0): string|false
 ```
 
 * **Parameters**
 
-    * **`array $peer`**
+    * **`array $peername`**
         * **Function**: The address and port of the peer, reference type. 【Set to an array containing `address` and `port` when the function returns successfully】
         * **Default Value**: None
         * **Other Values**: None
@@ -678,8 +700,8 @@ Swoole\Coroutine\Socket->recvfrom(array &$peer, float $timeout = 0): string|fals
 
 * **Return Value**
 
-    * If data is successfully received, return the data content and set `$peer` as an array
-    * If failed, return `false`, set the `errCode` property, and do not modify the content of `$peer`
+    * If data is successfully received, return the data content and set `$peername` as an array
+    * If failed, return `false`, set the `errCode` property, and do not modify the content of `$peername`
 
 * **Example**
 
@@ -705,12 +727,12 @@ Send data to the specified address and port. Used for `SOCK_DGRAM` type of `sock
 !> This method does not have coroutine scheduling, the underlying method will immediately call `sendto` to send data to the target host. This method does not monitor for write availability. `sendto` may return `false` due to a full buffer, so you need to handle it yourself or use the `send` method.
 
 ```php
-Swoole\Coroutine\Socket->sendto(string $address, int $port, string $data): int|false
+Swoole\Coroutine\Socket->sendto(string $addr, int $port, string $data): int|false
 ```
 
   * **Parameters** 
 
-    * **`string $address`**
+    * **`string $addr`**
       * **Description**：IP address of the target host or unixSocket path【`sendto` does not support domain names. When using `AF_INET` or `AF_INET6`, a valid IP address must be passed, otherwise, the send will fail】
       * **Default**：N/A
       * **Other values**：N/A
@@ -743,7 +765,7 @@ Obtain the address and port information of the socket.
 !> This method has no coroutine scheduling overhead.
 
 ```php
-Swoole\Coroutine\Socket->getsockname(): array|false
+Swoole\Coroutine\Socket->getsockname(): false|array
 ```
 
   * **Return Value**
@@ -757,13 +779,53 @@ Obtain the peer address and port information of a `socket`, only for `SOCK_STREA
 ?> This method has no [coroutine scheduling](/coroutine?id=coroutine-scheduling) overhead.
 
 ```php
-Swoole\Coroutine\Socket->getpeername(): array|false
+Swoole\Coroutine\Socket->getpeername(): false|array
 ```
 
   * **Return Value** 
 
     * Returns an array containing `address` and `port` upon successful call
     * Returns `false` upon failure, with `errCode` property set
+### getBoundCid()
+
+```php
+Swoole\Coroutine\Socket->getBoundCid(int $event): int
+```
+
+Pass `SWOOLE_EVENT_READ` or `SWOOLE_EVENT_WRITE` to query the ID of the coroutine waiting for that event.
+
+### cancel()
+
+```php
+Swoole\Coroutine\Socket->cancel(int $event = SWOOLE_EVENT_READ): bool
+```
+
+Cancel a pending read or write. The default is a read. Returns `true` on success or `false` on failure. The socket remains usable.
+
+### shutdown()
+
+```php
+Swoole\Coroutine\Socket->shutdown(int $how = 2): bool
+```
+
+Shut down reads (`0`), writes (`1`), or both (`2`). Returns whether the operation succeeded. Call `close()` to release the descriptor.
+
+### sslHandshake()
+
+```php
+Swoole\Coroutine\Socket->sslHandshake(): bool
+```
+
+Perform a TLS handshake on an OpenSSL-enabled build. Returns `true` on success or `false` on failure.
+
+### sendFile()
+
+```php
+Swoole\Coroutine\Socket->sendFile(string $file, int $offset = 0, int $length = 0): bool
+```
+
+Send a file from byte `$offset`. A `$length` of `0` sends to EOF. Returns `true` on success or `false` on failure.
+
 ### close()
 
 Close the `Socket`.
@@ -785,549 +847,38 @@ Returns whether the `Socket` is closed.
 ```php
 Swoole\Coroutine\Socket->isClosed(): bool
 ```
-## Constants
-
-Equivalent to constants provided by the `sockets` extension, and will not conflict with the `sockets` extension.
-
-!> Values may vary on different systems. The following code is for illustration purposes only, please do not use these values.
+### import()
 
 ```php
-define ('AF_UNIX', 1);
-define ('AF_INET', 2);
-
-/**
- * Only available if compiled with IPv6 support.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('AF_INET6', 10);
-define ('SOCK_STREAM', 1);
-define ('SOCK_DGRAM', 2);
-define ('SOCK_RAW', 3);
-define ('SOCK_SEQPACKET', 5);
-define ('SOCK_RDM', 4);
-define ('MSG_OOB', 1);
-define ('MSG_WAITALL', 256);
-define ('MSG_CTRUNC', 8);
-define ('MSG_TRUNC', 32);
-define ('MSG_PEEK', 2);
-define ('MSG_DONTROUTE', 4);
-
-/**
- * Not available on Windows platforms.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('MSG_EOR', 128);
-
-/**
- * Not available on Windows platforms.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('MSG_EOF', 512);
-define ('MSG_CONFIRM', 2048);
-define ('MSG_ERRQUEUE', 8192);
-define ('MSG_NOSIGNAL', 16384);
-define ('MSG_DONTWAIT', 64);
-define ('MSG_MORE', 32768);
-define ('MSG_WAITFORONE', 65536);
-define ('MSG_CMSG_CLOEXEC', 1073741824);
-define ('SO_DEBUG', 1);
-define ('SO_REUSEADDR', 2);
-
-/**
- * This constant is only available in PHP 5.4.10 or later on platforms that
- * support the <b>SO_REUSEPORT</b> socket option: this
- * includes Mac OS X and FreeBSD, but does not include Linux or Windows.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SO_REUSEPORT', 15);
-define ('SO_KEEPALIVE', 9);
-define ('SO_DONTROUTE', 5);
-define ('SO_LINGER', 13);
-define ('SO_BROADCAST', 6);
-define ('SO_OOBINLINE', 10);
-define ('SO_SNDBUF', 7);
-define ('SO_RCVBUF', 8);
-define ('SO_SNDLOWAT', 19);
-define ('SO_RCVLOWAT', 18);
-define ('SO_SNDTIMEO', 21);
-define ('SO_RCVTIMEO', 20);
-define ('SO_TYPE', 3);
-define ('SO_ERROR', 4);
-define ('SO_BINDTODEVICE', 25);
-define ('SOL_SOCKET', 1);
-define ('SOMAXCONN', 128);
-
-/**
- * Used to disable Nagle TCP algorithm.
- * Added in PHP 5.2.7.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('TCP_NODELAY', 1);
-define ('PHP_NORMAL_READ', 1);
-define ('PHP_BINARY_READ', 2);
-define ('MCAST_JOIN_GROUP', 42);
-define ('MCAST_LEAVE_GROUP', 45);
-define ('MCAST_BLOCK_SOURCE', 43);
-define ('MCAST_UNBLOCK_SOURCE', 44);
-define ('MCAST_JOIN_SOURCE_GROUP', 46);
-define ('MCAST_LEAVE_SOURCE_GROUP', 47);
-define ('IP_MULTICAST_IF', 32);
-define ('IP_MULTICAST_TTL', 33);
-define ('IP_MULTICAST_LOOP', 34);
-define ('IPV6_MULTICAST_IF', 17);
-define ('IPV6_MULTICAST_HOPS', 18);
-define ('IPV6_MULTICAST_LOOP', 19);
-define ('IPV6_V6ONLY', 27);
-
-/**
- * Operation not permitted.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EPERM', 1);
-
-/**
- * No such file or directory.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOENT', 2);
-
-/**
- * Interrupted system call.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EINTR', 4);
-
-/**
- * I/O error.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EIO', 5);
-
-/**
- * No such device or address.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENXIO', 6);
-
-/**
- * Arg list too long.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_E2BIG', 7);
-
-/**
- * Bad file number.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EBADF', 9);
-
-/**
- * Try again.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EAGAIN', 11);
-
-/**
- * Out of memory.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOMEM', 12);
-
-/**
- * Permission denied.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EACCES', 13);
-
-/**
- * Bad address.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EFAULT', 14);
-
-/**
- * Block device required.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOTBLK', 15);
-
-/**
- * Device or resource busy.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EBUSY', 16);
-
-/**
- * File exists.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EEXIST', 17);
-
-/**
- * Cross-device link.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EXDEV', 18);
-
-/**
- * No such device.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENODEV', 19);
-
-/**
- * Not a directory.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOTDIR', 20);
-
-/**
- * Is a directory.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EISDIR', 21);
-
-/**
- * Invalid argument.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EINVAL', 22);
-
-/**
- * File table overflow.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENFILE', 23);
-
-/**
- * Too many open files.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EMFILE', 24);
-
-/**
- * Not a typewriter.
+Swoole\Coroutine\Socket::import($stream): Swoole\Coroutine\Socket|false
 ```
-* @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOTTY', 25);
 
-/**
- * No space left on device.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOSPC', 28);
+Import a PHP socket stream resource. Returns a `Socket` with a separate descriptor, or `false` on failure. Drain any unread data buffered by the PHP stream before importing it.
 
-/**
- * Illegal seek.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ESPIPE', 29);
+Import disables read buffering on the original stream. Both handles can be closed independently but share a receive queue. Read from one handle only. See [export()](/coroutine_client/socket?id=export) for the reverse operation.
 
-/**
- * Read-only file system.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EROFS', 30);
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    [$reader, $writer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+    $socket = Swoole\Coroutine\Socket::import($reader);
+    fclose($reader);
+    if ($socket !== false) {
+        fwrite($writer, 'hello');
+        echo $socket->recvAll(5, 1.0), PHP_EOL;
+        $socket->close();
+    }
+    fclose($writer);
+});
+```
 
-/**
- * Too many links.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EMLINK', 31);
+## Constants
 
-/**
- * Broken pipe.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EPIPE', 32);
+Constant values vary by platform. Refer to the names and avoid redefining them.
 
-/**
- * File name too long.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENAMETOOLONG', 36);
-
-/**
- * No record locks available.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOLCK', 37);
-
-/**
- * Function not implemented.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOSYS', 38);
-
-/**
- * Directory not empty.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOTEMPTY', 39);
-
-/**
- * Too many symbolic links encountered.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ELOOP', 40);
-
-/**
- * Operation would block.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EWOULDBLOCK', 11);
-
-/**
- * No message of desired type.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOMSG', 42);
-
-/**
- * Identifier removed.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EIDRM', 43);
-
-/**
- * Channel number out of range.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ECHRNG', 44);
-
-/**
- * Level 2 not synchronized.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EL2NSYNC', 45);
-
-/**
- * Level 3 halted.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EL3HLT', 46);
-
-/**
- * Level 3 reset.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EL3RST', 47);
-
-/**
- * Link number out of range.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ELNRNG', 48);
-
-/**
- * Protocol driver not attached.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EUNATCH', 49);
-
-/**
- * No CSI structure available.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOCSI', 50);
-
-/**
- * Level 2 halted.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EL2HLT', 51);
-
-/**
- * Invalid exchange.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EBADE', 52);
-
-/**
- * Invalid request descriptor.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EBADR', 53);
-
-/**
- * Exchange full.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EXFULL', 54);
-
-/**
- * No anode.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOANO', 55);
-
-/**
- * Invalid request code.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EBADRQC', 56);
-
-/**
- * Invalid slot.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EBADSLT', 57);
-
-/**
- * Device not a stream.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOSTR', 60);
-
-/**
- * No data available.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENODATA', 61);
-
-/**
- * Timer expired.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ETIME', 62);
-
-/**
- * Out of streams resources.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOSR', 63);
-
-/**
- * Machine is not on the network.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENONET', 64);
-
-/**
- * Object is remote.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EREMOTE', 66);
-
-/**
- * Link has been severed.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOLINK', 67);
-
-/**
- * Advertise error.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EADV', 68);
-
-/**
- * Srmount error.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ESRMNT', 69);
-
-/**
- * Communication error on send.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ECOMM', 70);
-
-/**
- * Protocol error.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EPROTO', 71);
-
-/**
- * Multihop attempted.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EMULTIHOP', 72);
-
-/**
- * Not a data message.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EBADMSG', 74);
-
-/**
- * Name not unique on network.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOTUNIQ', 76);
-
-/**
- * File descriptor in bad state.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EBADFD', 77);
-
-/**
- * Remote address changed.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EREMCHG', 78);
-
-/**
- * Interrupted system call should be restarted.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ERESTART', 85);
-
-/**
- * Streams pipe error.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-SOCKET_ESTRPIPE is defined as 86.
-
-SOCKET_EUSERS: Too many users. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_ENOTSOCK: Socket operation on non-socket. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_EDESTADDRREQ: Destination address required. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_EMSGSIZE: Message too long. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_EPROTOTYPE: Protocol wrong type for socket. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_ENOPROTOOPT is defined as 92.  
-SOCKET_EPROTONOSUPPORT: Protocol not supported. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_ESOCKTNOSUPPORT: Socket type not supported. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_EOPNOTSUPP: Operation not supported on transport endpoint. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_EPFNOSUPPORT: Protocol family not supported. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_EAFNOSUPPORT: Address family not supported by protocol. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_EADDRINUSE is defined as 98.  
-SOCKET_EADDRNOTAVAIL: Cannot assign requested address. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_ENETDOWN: Network is down. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_ENETUNREACH: Network is unreachable. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_ENETRESET: Network dropped connection because of reset. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_ECONNABORTED: Software caused connection abort. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_ECONNRESET: Connection reset by peer. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_ENOBUFS: No buffer space available. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_EISCONN: Transport endpoint is already connected. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_ENOTCONN: Transport endpoint is not connected. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_ESHUTDOWN: Cannot send after transport endpoint shutdown. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_ETOOMANYREFS: Too many references: cannot splice. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_ETIMEDOUT: Connection timed out. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_ECONNREFUSED: Connection refused. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_EHOSTDOWN: Host is down. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_EHOSTUNREACH: No route to host. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_EALREADY: Operation already in progress. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_EINPROGRESS: Operation now in progress. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_EISNAM: Is a named type file. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_EREMOTEIO: Remote I/O error. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_EDQUOT: Quota exceeded. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_ENOMEDIUM: No medium found. [Source](http://php.net/manual/en/sockets.constants.php)  
-SOCKET_EMEDIUMTYPE: Wrong medium type. [Source](http://php.net/manual/en/sockets.constants.php)  
-
-IPPROTO_IP is defined as 0.  
-IPPROTO_IPV6 is defined as 41.  
-SOL_TCP is defined as 6.  
-SOL_UDP is defined as 17.  
-IPV6_UNICAST_HOPS is defined as 16.  
-IPV6_RECVPKTINFO is defined as 49.  
-IPV6_PKTINFO is defined as 50.  
-IPV6_RECVHOPLIMIT is defined as 51.  
-IPV6_HOPLIMIT is defined as 52.  
-IPV6_RECVTCLASS is defined as 66.  
-IPV6_TCLASS is defined as 67.  
-SCM_RIGHTS is defined as 1.  
-SCM_CREDENTIALS is defined as 2.  
-SO_PASSCRED is defined as 16.  
+Purpose | Examples
+---|---
+Address family | `AF_INET`, `AF_INET6`, `AF_UNIX`
+Socket type | `SOCK_STREAM`, `SOCK_DGRAM`
+Protocol | `IPPROTO_IP`, `IPPROTO_TCP`, `IPPROTO_UDP`
+Socket options | `SOL_SOCKET`, `SO_REUSEADDR`, `SO_KEEPALIVE`

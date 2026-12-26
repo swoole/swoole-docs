@@ -43,7 +43,7 @@ echo 'Parent #' . getmypid() . ' exit' . PHP_EOL;
 ## Attributes
 ### pipe
 
-File descriptor of [unixSocket](/learn?id=什么是IPC).
+File descriptor of [unixSocket](/learn?id=what-is-ipc).
 
 ```php
 public int $pipe;
@@ -88,23 +88,23 @@ Swoole\Process::PIPE_WRITE | Close the write socket
 Constructor method.
 
 ```php
-Swoole\Process->__construct(callable $function, bool $redirect_stdin_stdout = false, int $pipe_type = SOCK_DGRAM, bool $enable_coroutine = false)
+Swoole\Process->__construct(callable $callback, bool $redirect_stdin_and_stdout = false, int $pipe_type = SOCK_DGRAM, bool $enable_coroutine = false)
 ```
 
 * **Parameters**
 
-  * **`callable $function`**
+  * **`callable $callback`**
     * **Description**: The function to execute after the child process is created. (The function will be automatically saved to the object's `callback` property.) Note that this property is private to the class.
     * **Default Value**: None
     * **Other Values**: None
 
-  * **`bool $redirect_stdin_stdout`**
+  * **`bool $redirect_stdin_and_stdout`**
     * **Description**: Redirect the standard input and output of the child process. (When this option is enabled, output within the child process will not be printed to the screen but will be written to the main process pipe. Reading keyboard input will involve reading data from the pipe. Default is blocking read. Refer to the [exec()](/process/process?id=exec) method for more details.)
     * **Default Value**: None
     * **Other Values**: None
 
   * **`int $pipe_type`**
-    * **Description**: Type of [unixSocket](/learn?id=What_is_IPC). (If `$redirect_stdin_stdout` is enabled, this option will ignore user parameters and force `SOCK_STREAM`. If there is no inter-process communication within the child process, it can be set to `0`.)
+    * **Description**: Type of [unixSocket](/learn?id=what-is-ipc). (If `$redirect_stdin_and_stdout` is enabled, this option will ignore user parameters and force `SOCK_STREAM`. If there is no inter-process communication within the child process, it can be set to `0`.)
     * **Default Value**: `SOCK_DGRAM`
     * **Other Values**: `0`, `SOCK_STREAM`
 
@@ -114,19 +114,19 @@ Swoole\Process->__construct(callable $function, bool $redirect_stdin_stdout = fa
     * **Other Values**: `true`
     * **Version Impact**: Swoole version >= v4.3.0
 
-* **[unixSocket](/learn?id=What_is_IPC) Types**
+* **[unixSocket](/learn?id=what-is-ipc) Types**
 
 UnixSocket Type | Description
 ---|---
 0 | Do not create
-1 | Create a unixSocket of type [SOCK_STREAM](/learn?id=What_is_IPC)
-2 | Create a unixSocket of type [SOCK_DGRAM](/learn?id=What_is_IPC)
+1 | Create a unixSocket of type [SOCK_STREAM](/learn?id=what-is-ipc)
+2 | Create a unixSocket of type [SOCK_DGRAM](/learn?id=what-is-ipc)
 ### useQueue()
 
 Using message queues for inter-process communication.
 
 ```php
-Swoole\Process->useQueue(int $key = 0, int $mode = SWOOLE_MSGQUEUE_BALANCE, int $capacity = -1): bool
+Swoole\Process->useQueue(int $key = 0, int $mode = 2, int $capacity = -1): bool
 ```
 
 * **Parameters** 
@@ -245,7 +245,7 @@ Swoole\Process->setTimeout(float $seconds): bool
 Set whether the message queue socket is blocking.
 
 ```php
-Swoole\Process->setBlocking(bool $blocking): void
+Swoole\Process->setBlocking(bool $blocking): bool
 ```
 
 - **Parameters**
@@ -315,7 +315,7 @@ Swoole\Process->set(['enable_coroutine' => true]);
 Call the `fork` system call to start a child process. Creating a process on the `Linux` system takes several hundred microseconds.
 
 ```php
-Swoole\Process->start(): int|false
+Swoole\Process->start(): bool|int
 ```
 
 * **Return Value**
@@ -326,7 +326,7 @@ Swoole\Process->start(): int|false
 * **Note**
 
   * The child process inherits the memory and file handles from the parent process.
-  * When the child process starts, it clears the inherited [EventLoop](/learn?id=什么是eventloop), [Signal](/process/process?id=signal), and [Timer](/timer) from the parent process.
+  * When the child process starts, it clears the inherited [EventLoop](/learn?id=what-is-eventloop), [Signal](/process/process?id=signal), and [Timer](/timer) from the parent process.
   
   !> After execution, the child process will maintain the memory and resources of the parent process. For example, if a Redis connection is created in the parent process, the child process will retain this object, and all operations will be performed on the same connection. The example below illustrates this:
 
@@ -473,7 +473,7 @@ Process::wait(true);
 Change the process name. This function is an alias of [swoole_set_process_name](/functions?id=swoole_set_process_name).
 
 ```php
-Swoole\Process->name(string $name): bool
+Swoole\Process->name(string $process_name): bool
 ```
 
 !> After executing `exec`, the process name will be reset by the new program. The `name` method should be used in the child process callback function after `start`.
@@ -482,12 +482,12 @@ Swoole\Process->name(string $name): bool
 Execute an external program. This function is a wrapper for the `exec` system call.
 
 ```php
-Swoole\Process->exec(string $execfile, array $args);
+Swoole\Process->exec(string $exec_file, array $args): bool
 ```
 
 * **Parameters**
 
-  * **`string $execfile`**
+  * **`string $exec_file`**
     * **Function**: Specifies the absolute path of the executable file, such as `"/usr/bin/python"`.
     * **Default**: None
     * **Other values**: None
@@ -501,7 +501,7 @@ After successful execution, the code segment of the current process will be repl
 
 Communication between the parent process and the new process can be done through standard input and output, and standard input/output redirection must be enabled.
 
-!> The `$execfile` must use an absolute path, otherwise a file not found error will occur.  
+!> The `$exec_file` must use an absolute path, otherwise a file not found error will occur.
 Since the `exec` system call will overwrite the current program with the specified program, the child process needs to read and write standard output to communicate with the parent process.  
 If `redirect_stdin_stdout = true` is not specified, communication between the child process and the parent process will not be possible after `exec` is executed.
 
@@ -565,10 +565,10 @@ $worker->exec('/bin/sh', array('-c', "cp -rf /data/test/* /tmp/test/"));
 ```
 ### close()
 
-Used to close the created [unixSocket](/learn?id=什么是IPC).
+Used to close the created [unixSocket](/learn?id=what-is-ipc).
 
 ```php
-Swoole\Process->close(int $which): bool
+Swoole\Process->close(int $which = 0): bool
 ```
 
 * **Parameters**
@@ -584,12 +584,12 @@ Swoole\Process->close(int $which): bool
 Exit the child process.
 
 ```php
-Swoole\Process->exit(int $status = 0);
+Swoole\Process->exit(int $exit_code = 0): void
 ```
 
 * **Parameters**
 
-  * **`int $status`**
+  * **`int $exit_code`**
     * **Functionality**: Status code for exiting the process【If it is `0`, it means normal termination and will continue to execute cleanup work】
     * **Default value**: `0`
     * **Other values**: None
@@ -600,7 +600,7 @@ Swoole\Process->exit(int $status = 0);
   * Object destruct (`__destruct`)
   * Other extensions' `RSHUTDOWN` functions
 
-If `$status` is not `0`, it indicates abnormal termination; the process will be terminated immediately without executing the related process termination cleanup work.
+If `$exit_code` is not `0`, it indicates abnormal termination; the process will be terminated immediately without executing the related process termination cleanup work.
 
 In the parent process, executing `Process::wait` allows obtaining the child process's exit event and status code.
 ### kill()
@@ -608,7 +608,7 @@ In the parent process, executing `Process::wait` allows obtaining the child proc
 Send signal to the specified `pid` process.
 
 ```php
-Swoole\Process::kill(int $pid, int $signo = SIGTERM): bool
+Swoole\Process::kill(int $pid, int $signal_no = SIGTERM): bool
 ```
 
 * **Parameters**
@@ -618,8 +618,8 @@ Swoole\Process::kill(int $pid, int $signo = SIGTERM): bool
     * **Default Value**: None
     * **Other Values**: None
 
-  * **`int $signo`**
-    * **Function**: Signal sent【`$signo=0`, can check if the process exists without sending a signal】
+  * **`int $signal_no`**
+    * **Function**: Signal sent【`$signal_no=0`, can check if the process exists without sending a signal】
     * **Default Value**: `SIGTERM`
     * **Other Values**: None
 ### signal()
@@ -627,7 +627,7 @@ Swoole\Process::kill(int $pid, int $signo = SIGTERM): bool
 Set up asynchronous signal monitoring.
 
 ```php
-Swoole\Process::signal(int $signo, callable $callback): bool
+Swoole\Process::signal(int $signal_no, callable|int|null $callback = null): bool
 ```
 
 This method is based on `signalfd` and [EventLoop](/learn?id=what-is-eventloop) for asynchronous `IO`, and cannot be used in blocking programs, as it will result in the registered callback functions not being scheduled properly;
@@ -638,7 +638,7 @@ When setting a callback function for a signal that is already set, re-setting it
 
 * **Parameters** 
 
-  * **`int $signo`**
+  * **`int $signal_no`**
     * **Description**: Signal
     * **Default**: None
     * **Other values**: None
@@ -709,8 +709,10 @@ Swoole\Process::signal(SIGCHLD, function ($sig) {
 Transforms the current process into a daemon.
 
 ```php
-Swoole\Process::daemon(bool $nochdir = true, bool $noclose = true): bool
+Swoole\Process::daemon(bool $nochdir = true, bool $noclose = true, array $pipes = []): bool
 ```
+
+`$pipes` redirects standard input, output and error in that order. A `null` entry skips that descriptor. Keep `$noclose = true` to preserve custom redirection. Returns `true` on success or `false` on failure.
 
 * **Parameters**
 
@@ -732,12 +734,12 @@ High-precision timer, which is an encapsulation of the operating system `setitim
 !> `alarm` cannot be used simultaneously with [Timer](/timer).
 
 ```php
-Swoole\Process->alarm(int $time, int $type = 0): bool
+Swoole\Process::alarm(int $usec, int $type = 0): bool
 ```
 
 * **Parameters**
 
-  * **`int $time`**
+  * **`int $usec`**
     * **Function**: Timer interval time [if negative, it means to clear the timer]
     * **Unit**: Microseconds
     * **Default Value**: None
@@ -791,20 +793,28 @@ Set the CPU affinity to bind the process to a specific CPU core.
 The function of this method is to only run the process on certain CPU cores, freeing up certain CPU resources to run more critical programs.
 
 ```php
-Swoole\Process->setAffinity(array $cpus): bool
+Swoole\Process::setAffinity(array $cpu_settings): bool
 ```
 
 * **Parameters** 
 
-  * **`array $cpus`**
+  * **`array $cpu_settings`**
     * **Description**：Bind CPU cores 【e.g., `array(0,2,3)` indicates binding to CPU0/CPU2/CPU3】
     * **Default value**：None
     * **Other values**：None
 
-!> - The elements in `$cpus` cannot exceed the number of CPU cores;  
+!> - The elements in `$cpu_settings` cannot exceed the number of CPU cores;
 - The `CPU-ID` must not exceed (`Number of CPU cores - 1`);  
 - This function requires operating system support for setting CPU affinity;  
 - You can use [swoole_cpu_num()](/functions?id=swoole_cpu_num) to get the current server's number of CPU cores.  
+### getAffinity()
+
+```php
+Swoole\Process::getAffinity(): array
+```
+
+Returns the CPU IDs on which the current process can run. For example, `[0, 2]` allows CPUs 0 and 2.
+
 ### setPriority()
 
 Set the priority for process, process group, and user process.
@@ -812,7 +822,7 @@ Set the priority for process, process group, and user process.
 !> Available in Swoole version >= `v4.5.9`
 
 ```php
-Swoole\Process->setPriority(int $which, int $priority): bool
+Swoole\Process->setPriority(int $which, int $priority, ?int $who = null): bool
 ```
 
 * **Parameters** 
@@ -843,5 +853,5 @@ Get the priority of a process.
 !> Available since Swoole version `v4.5.9`
 
 ```php
-Swoole\Process->getPriority(int $which): int
+Swoole\Process->getPriority(int $which, ?int $who = null): int|false
 ```

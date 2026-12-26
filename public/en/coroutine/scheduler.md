@@ -61,7 +61,7 @@ The `Coroutine\run()` function mentioned above is actually a wrapper for the `Sw
 ?> It is an alias of the `Coroutine::set` method. Please refer to the [Coroutine::set](/coroutine/coroutine?id=set) documentation
 
 ```php
-Swoole\Coroutine\Scheduler->set(array $options): bool
+Swoole\Coroutine\Scheduler->set(array $settings): void
 ```
 
   * **Example**
@@ -77,24 +77,24 @@ $sch->set(['max_coroutine' => 100]);
 ?> This is an alias of the `Coroutine::getOptions` method. Please refer to the [Coroutine::getOptions](/coroutine/coroutine?id=getoptions) documentation
 
 ```php
-Swoole\Coroutine\Scheduler->getOptions(): null|array
+Swoole\Coroutine\Scheduler->getOptions(): ?array
 ```
 ### add()
 
 ?> **Add a task.**
 
 ```php
-Swoole\Coroutine\Scheduler->add(callable $fn, ... $args): bool
+Swoole\Coroutine\Scheduler->add(callable $func, mixed ...$param): void
 ```
 
   * **Parameters**
 
-    * **`callable $fn`**
+    * **`callable $func`**
       * **Description**: Callback function
       * **Default value**: None
       * **Other values**: None
 
-    * **`... $args`**
+    * **`... $param`**
       * **Description**: Optional parameters to be passed to the coroutine
       * **Default value**: None
       * **Other values**: None
@@ -117,30 +117,30 @@ $scheduler->start();
   
   * **Note**
 
-    !> Unlike the `go` function, the coroutine added here will not be executed immediately. Instead, they wait to be started together and executed when the `start` method is called. If only coroutines are added in the program and `start` is not called to initiate execution, the coroutine function `$fn` will not be executed.
+    !> Unlike the `go` function, the coroutine added here will not be executed immediately. Instead, they wait to be started together and executed when the `start` method is called. If only coroutines are added in the program and `start` is not called to initiate execution, the coroutine function `$func` will not be executed.
 ### parallel()
 
 ?> **Add parallel tasks.**
 
-?> Different from the `add` method, the `parallel` method will create parallel coroutines. It will start `$num` number of `$fn` coroutines at the same time when `start` is called, executing them in parallel.
+?> Different from the `add` method, the `parallel` method will create parallel coroutines. It will start `$n` number of `$func` coroutines at the same time when `start` is called, executing them in parallel.
 
 ```php
-Swoole\Coroutine\Scheduler->parallel(int $num, callable $fn, ... $args): bool
+Swoole\Coroutine\Scheduler->parallel(int $n, callable $func, mixed ...$param): void
 ```
 
   * **Parameters**
 
-    * **`int $num`**
+    * **`int $n`**
       * **Function**: Number of coroutines to start
       * **Default Value**: None
       * **Other Values**: None
 
-    * **`callable $fn`**
+    * **`callable $func`**
       * **Function**: Callback function
       * **Default Value**: None
       * **Other Values**: None
 
-    * **`... $args`**
+    * **`... $param`**
       * **Function**: Optional parameters passed to the coroutine
       * **Default Value**: None
       * **Other Values**: None

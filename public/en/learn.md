@@ -173,7 +173,7 @@ There are many ways for inter-process communication (IPC) between two processes 
 
     * **`SOCK_STREAM` and `SOCK_DGRAM`**  
 
-        - There are two types of UDS communication in Swoole: `SOCK_STREAM` and `SOCK_DGRAM`, which can be simplified as the difference between TCP and UDP. When using `SOCK_STREAM`, the [TCP packet boundary problem](/learn?id=tcp数据包边界问题) still needs to be considered.
+        - There are two types of UDS communication in Swoole: `SOCK_STREAM` and `SOCK_DGRAM`, which can be simplified as the difference between TCP and UDP. When using `SOCK_STREAM`, the [TCP packet boundary problem](/learn?id=tcp-packet-boundary-issue) still needs to be considered.
         - When using `SOCK_DGRAM`, the TCP packet boundary problem is not a concern. Each data sent via `send()` is boundary-preserving, meaning the size of data sent is the size received, with no issues of packet loss or disorder during transmission. The order of `send` writes and `recv` reads is completely consistent. Successful `send` guarantees successful `recv`.
 
     For IPC with small data transmissions, `SOCK_DGRAM` is very suitable. Due to the maximum 64k limit of each IP packet, when using `SOCK_DGRAM` for IPC, single data transmission cannot exceed 64k. Also, if the receiving speed is too slow and the OS buffer becomes full, packets may be dropped since UDP allows packet loss. Adjusting the buffer size accordingly is essential.
@@ -186,10 +186,12 @@ There are many ways for inter-process communication (IPC) between two processes 
 
         - Preventing data loss: If the entire service crashes, the messages in the queue remain intact and can be consumed upon restarting. However, there is still a risk of dirty data.
         - External message delivery: For example, in Swoole, Worker processes can deliver tasks to Task processes via message queues, third-party processes can also deliver tasks to the queue for the Task to process, and even manually adding messages to the queue from the command line is possible.
-This text is already in English and does not require translation.
+
+## Server processes and threads :id=diff-process
+
 ### Master Process
 
-* The Master process is a multi-threaded process, refer to [Process/Thread Structure Diagram](/server/init?id=process-thread-structure-diagram)
+* The Master process is a multi-threaded process, refer to [Process/Thread Structure Diagram](/server/init?id=process-structure)
 ### Reactor Thread
 
 * The Reactor thread is a thread created in the Master process.
@@ -238,7 +240,7 @@ Swoole provides `Buffer` functionality in the Reactor thread to handle a large n
 * Single connection concurrency can be implemented, maintaining only a few `TCP` connections, and requests can be processed concurrently in multiple `Worker` processes.
 #### Disadvantages of Process Mode:
 
-* There is an overhead of `2` times IPC. `Master` process and `Worker` process need to communicate using [unixSocket](/learn?id=What is IPC)
+* There is an overhead of `2` times IPC. `Master` process and `Worker` process need to communicate using [unixSocket](/learn?id=what-is-ipc)
 * `SWOOLE_PROCESS` does not support PHP ZTS. In this case, you can only use `SWOOLE_BASE` or set [single_thread](/server/setting?id=single_thread) to true
 ### SWOOLE_BASE
 
@@ -269,7 +271,7 @@ If there is no need for interaction between client connections, the `BASE` mode 
 In the `BASE` mode, [Server methods](/server/methods) other than [send](/server/methods?id=send) and [close](/server/methods?id=close) **do not support** cross-process execution.
 
 !> In the v4.5.x version, only the `send` method supports cross-process execution in the `BASE` mode; in the v4.6.x version, only the `send` and `close` methods support it.
-## What are the differences between Process, Process Pool, and UserProcess: id=process-diff
+## What are the differences between Process, Process Pool, and UserProcess :id=process-diff
 ### Process
 
 [Process](/process/process) is the process management module provided by Swoole, used to replace PHP's `pcntl`.

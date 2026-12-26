@@ -198,7 +198,7 @@ Swoole\Coroutine\MySQL->prepare(string $sql, float $timeout): Swoole\Coroutine\M
   * **返回值**
 
     * 失败返回`false`，可检查`$db->error`和`$db->errno`判断错误原因
-    * 成功返回`Coroutine\MySQL\Statement`对象，可调用对象的[execute](/coroutine_client/mysql?id=statement-gtexecute)方法发送参数
+    * 成功返回`Coroutine\MySQL\Statement`对象，可调用对象的[execute](/coroutine_client/mysql?id=statement-execute)方法发送参数
 
   * **示例**
 
@@ -307,7 +307,7 @@ Swoole\Coroutine\MySQL->rollback(): bool
 
 !> 成功返回`true`，失败返回`false`，请检查`$db->errno`获取错误码。
 
-### Statement->execute()
+### Statement->execute() :id=statement-execute
 
 向MySQL服务器发送SQL预处理数据参数。
 

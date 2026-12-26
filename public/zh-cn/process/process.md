@@ -98,23 +98,23 @@ Swoole\Process::PIPE_WRITE | 关闭写套接字
 构造方法。
 
 ```php
-Swoole\Process->__construct(callable $function, bool $redirect_stdin_stdout = false, int $pipe_type = SOCK_DGRAM, bool $enable_coroutine = false)
+Swoole\Process->__construct(callable $callback, bool $redirect_stdin_and_stdout = false, int $pipe_type = SOCK_DGRAM, bool $enable_coroutine = false)
 ```
 
 * **参数** 
 
-  * **`callable $function`**
+  * **`callable $callback`**
     * **功能**：子进程创建成功后要执行的函数【底层会自动将函数保存到对象的`callback`属性上】,注意，该属性是`private`类私有的。
     * **默认值**：无
     * **其它值**：无
 
-  * **`bool $redirect_stdin_stdout`**
+  * **`bool $redirect_stdin_and_stdout`**
     * **功能**：重定向子进程的标准输入和输出。【启用此选项后，在子进程内输出内容将不是打印屏幕，而是写入到主进程管道。读取键盘输入将变为从管道中读取数据。默认为阻塞读取。参考[exec()](/process/process?id=exec)方法内容】
     * **默认值**：无
     * **其它值**：无
 
   * **`int $pipe_type`**
-    * **功能**：[unixSocket](/learn?id=什么是IPC)类型【启用`$redirect_stdin_stdout`后，此选项将忽略用户参数，强制为`SOCK_STREAM`。如果子进程内没有进程间通信，可以设置为 `0`】
+    * **功能**：[unixSocket](/learn?id=什么是IPC)类型【启用`$redirect_stdin_and_stdout`后，此选项将忽略用户参数，强制为`SOCK_STREAM`。如果子进程内没有进程间通信，可以设置为 `0`】
     * **默认值**：`SOCK_DGRAM`
     * **其它值**：`0`、`SOCK_STREAM`
 
@@ -138,7 +138,7 @@ unixSocket类型 | 说明
 使用消息队列进行进程间通信。
 
 ```php
-Swoole\Process->useQueue(int $key = 0, int $mode = SWOOLE_MSGQUEUE_BALANCE, int $capacity = -1): bool
+Swoole\Process->useQueue(int $key = 0, int $mode = 2, int $capacity = -1): bool
 ```
 
 * **参数** 
@@ -266,7 +266,7 @@ Swoole\Process->setTimeout(float $seconds): bool
 设置消息队列套接字是否阻塞。
 
 ```php
-Swoole\Process->setBlocking(bool $$blocking): void
+Swoole\Process->setBlocking(bool $blocking): bool
 ```
 
 * **参数** 
@@ -343,7 +343,7 @@ Swoole\Process->set(['enable_coroutine' => true]);
 执行`fork`系统调用，启动子进程。在`Linux`系统下创建一个进程需要数百微秒时间。
 
 ```php
-Swoole\Process->start(): int|false
+Swoole\Process->start(): bool|int
 ```
 
 * **返回值**
@@ -503,7 +503,7 @@ Process::wait(true);
 修改进程名称。此函数是[swoole_set_process_name](/functions?id=swoole_set_process_name)的别名。
 
 ```php
-Swoole\Process->name(string $name): bool
+Swoole\Process->name(string $process_name): bool
 ```
 
 !> 在执行`exec`后，进程名称会被新的程序重新设置；`name`方法应当在`start`之后的子进程回调函数中使用。
@@ -513,12 +513,12 @@ Swoole\Process->name(string $name): bool
 执行一个外部程序，此函数是`exec`系统调用的封装。
 
 ```php
-Swoole\Process->exec(string $execfile, array $args);
+Swoole\Process->exec(string $exec_file, array $args): bool
 ```
 
 * **参数** 
 
-  * **`string $execfile`**
+  * **`string $exec_file`**
     * **功能**：指定可执行文件的绝对路径，如 `"/usr/bin/python"`
     * **默认值**：无
     * **其它值**：无
@@ -532,7 +532,7 @@ Swoole\Process->exec(string $execfile, array $args);
 
 父进程与新进程之间可以通过标准输入输出进行通信，必须启用标准输入输出重定向。
 
-!> `$execfile`必须使用绝对路径，否则会报文件不存在错误；  
+!> `$exec_file`必须使用绝对路径，否则会报文件不存在错误；
 由于`exec`系统调用会使用指定的程序覆盖当前程序，子进程需要读写标准输出与父进程进行通信；  
 如果未指定`redirect_stdin_stdout = true`，执行`exec`后子进程与父进程无法通信。
 
@@ -600,7 +600,7 @@ $worker->exec('/bin/sh', array('-c', "cp -rf /data/test/* /tmp/test/"));
 用于关闭创建的好的[unixSocket](/learn?id=什么是IPC)。 
 
 ```php
-Swoole\Process->close(int $which): bool
+Swoole\Process->close(int $which = 0): bool
 ```
 
 * **参数** 
@@ -617,12 +617,12 @@ Swoole\Process->close(int $which): bool
 退出子进程。
 
 ```php
-Swoole\Process->exit(int $status = 0);
+Swoole\Process->exit(int $exit_code = 0): void
 ```
 
 * **参数** 
 
-  * **`int $status`**
+  * **`int $exit_code`**
     * **功能**：退出进程的状态码【如果为`0`表示正常结束，会继续执行清理工作】
     * **默认值**：`0`
     * **其它值**：无
@@ -633,7 +633,7 @@ Swoole\Process->exit(int $status = 0);
   * 对象析构（`__destruct`）
   * 其他扩展的`RSHUTDOWN`函数
 
-如果`$status`不为`0`，表示异常退出，会立即终止进程，不再执行相关进程终止的清理工作。
+如果`$exit_code`不为`0`，表示异常退出，会立即终止进程，不再执行相关进程终止的清理工作。
 
 在父进程中，执行`Process::wait`可以得到子进程退出的事件和状态码。
 
@@ -642,7 +642,7 @@ Swoole\Process->exit(int $status = 0);
 向指定`pid`进程发送信号。
 
 ```php
-Swoole\Process::kill(int $pid, int $signo = SIGTERM): bool
+Swoole\Process::kill(int $pid, int $signal_no = SIGTERM): bool
 ```
 
 * **参数** 
@@ -652,8 +652,8 @@ Swoole\Process::kill(int $pid, int $signo = SIGTERM): bool
     * **默认值**：无
     * **其它值**：无
 
-  * **`int $signo`**
-    * **功能**：发送的信号【`$signo=0`，可以检测进程是否存在，不会发送信号】
+  * **`int $signal_no`**
+    * **功能**：发送的信号【`$signal_no=0`，可以检测进程是否存在，不会发送信号】
     * **默认值**：`SIGTERM`
     * **其它值**：无
 
@@ -662,7 +662,7 @@ Swoole\Process::kill(int $pid, int $signo = SIGTERM): bool
 设置异步信号监听。
 
 ```php
-Swoole\Process::signal(int $signo, callable $callback): bool
+Swoole\Process::signal(int $signal_no, callable|int|null $callback = null): bool
 ```
 
 此方法基于`signalfd`和[EventLoop](/learn?id=什么是eventloop)是异步`IO`，不能用于阻塞的程序中，会导致注册的监听回调函数得不到调度；
@@ -673,7 +673,7 @@ Swoole\Process::signal(int $signo, callable $callback): bool
 
 * **参数** 
 
-  * **`int $signo`**
+  * **`int $signal_no`**
     * **功能**：信号
     * **默认值**：无
     * **其它值**：无
@@ -746,8 +746,10 @@ Swoole\Process::signal(SIGCHLD, function ($sig) {
 使当前进程蜕变为一个守护进程。
 
 ```php
-Swoole\Process::daemon(bool $nochdir = true, bool $noclose = true): bool
+Swoole\Process::daemon(bool $nochdir = true, bool $noclose = true, array $pipes = []): bool
 ```
+
+`$pipes` 按顺序指定标准输入、标准输出和标准错误的重定向目标，`null` 跳过对应项。使用自定义重定向时保持 `$noclose = true`。成功返回 `true`，失败返回 `false`。
 
 * **参数** 
 
@@ -770,12 +772,12 @@ Swoole\Process::daemon(bool $nochdir = true, bool $noclose = true): bool
 !> `alarm`不能和 [Timer](/timer) 同时使用
 
 ```php
-Swoole\Process->alarm(int $time, int $type = 0): bool
+Swoole\Process::alarm(int $usec, int $type = 0): bool
 ```
 
 * **参数** 
 
-  * **`int $time`**
+  * **`int $usec`**
     * **功能**：定时器间隔时间【如果为负数表示清除定时器】
     * **值单位**：微秒
     * **默认值**：无
@@ -830,17 +832,17 @@ run(function () {
 此函数的作用是让进程只在某几个`CPU`核上运行，让出某些`CPU`资源执行更重要的程序。
 
 ```php
-Swoole\Process->setAffinity(array $cpus): bool
+Swoole\Process::setAffinity(array $cpu_settings): bool
 ```
 
 * **参数** 
 
-  * **`array $cpus`**
+  * **`array $cpu_settings`**
     * **功能**：绑定`CPU`核 【如`array(0,2,3)`表示绑定`CPU0/CPU2/CPU3`】
     * **默认值**：无
     * **其它值**：无
 
-!> -`$cpus`内的元素不能超过`CPU`核数；  
+!> -`$cpu_settings`内的元素不能超过`CPU`核数；
 -`CPU-ID`不得超过（`CPU`核数 - `1`）；  
 -该函数需要操作系统支持设置绑定`CPU`的功能；  
 -使用 [swoole_cpu_num()](/functions?id=swoole_cpu_num) 可以得到当前服务器的`CPU`核数。
@@ -849,7 +851,7 @@ Swoole\Process->setAffinity(array $cpus): bool
 获取进程`CPU`亲缘性
 
 ```php
-Swoole\Process->getAffinity(): array
+Swoole\Process::getAffinity(): array
 ```
 返回值为数组，元素为`CPU`核数，例如：`[0, 1, 3, 4]` 表示此进程将被调度到`CPU`的`0/1/3/4`核心运行
 
@@ -860,7 +862,7 @@ Swoole\Process->getAffinity(): array
 !> Swoole版本 >= `v4.5.9` 可用
 
 ```php
-Swoole\Process->setPriority(int $which, int $priority): bool
+Swoole\Process->setPriority(int $which, int $priority, ?int $who = null): bool
 ```
 
 * **参数** 
@@ -892,5 +894,5 @@ Swoole\Process->setPriority(int $which, int $priority): bool
 !> Swoole版本 >= `v4.5.9` 可用
 
 ```php
-Swoole\Process->getPriority(int $which): int
+Swoole\Process->getPriority(int $which, ?int $who = null): int|false
 ```

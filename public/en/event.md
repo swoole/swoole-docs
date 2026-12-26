@@ -1,7 +1,7 @@
 # Event
 
 The `Swoole` extension also provides interfaces to directly operate the underlying `epoll/kqueue` event loop. Other extensions' created sockets, sockets created by `stream/socket` extensions in PHP code, etc., can be added to Swoole's [EventLoop](/learn?id=what-is-eventloop),
-otherwise, if a third party's `$fd` is synchronous IO, it will cause Swoole's EventLoop to not execute, [refer to the case study](/learn?id=sync-io-to-async-io).
+otherwise, if a third party's `$fd` is synchronous IO, it will cause Swoole's EventLoop to not execute, [refer to the case study](/learn?id=convert-synchronous-io-to-asynchronous-io).
 
 !> The `Event` module is relatively low-level and is a basic encapsulation of `epoll`. Users are recommended to have experience in IO multiplexing programming.
 ## Event Priority
@@ -15,45 +15,45 @@ otherwise, if a third party's `$fd` is synchronous IO, it will cause Swoole's Ev
 
 Add a `socket` to the underlying `reactor` event listener. This function can be used in `Server` or `Client` mode.
 ```php
-Swoole\Event::add(mixed $sock, callable $read_callback, callable $write_callback = null, int $flags = null): bool
+Swoole\Event::add(mixed $fd, ?callable $read_callback = null, ?callable $write_callback = null, int $events = SWOOLE_EVENT_READ): false|int
 ```
 
 !> When used in a `Server` program, it must be called after the `Worker` process starts. No asynchronous `IO` interface should be called before `Server::start`.
 
 * **Parameters**
 
-  * **`mixed $sock`**
-    * **Function**: File descriptor, `stream` resource, `sockets` resource, `object`
+  * **`mixed $fd`**
+    * **Function**: File descriptor, `stream` resource, `Socket` object, `object`
     * **Default value**: None
     * **Other values**: None
 
   * **`callable $read_callback`**
     * **Function**: Read event callback function
-    * **Default value**: None
+    * **Default value**: `null`
     * **Other values**: None
 
   * **`callable $write_callback`**
     * **Function**: Write event callback function [This parameter can be a string function name, object+method, class static method, or anonymous function. It will call the specified function when this `socket` is readable or writable.]
-    * **Default value**: None
+    * **Default value**: `null`
     * **Other values**: None
 
-  * **`int $flags`**
+  * **`int $events`**
     * **Function**: Event type mask [Can choose to close/open read and write events, such as `SWOOLE_EVENT_READ`, `SWOOLE_EVENT_WRITE`, or `SWOOLE_EVENT_READ|SWOOLE_EVENT_WRITE`]
-    * **Default value**: None
+    * **Default value**: `SWOOLE_EVENT_READ`
     * **Other values**: None
 
-* **4 types of $sock**
+* **4 types of $fd**
 
 Type | Description
 ---|---
-int | File descriptor, includes `Swoole\Client->$sock`, `Swoole\Process->$pipe`, or other `fd`
+int | File descriptor, includes `Swoole\Client->$fd`, `Swoole\Process->$pipe`, or other `fd`
 stream resource | Resource created by `stream_socket_client`/`fsockopen`
-sockets resource | Resource created in the `sockets` extension using `socket_create`, needs to be included at compile time with [./configure --enable-sockets](/environment?id=compilation-options)
+Socket object | Object created in the `sockets` extension using `socket_create`, needs to be included at compile time with [./configure --enable-sockets](/environment?id=compilation-options)
 object | `Swoole\Process` or `Swoole\Client`, automatically converted to [UnixSocket](/learn?id=what-is-IPC) (Process) or the client's connection socket (Swoole\Client)
 
 * **Return Value**
 
-  * Returns `true` if adding event listener is successful
+  * Returns the integer file descriptor on success. Test for failure with `=== false`
   * Returns `false` if the addition fails, please use `swoole_last_error` to get the error code
   * The socket that has already been added cannot be added again, you can use `swoole_event_set` to modify the callback function and event type of the socket
 
@@ -85,15 +85,15 @@ echo "Finish\n";  // Swoole\Event::add does not block the process, this line wil
 Modify the callback function and mask for event listening.
 
 ```php
-Swoole\Event::set($fd, mixed $read_callback, mixed $write_callback, int $flags): bool
+Swoole\Event::set(mixed $fd, ?callable $read_callback = null, ?callable $write_callback = null, int $events = 0): bool
 ```
 
 * **Parameters**
 
-  * The parameters are exactly the same as [Event::add](/event?id=add). If the passed `$fd` does not exist in the [EventLoop](/learn?id=what-is-an-eventloop), it returns `false`.
+  * `$fd` must already be registered or the call returns `false`. `$events` defaults to `0`. Pass the desired event mask explicitly when changing directions
   * When `$read_callback` is not `null`, it will modify the callback function for the readable event to the specified function.
   * When `$write_callback` is not `null`, it will modify the callback function for writable event to the specified function.
-  * `$flags` can close/open, readable (`SWOOLE_EVENT_READ`), and writable (`SWOOLE_EVENT_WRITE`) event listening.
+  * `$events` can close/open, readable (`SWOOLE_EVENT_READ`), and writable (`SWOOLE_EVENT_WRITE`) event listening.
 
   !> Note that if the `SWOOLE_EVENT_READ` event is being listened to, but the `read_callback` is not currently set, the bottom layer will return `false` directly, and the addition will fail. The same applies to `SWOOLE_EVENT_WRITE`.
 
@@ -124,7 +124,7 @@ Swoole\Event::isset(mixed $fd, int $events = SWOOLE_EVENT_READ | SWOOLE_EVENT_WR
 
   * **`int $events`**
     * **Functionality**: Type of event to check
-    * **Default Value**: None
+    * **Default Value**: `SWOOLE_EVENT_READ | SWOOLE_EVENT_WRITE`
     * **Other Values**: None
 
 * **$events**
@@ -159,7 +159,7 @@ Used for sockets created with the PHP extension `stream/sockets`, it is used to 
 The `Event::write` function can make the data sending of `stream/sockets` resources **asynchronous**. When the buffer is full or an [EAGAIN](/other/errno?id=linux) error occurs, Swoole's underlying layer will add the data to the send queue and monitor the socket for writability. When the socket is writable, Swoole will automatically write the data.
 
 ```php
-Swoole\Event::write(mixed $fd, mixed $data): bool
+Swoole\Event::write(mixed $fd, string $data): bool
 ```
 
 * **Parameters** 
@@ -203,14 +203,14 @@ Note: When the buffer is full, returning `false` is an atomic operation, indicat
 Remove the listening `socket` from the `reactor`. `Event::del` should be used in pairs with `Event::add`.
 
 ```php
-Swoole\Event::del(mixed $sock): bool
+Swoole\Event::del(mixed $fd): bool
 ```
 
 !> You must use `Event::del` to remove the event listener before the `close` operation of the `socket`, otherwise it may cause memory leaks.
 
 * **Parameters**
 
-  * **`mixed $sock`**
+  * **`mixed $fd`**
     * **Functionality**: File descriptor of the socket
     * **Default value**: None
     * **Other values**: None
@@ -228,15 +228,15 @@ Swoole\Event::exit(): void
 Execute the function at the beginning of the next event loop.
 
 ```php
-Swoole\Event::defer(mixed $callback_function);
+Swoole\Event::defer(callable $callback): bool
 ```
 
 !> The callback function of `Event::defer` will be executed after the current `EventLoop`'s event loop ends and before the next event loop begins.
 
 * **Parameters**
 
-  * **`mixed $callback_function`**
-    * **Functionality**: The function to be executed when the time expires 【It must be callable. The callback function does not accept any arguments. You can pass parameters to the callback function using the `use` syntax of anonymous functions; adding new `defer` tasks during the execution of the `$callback_function` function will still be completed within the current event loop】
+  * **`mixed $callback`**
+    * **Functionality**: The function to be executed when the time expires 【It must be callable. The callback function does not accept any arguments. You can pass parameters to the callback function using the `use` syntax of anonymous functions; adding new `defer` tasks during the execution of the `$callback` function will still be completed within the current event loop】
     * **Default**: None
     * **Other values**: None
 
@@ -252,19 +252,19 @@ Swoole\Event::defer(function(){
 Define a function to be executed at the end of each event loop cycle. This function will be called after each round of event loop completes.
 
 ```php
-Swoole\Event::cycle(callable $callback, bool $before = false): bool
+Swoole\Event::cycle(?callable $callback, bool $before = false): bool
 ```
 
 * **Parameters**
 
-  * **`callable $callback_function`**
+  * **`?callable $callback`**
     * **Functionality**: Callback function to be set. The `$callback` being `null` means clearing the `cycle` function. If `cycle` function is already set, setting it again will override the previous setting.
-    * **Default value**: None
+    * **Default value**: `null`
     * **Other values**: None
 
   * **`bool $before`**
-    * **Functionality**: Call this function before the [EventLoop](/learn?id=什么是eventloop)
-    * **Default value**: None
+    * **Functionality**: Call this function before the [EventLoop](/learn?id=what-is-eventloop)
+    * **Default value**: `false`
     * **Other values**: None
 
 !> Both `before=true` and `before=false` callback functions can coexist.
@@ -310,7 +310,7 @@ Start event listener.
 !> Only perform the `reactor->wait` operation once, which is equivalent to manually calling `epoll_wait` once on the `Linux` platform. Different from `Event::dispatch`, `Event::wait` maintains a loop internally.
 
 ```php
-Swoole\Event::dispatch();
+Swoole\Event::dispatch(): bool
 ```
 
 * **Usage Example**

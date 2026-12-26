@@ -41,12 +41,12 @@ Swoole\Process\Manager::__construct(int $ipcType = SWOOLE_IPC_NONE, int $msgQueu
 
   * **`int $ipcType`**
     * **Function**: Mode of inter-process communication, consistent with `$ipc_type` of `Process\Pool`
-    * **Default Value**: `0`
+    * **Default Value**: `SWOOLE_IPC_NONE`
     * **Other Values**: N/A
 
   * **`int $msgQueueKey`**
     * **Function**: Key of the message queue, consistent with `$msgqueue_key` of `Process\Pool`
-    * **Default Value**: N/A
+    * **Default Value**: `0`
     * **Other Values**: N/A
 
 ### setIPCType()
@@ -137,7 +137,7 @@ Swoole\Process\Manager->addBatch(int $workerNum, callable $func, bool $enableCor
 
   * **`bool $enableCoroutine`**
     * **Function**: Whether to create coroutines for these processes to execute the callback function
-    * **Default Value**: N/A
+    * **Default Value**: `false`
     * **Other Values**: N/A
 
 ### start()
@@ -147,3 +147,11 @@ Start the worker processes.
 ```php
 Swoole\Process\Manager->start(): void
 ```
+
+### shutdown()
+
+```php
+Swoole\Process\Manager->shutdown(): bool
+```
+
+Request shutdown of the process pool and return whether the operation succeeded.

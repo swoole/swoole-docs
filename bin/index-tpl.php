@@ -2,15 +2,14 @@
 <html lang="<?=$lang?>">
 <head>
     <meta charset="UTF-8">
-    <title>Swoole Documents (<?=$title?>)</title>
+    <title>Swoole 6.3 (<?=$title?>)</title>
     <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1"/>
-    <meta name="description" content="由Swoole官方提供的Swoole全量新文档">
-    <meta name="keywords" content="php,swoole,swoole4,swoole文档,swoole手册,swoole4文档,swoole扩展,协程">
+    <meta name="description" content="<?=$description?>">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="apple-touch-icon" href="/_images/icons/touch-icon-192x192.png">
-    <link rel="manifest" href="/manifest.json">
+    <link rel="manifest" href="/zh-cn/manifest.json">
     <link rel="stylesheet" href="/resource/css/vue.css">
     <link rel="stylesheet" href="/resource/css/style.css?20210921">
 </head>
@@ -21,8 +20,8 @@
 <script src="/resource/js/pangu.min.js"></script>
 <script>
     window.$docsify = {
-        name: 'Swoole',
-        logo: 'https://wiki.swoole.com/_images/swoole-logo.svg',
+        name: 'Swoole 6.3',
+        logo: '/_images/swoole-logo.svg',
         loadSidebar: true,
         loadNavbar: true,
         cornerExternalLinkTarget: '_self',
@@ -32,38 +31,30 @@
         auto2top: true,
         search: {
             depth: 6,
-            noData: '没有找到结果!',
+            noData: '<?=$noData?>',
             paths: 'auto',
-            placeholder: '输入关键词搜索',
+            placeholder: '<?=$search?>',
             hideOtherSidebarContent: true
         },
         alias: {
             '/process': '/process/process.md',
             '/process_pool': '/process/process_pool.md',
         },
-        ad: {
+        ad: <?php if ($lang === 'zh-cn'): ?>null<?php else: ?>{
             'image': 'https://wenda-1252906962.file.myqcloud.com/images/ad/crmeb-3.jpg',
             'link': 'https://github.crmeb.net/u/Swoole'
-        },
+        }<?php endif ?>,
         formatUpdated: '{YYYY}-{MM}-{DD} {HH}:{mm}',
         plugins: [
             function (hook, vm) {
                 hook.beforeEach(function (html) {
-                    var page
-                    if (window.location.hash.indexOf('?') > 0) {
-                        page = window.location.hash.substr(2, window.location.hash.indexOf('?') - 2);
-                    } else {
-                        page = window.location.hash.substr(1, window.location.hash.length)
-                    }
-                    if (page === '/') {
-                        page = '/README'
-                    }
-                    const issue =
-                        '📝 Updated at：{docsify-updated} ' + '，[Edit](https://github.com/swoole/docs/edit/main/public/<?=$lang?>' + page + '.md)\n';
-                    return issue + html
+                    return '<?=$updated?> {docsify-updated} · [<?=$feedback?>](https://github.com/swoole/docs/issues/new)\n\n' + html
                 })
 
                 hook.afterEach(function (html) {
+                    if (!window.$docsify.ad) {
+                        return html
+                    }
                     const top = [
                         '<div class="wiki-resource" style="padding: 0px 0px 20px;">' +
                         '<a href="' + window.$docsify.ad.link + '" target="_blank">' +

@@ -46,6 +46,8 @@ Returns the settings for this port, this property is an `array`.
 Swoole\Server\Port->setting
 ```
 
+Since `v6.3.1` calls after startup are rejected without changing settings. Thread workers can still register their local `package_length_func`.
+
 ### $connections
 Returns all connections to this port, this property is an iterator.
 
@@ -60,7 +62,7 @@ Swoole\Server\Port->connections
 Used to set various parameters for `Swoole\Server\Port` at runtime, usage is the same as [Swoole\Server->set()](/server/methods?id=set).
 
 ```php
-Swoole\Server\Port->set(array $setting): void
+Swoole\Server\Port->set(array $settings): bool
 ```
 
 ### on()
@@ -68,7 +70,7 @@ Swoole\Server\Port->set(array $setting): void
 Used to set callback functions for `Swoole\Server\Port`, usage is the same as [Swoole\Server->on()](/server/methods?id=on).
 
 ```php
-Swoole\Server\Port->on(string $event, callable $callback): bool
+Swoole\Server\Port->on(string $event_name, callable $callback): bool
 ```
 
 ### getCallback()
@@ -76,12 +78,12 @@ Swoole\Server\Port->on(string $event, callable $callback): bool
 Returns the set callback function.
 
 ```php
-Swoole\Server\Port->getCallback(string $name): ?callback
+Swoole\Server\Port->getCallback(string $event_name): \Closure|null
 ```
 
   * **Parameters**
 
-    * `string $name`
+    * `string $event_name`
 
       * Function: Name of the callback event
       * Default Value: None
@@ -97,7 +99,7 @@ Swoole\Server\Port->getCallback(string $name): ?callback
 Converts the current socket `fd` into a PHP `Socket` object.
 
 ```php
-Swoole\Server\Port->getSocket(): Socket|false
+Swoole\Server\Port->getSocket(): \Socket|false
 ```
 
   * **Return Value**

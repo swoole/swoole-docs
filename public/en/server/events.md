@@ -25,7 +25,7 @@ function onStart(Swoole\Server $server);
 
 * **Next steps to be executed**
    
-    * The main [Reactor](/learn?id=reactor线程) starts receiving events, and clients can `connect` to the `Server`
+    * The main [Reactor](/learn?id=reactor-thread) starts receiving events, and clients can `connect` to the `Server`
 
 **In the `onStart` callback, only `echo`, log printing, and process name modification are allowed. No other operations should be executed (server-related functions cannot be called at this point as the service is not yet ready). The `onWorkerStart` and `onStart` callbacks are executed in parallel in different processes, with no specific order.**
 
@@ -87,7 +87,7 @@ function onShutdown(Swoole\Server $server);
   * **`Swoole\Server` has performed the following actions before this event**
 
     * All Reactor threads, `HeartbeatCheck` thread, `UdpRecv` thread have been closed
-    * All `Worker` processes, [Task processes](/learn?id=taskworker进程), [User processes](/server/methods?id=addprocess) have been closed
+    * All `Worker` processes, [Task processes](/learn?id=taskworker-process), [User processes](/server/methods?id=addprocess) have been closed
     * All `TCP/UDP/UnixSocket` listening ports have been closed
     * The main Reactor has been closed
 
@@ -98,7 +98,7 @@ function onShutdown(Swoole\Server $server);
   * **Notes**
 
   !> Do not call any asynchronous or coroutine-related `API` in `onShutdown`, as all event loop facilities have been destroyed when `onShutdown` is triggered;  
-There is no longer a coroutine environment at this point. If developers need to use coroutine-related `API`, they need to manually call `Co\run` to create a [coroutine container](/coroutine?id=什么是协程容器).
+There is no longer a coroutine environment at this point. If developers need to use coroutine-related `API`, they need to manually call `Co\run` to create a [coroutine container](/coroutine?id=what-is-a-coroutine-container).
 ## onWorkerStart
 
 ?> **This event occurs when the Worker process/ [Task process](/learn?id=taskworker-process) starts, objects created here can be used throughout the process lifecycle.**
@@ -178,7 +178,7 @@ function onWorkerStop(Swoole\Server $server, int $workerId);
     -Do not call any asynchronous or coroutine related `API` in `onWorkerStop`. The underlying event loop facilities have already been destroyed when `onWorkerStop` is triggered.
 ## onWorkerExit
 
-?> Only valid when the [reload_async](/server/setting?id=reload_async) feature is enabled. See [How to restart the service correctly](/question/use?id=how-to-restart-the-service-correctly)
+?> Only valid when the [reload_async](/server/setting?id=reload_async) feature is enabled. See [How to restart the service correctly](/question/use?id=how-to-properly-restart-the-swoole-service)
 
 ```php
 function onWorkerExit(Swoole\Server $server, int $workerId);
@@ -322,8 +322,11 @@ function onPacket(Swoole\Server $server, string $data, array $clientInfo);
 
   * **Note**
 
-    !> When the server listens on both `TCP/UDP` ports, receiving data of the `TCP` protocol will trigger [onReceive](/server/events?id=onreceive) callback; receiving `UDP` data packets will trigger the `onPacket` callback. The automatic protocol handling set by the server, such as `EOF` or `Length`, ([see TCP data packet boundary problem](/learn?id=tcp数据包边界问题)), is invalid for the `UDP` port because `UDP` packets themselves have message boundaries and do not require additional protocol processing.
+    !> When the server listens on both `TCP/UDP` ports, receiving data of the `TCP` protocol will trigger [onReceive](/server/events?id=onreceive) callback; receiving `UDP` data packets will trigger the `onPacket` callback. The automatic protocol handling set by the server, such as `EOF` or `Length`, ([see TCP data packet boundary problem](/learn?id=tcp-packet-boundary-issue)), is invalid for the `UDP` port because `UDP` packets themselves have message boundaries and do not require additional protocol processing.
 ## onClose
+
+?> Since `v6.3.0`, after an active `close()`, PHP continues until it returns or yields to the event loop before `onClose` can run. Peer disconnects dispatch directly from the event notification. Neither path nests the callback inside `send()` or `close()`.
+
 
 ?> **This function is called in the `Worker` process after a `TCP` client connection is closed.**
 
@@ -536,6 +539,9 @@ function onManagerStart(Swoole\Server $server);
       * In [SWOOLE_BASE](/learn?id=swoole_base) mode, if the `worker_num`, `max_request`, and `task_worker_num` parameters are set, the underlying system will create a `manager` process to manage worker processes. Consequently, the `onManagerStart` and `onManagerStop` event callbacks will be triggered.
 ## onManagerStop
 
+?> In `SWOOLE_THREAD` mode since `v6.3.0`, `ManagerStop` waits for event, task and user workers to finish. Set a shared stop flag and wake user workers in [BeforeShutdown](/server/events?id=onbeforeshutdown). Calls to `reload()` from manager callbacks queue work for the manager loop.
+
+
 ?> **Triggered when the manager process ends**
 
 ```php
@@ -644,3 +650,11 @@ $server->on('Finish', function (Swoole\Server $serv, Swoole\Server\TaskResult $r
     var_dump($result);
 });
 ```
+
+## onBufferFull
+
+Triggered at the [high watermark](/server/setting?id=buffer_high_watermark). Since `v6.3.0` the worker event loop defers this callback. Pause writes to that connection until `onBufferEmpty`.
+
+## onBufferEmpty
+
+The worker defers this callback when the output buffer falls to the [low watermark](/server/setting?id=buffer_low_watermark). Since `v6.3.1` reaching that point rearms `onBufferFull` even without an empty callback.

@@ -61,7 +61,7 @@ run(function () {
 构造方法。构造`Coroutine\Socket`对象。
 
 ```php
-Swoole\Coroutine\Socket::__construct(int $domain, int $type, int $protocol);
+Swoole\Coroutine\Socket->__construct(int $domain, int $type, int $protocol = IPPROTO_IP)
 ```
 
 !> 详情可参见`man socket`文档。
@@ -95,7 +95,7 @@ Swoole\Coroutine\Socket::__construct(int $domain, int $type, int $protocol);
 !> Swoole版本 >= v4.3.2
 
 ```php
-Swoole\Coroutine\Socket->getOption(int $level, int $optname): mixed
+Swoole\Coroutine\Socket->getOption(int $level, int $opt_name): mixed
 ```
 
   * **参数** 
@@ -108,7 +108,7 @@ Swoole\Coroutine\Socket->getOption(int $level, int $optname): mixed
       !> 例如，要在套接字级别检索选项，将使用`SOL_SOCKET`的 `level` 参数。  
       可以通过指定该级别的协议编号来使用其他级别，例如`TCP`。可以使用[getprotobyname](https://www.php.net/manual/zh/function.getprotobyname.php)函数找到协议号。
 
-    * **`int $optname`**
+    * **`int $opt_name`**
       * **功能**：可用的套接字选项与[socket_get_option()](https://www.php.net/manual/zh/function.socket-get-option.php)函数的套接字选项相同
       * **默认值**：无
       * **其它值**：无
@@ -122,7 +122,7 @@ Swoole\Coroutine\Socket->getOption(int $level, int $optname): mixed
 !> Swoole版本 >= v4.3.2
 
 ```php
-Swoole\Coroutine\Socket->setOption(int $level, int $optname, mixed $optval): bool
+Swoole\Coroutine\Socket->setOption(int $level, int $opt_name, mixed $opt_value): bool
 ```
 
   * **参数** 
@@ -135,12 +135,12 @@ Swoole\Coroutine\Socket->setOption(int $level, int $optname, mixed $optval): boo
       !> 例如，要在套接字级别检索选项，将使用`SOL_SOCKET`的 `level` 参数。  
       可以通过指定该级别的协议编号来使用其他级别，例如`TCP`。可以使用[getprotobyname](https://www.php.net/manual/zh/function.getprotobyname.php)函数找到协议号。
 
-    * **`int $optname`**
+    * **`int $opt_name`**
       * **功能**：可用的套接字选项与[socket_get_option()](https://www.php.net/manual/zh/function.socket-get-option.php)函数的套接字选项相同
       * **默认值**：无
       * **其它值**：无
 
-    * **`int $optval`**
+    * **`int $opt_value`**
       * **功能**：选项的值 【可以是`int`、`bool`、`string`、`array`。根据`level`和`optname`决定。】
       * **默认值**：无
       * **其它值**：无
@@ -222,22 +222,22 @@ Swoole\Coroutine\Socket->bind(string $address, int $port = 0): bool
 !> 此方法没有`IO`操作，不会引起协程切换
 
 ```php
-Swoole\Coroutine\Socket->listen(int $backlog = 0): bool
+Swoole\Coroutine\Socket->listen(int $backlog = 512): bool
 ```
 
   * **参数** 
 
     * **`int $backlog`**
-      * **功能**：监听队列的长度【默认为`0`，系统底层使用`epoll`实现了异步`IO`，不存在阻塞，因此`backlog`的重要程度并不高】
-      * **默认值**：`0`
+      * **功能**：等待 `accept()` 的连接队列长度，实际值受系统上限约束
+      * **默认值**：`512`
       * **其它值**：无
 
       !> 如果应用中存在阻塞或耗时逻辑，`accept`接受连接不及时，新创建的连接就会堆积在`backlog`监听队列中，如超出`backlog`长度，服务就会拒绝新的连接进入
 
   * **返回值** 
 
-    * 绑定成功返回`true`
-    * 绑定失败返回`false`，请检查`errCode`属性获取失败原因
+    * 监听成功返回`true`
+    * 监听失败返回`false`，请检查`errCode`属性获取失败原因
 
   * **内核参数** 
 
@@ -258,7 +258,7 @@ Swoole\Coroutine\Socket->listen(int $backlog = 0): bool
 !> 该方法必须在使用`listen`方法后使用，适用于`Server`端。
 
 ```php
-Swoole\Coroutine\Socket->accept(float $timeout = 0): Coroutine\Socket|false;
+Swoole\Coroutine\Socket->accept(float $timeout = 0): Swoole\Coroutine\Socket|false
 ```
 
   * **参数** 
@@ -385,7 +385,7 @@ Swoole\Coroutine\Socket->send(string $data, float $timeout = 0): int|false
 !> Swoole版本 >= v4.3.0
 
 ```php
-Swoole\Coroutine\Socket->sendAll(string $data, float $timeout = 0) : int | false;
+Swoole\Coroutine\Socket->sendAll(string $data, float $timeout = 0): int|false
 ```
 
   * **参数** 
@@ -408,26 +408,47 @@ Swoole\Coroutine\Socket->sendAll(string $data, float $timeout = 0) : int | false
 
 ### peek()
 
-窥视读缓冲区中的数据, 相当于系统调用中的`recv(length, MSG_PEEK)`。
-
-!> `peek`是立即完成的, 不会挂起协程, 但有一次系统调用开销
+读取最多 `$length` 字节，数据仍留在接收缓冲区，下一次 `recv()` 可以再次读取。
 
 ```php
-Swoole\Coroutine\Socket->peek(int $length = 65535): string|false
+Swoole\Coroutine\Socket->peek(int $length = 65536, float $timeout = 0, int $flags = 0): string|false
 ```
 
-  * **参数** 
+`v6.3.0` 增加 `$timeout` 和 `$flags`。超时单位为秒，`0` 沿用当前读超时。没有数据时可能挂起当前协程。平台支持 `MSG_DONTWAIT` 时可传入此标志立即尝试读取。失败返回 `false`，检查 `errCode`。对于流式连接，空字符串表示对端已结束发送。
 
-    * **`int $length`**
-      * **功能**：指定用于拷贝窥视到的数据的内存大小 (注意：这里会分配内存, 过大的长度可能会导致内存耗尽)
-      * **值单位**：字节
-      * **默认值**：无
-      * **其它值**：无
+### export()
 
-  * **返回值** 
+?> Swoole >= `v6.3.0`
 
-    * 窥视成功返回数据
-    * 窥视失败返回`false`，并设置`errCode`属性
+```php
+Swoole\Coroutine\Socket->export(): resource|false
+```
+
+导出为 PHP 流，失败返回 `false`。每次调用都复制描述符，`fclose()` 和 `close()` 分别关闭各自的描述符。两端共享同一条连接，`shutdown()` 会影响两者。不要同时从两个接口读取，也不要用导出的流接管已有 TLS 会话。
+
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    $listener = new Swoole\Coroutine\Socket(AF_INET, SOCK_STREAM, 0);
+    $listener->bind('127.0.0.1', 0);
+    $listener->listen();
+    $client = new Swoole\Coroutine\Socket(AF_INET, SOCK_STREAM, 0);
+    $client->connect('127.0.0.1', $listener->getsockname()['port']);
+    $peer = $listener->accept();
+    $listener->close();
+    $peer->sendAll('ping');
+    echo $client->peek(4, 1.0), PHP_EOL;
+    $stream = $client->export();
+    $client->close();
+    if ($stream !== false) {
+        echo fread($stream, 4), PHP_EOL;
+        fclose($stream);
+    }
+    $peer->close();
+});
+```
+
+两次都输出 `ping`。
 
 ### recv()
 
@@ -436,7 +457,7 @@ Swoole\Coroutine\Socket->peek(int $length = 65535): string|false
 !> `recv`方法会立即挂起当前协程并监听可读事件，等待对端发送数据后，可读事件触发时，执行`recv`系统调用获取`socket`缓存区中的数据，并唤醒该协程。
 
 ```php
-Swoole\Coroutine\Socket->recv(int $length = 65535, float $timeout = 0): string|false
+Swoole\Coroutine\Socket->recv(int $length = 65536, float $timeout = 0): string|false
 ```
 
   * **参数** 
@@ -444,7 +465,7 @@ Swoole\Coroutine\Socket->recv(int $length = 65535, float $timeout = 0): string|f
     * **`int $length`**
       * **功能**：指定用于接收数据的内存大小 (注意：这里会分配内存, 过大的长度可能会导致内存耗尽)
       * **值单位**：字节
-      * **默认值**：无
+      * **默认值**：`65536`
       * **其它值**：无
 
     * **`float $timeout`**
@@ -471,7 +492,7 @@ TCP数据包边界问题请参考`setProtocol()`方法，或者用`sendto()`;
 !> Swoole版本 >= v4.3.0
 
 ```php
-Swoole\Coroutine\Socket->recvAll(int $length = 65535, float $timeout = 0): string|false
+Swoole\Coroutine\Socket->recvAll(int $length = 65536, float $timeout = 0): false|string
 ```
 
   * **参数** 
@@ -479,7 +500,7 @@ Swoole\Coroutine\Socket->recvAll(int $length = 65535, float $timeout = 0): strin
     * **`int $length`**
       * **功能**：期望接收到的数据大小 (注意：这里会分配内存, 过大的长度可能会导致内存耗尽)
       * **值单位**：字节
-      * **默认值**：无
+      * **默认值**：`65536`
       * **其它值**：无
 
     * **`float $timeout`**
@@ -503,7 +524,7 @@ Swoole\Coroutine\Socket->recvAll(int $length = 65535, float $timeout = 0): strin
 !> Swoole版本 >= v4.5.7
 
 ```php
-Swoole\Coroutine\Socket->readVector(array $io_vector, float $timeout = 0): array|false
+Swoole\Coroutine\Socket->readVector(array $io_vector, float $timeout = 0): false|array
 ```
 
   * **参数** 
@@ -523,7 +544,7 @@ Swoole\Coroutine\Socket->readVector(array $io_vector, float $timeout = 0): array
   * **返回值**
 
     * 接收成功返回的分段数据
-    * 接收失败返回空数组，并设置`errCode`属性
+    * 读到流末尾且没有数据时返回空数组，读取失败时返回 `false` 并设置 `errCode`
     * 接收超时，错误码为`ETIMEDOUT`
 
   * **示例** 
@@ -544,7 +565,7 @@ $ret = $socket->readVector([5, 5]);
 !> Swoole版本 >= v4.5.7
 
 ```php
-Swoole\Coroutine\Socket->readVectorAll(array $io_vector, float $timeout = 0): array|false
+Swoole\Coroutine\Socket->readVectorAll(array $io_vector, float $timeout = 0): false|array
 ```
 
   * **参数** 
@@ -564,7 +585,7 @@ Swoole\Coroutine\Socket->readVectorAll(array $io_vector, float $timeout = 0): ar
   * **返回值**
 
     * 接收成功返回的分段数据
-    * 接收失败返回空数组，并设置`errCode`属性
+    * 读到流末尾且没有数据时返回空数组，读取失败时返回 `false` 并设置 `errCode`
     * 接收超时，错误码为`ETIMEDOUT`
 
 ### writeVector()
@@ -576,7 +597,7 @@ Swoole\Coroutine\Socket->readVectorAll(array $io_vector, float $timeout = 0): ar
 !> Swoole版本 >= v4.5.7
 
 ```php
-Swoole\Coroutine\Socket->writeVector(array $io_vector, float $timeout = 0): int|false
+Swoole\Coroutine\Socket->writeVector(array $io_vector, float $timeout = 0): false|int
 ```
 
   * **参数** 
@@ -615,7 +636,7 @@ $socket->writeVector(['hello', 'world']);
 !> Swoole版本 >= v4.5.7
 
 ```php
-Swoole\Coroutine\Socket->writeVectorAll(array $io_vector, float $timeout = 0): int|false
+Swoole\Coroutine\Socket->writeVectorAll(array $io_vector, float $timeout = 0): false|int
 ```
 
   * **参数** 
@@ -652,7 +673,7 @@ $socket->writeVectorAll(['hello', 'world']);
 !> Swoole版本 >= v4.4.0
 
 ```php
-Swoole\Coroutine\Socket->recvPacket(float $timeout = 0): string|false
+Swoole\Coroutine\Socket->recvPacket(float $timeout = 0): false|string
 ```
 
   * **参数** 
@@ -673,7 +694,7 @@ Swoole\Coroutine\Socket->recvPacket(float $timeout = 0): string|false
 用于解决 [socket_read](https://www.php.net/manual/en/function.socket-read.php) 兼容性问题
 
 ```php
-Swoole\Coroutine\Socket->recvLine(int $length = 65535, float $timeout = 0): string|false
+Swoole\Coroutine\Socket->recvLine(int $length = 65536, float $timeout = 0): string|false
 ```
 
 ### recvWithBuffer()
@@ -681,7 +702,7 @@ Swoole\Coroutine\Socket->recvLine(int $length = 65535, float $timeout = 0): stri
 用于解决使用 `recv(1)` 逐字节接收时产生大量系统调用问题
 
 ```php
-Swoole\Coroutine\Socket->recvWithBuffer(int $length = 65535, float $timeout = 0): string|false
+Swoole\Coroutine\Socket->recvWithBuffer(int $length = 65536, float $timeout = 0): string|false
 ```
 
 ### recvfrom()
@@ -691,12 +712,12 @@ Swoole\Coroutine\Socket->recvWithBuffer(int $length = 65535, float $timeout = 0)
 !> 此方法会引起[协程调度](/coroutine?id=协程调度)，底层会立即挂起当前协程，并监听可读事件。可读事件触发，收到数据后执行`recvfrom`系统调用获取数据包。
 
 ```php
-Swoole\Coroutine\Socket->recvfrom(array &$peer, float $timeout = 0): string|false
+Swoole\Coroutine\Socket->recvfrom(mixed &$peername, float $timeout = 0): string|false
 ```
 
 * **参数**
 
-    * **`array $peer`**
+    * **`array $peername`**
         * **功能**：对端地址和端口，引用类型。【函数成功返回时会设置为数组，包括`address`和`port`两个元素】
         * **默认值**：无
         * **其它值**：无
@@ -709,8 +730,8 @@ Swoole\Coroutine\Socket->recvfrom(array &$peer, float $timeout = 0): string|fals
 
 * **返回值**
 
-    * 成功接收数据，返回数据内容，并设置`$peer`为数组
-    * 失败返回`false`，并设置`errCode`属性，不修改`$peer`的内容
+    * 成功接收数据，返回数据内容，并设置`$peername`为数组
+    * 失败返回`false`，并设置`errCode`属性，不修改`$peername`的内容
 
 * **示例**
 
@@ -737,12 +758,12 @@ run(function () {
 !> 此方法没有[协程调度](/coroutine?id=协程调度)，底层会立即调用`sendto`向目标主机发送数据。此方法不会监听可写，`sendto`可能会因为缓存区已满而返会`false`，需要自行处理，或者使用`send`方法。
 
 ```php
-Swoole\Coroutine\Socket->sendto(string $address, int $port, string $data): int|false
+Swoole\Coroutine\Socket->sendto(string $addr, int $port, string $data): int|false
 ```
 
   * **参数** 
 
-    * **`string $address`**
+    * **`string $addr`**
       * **功能**：目标主机的`IP`地址或[unixSocket](/learn?id=什么是IPC)路径【`sendto`不支持域名，使用`AF_INET`或`AF_INET6`时，必须传入合法的`IP`地址，否则发送会返回失败】
       * **默认值**：无
       * **其它值**：无
@@ -776,7 +797,7 @@ $socket->sendto('127.0.0.1', 9601, 'Hello');
 !> 此方法没有[协程调度](/coroutine?id=协程调度)开销。
 
 ```php
-Swoole\Coroutine\Socket->getsockname(): array|false
+Swoole\Coroutine\Socket->getsockname(): false|array
 ```
 
   * **返回值** 
@@ -791,13 +812,53 @@ Swoole\Coroutine\Socket->getsockname(): array|false
 ?> 此方法没有[协程调度](/coroutine?id=协程调度)开销。
 
 ```php
-Swoole\Coroutine\Socket->getpeername(): array|false
+Swoole\Coroutine\Socket->getpeername(): false|array
 ```
 
   * **返回值** 
 
     * 调用成功返回，包含`address`和`port`的数组
     * 调用失败返回`false`，并设置`errCode`属性
+
+### getBoundCid()
+
+```php
+Swoole\Coroutine\Socket->getBoundCid(int $event): int
+```
+
+传入 `SWOOLE_EVENT_READ` 或 `SWOOLE_EVENT_WRITE`，查询正在等待对应事件的协程 ID。
+
+### cancel()
+
+```php
+Swoole\Coroutine\Socket->cancel(int $event = SWOOLE_EVENT_READ): bool
+```
+
+取消正在等待的读或写操作，默认为读。取消成功返回 `true`，失败返回 `false`。套接字仍可继续使用。
+
+### shutdown()
+
+```php
+Swoole\Coroutine\Socket->shutdown(int $how = 2): bool
+```
+
+关闭指定方向，`0` 为读，`1` 为写，`2` 为双向。返回操作是否成功，仍需调用 `close()` 释放描述符。
+
+### sslHandshake()
+
+```php
+Swoole\Coroutine\Socket->sslHandshake(): bool
+```
+
+在启用 OpenSSL 的构建中执行 TLS 握手。成功返回 `true`，失败返回 `false`。
+
+### sendFile()
+
+```php
+Swoole\Coroutine\Socket->sendFile(string $file, int $offset = 0, int $length = 0): bool
+```
+
+从 `$offset` 字节处发送文件，`$length` 为 `0` 时发送到文件末尾。成功返回 `true`，失败返回 `false`。
 
 ### close()
 
@@ -822,707 +883,38 @@ Swoole\Coroutine\Socket->close(): bool
 Swoole\Coroutine\Socket->isClosed(): bool
 ```
 
-## 常量
-
-等价于`sockets`扩展提供的常量, 且不会与`sockets`扩展产生冲突
-
-!> 在不同系统下的值会有出入, 以下代码仅为示例, 请勿使用其值
+### import()
 
 ```php
-define ('AF_UNIX', 1);
-define ('AF_INET', 2);
-
-/**
- * Only available if compiled with IPv6 support.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('AF_INET6', 10);
-define ('SOCK_STREAM', 1);
-define ('SOCK_DGRAM', 2);
-define ('SOCK_RAW', 3);
-define ('SOCK_SEQPACKET', 5);
-define ('SOCK_RDM', 4);
-define ('MSG_OOB', 1);
-define ('MSG_WAITALL', 256);
-define ('MSG_CTRUNC', 8);
-define ('MSG_TRUNC', 32);
-define ('MSG_PEEK', 2);
-define ('MSG_DONTROUTE', 4);
-
-/**
- * Not available on Windows platforms.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('MSG_EOR', 128);
-
-/**
- * Not available on Windows platforms.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('MSG_EOF', 512);
-define ('MSG_CONFIRM', 2048);
-define ('MSG_ERRQUEUE', 8192);
-define ('MSG_NOSIGNAL', 16384);
-define ('MSG_DONTWAIT', 64);
-define ('MSG_MORE', 32768);
-define ('MSG_WAITFORONE', 65536);
-define ('MSG_CMSG_CLOEXEC', 1073741824);
-define ('SO_DEBUG', 1);
-define ('SO_REUSEADDR', 2);
-
-/**
- * This constant is only available in PHP 5.4.10 or later on platforms that
- * support the <b>SO_REUSEPORT</b> socket option: this
- * includes Mac OS X and FreeBSD, but does not include Linux or Windows.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SO_REUSEPORT', 15);
-define ('SO_KEEPALIVE', 9);
-define ('SO_DONTROUTE', 5);
-define ('SO_LINGER', 13);
-define ('SO_BROADCAST', 6);
-define ('SO_OOBINLINE', 10);
-define ('SO_SNDBUF', 7);
-define ('SO_RCVBUF', 8);
-define ('SO_SNDLOWAT', 19);
-define ('SO_RCVLOWAT', 18);
-define ('SO_SNDTIMEO', 21);
-define ('SO_RCVTIMEO', 20);
-define ('SO_TYPE', 3);
-define ('SO_ERROR', 4);
-define ('SO_BINDTODEVICE', 25);
-define ('SOL_SOCKET', 1);
-define ('SOMAXCONN', 128);
-
-/**
- * Used to disable Nagle TCP algorithm.
- * Added in PHP 5.2.7.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('TCP_NODELAY', 1);
-define ('PHP_NORMAL_READ', 1);
-define ('PHP_BINARY_READ', 2);
-define ('MCAST_JOIN_GROUP', 42);
-define ('MCAST_LEAVE_GROUP', 45);
-define ('MCAST_BLOCK_SOURCE', 43);
-define ('MCAST_UNBLOCK_SOURCE', 44);
-define ('MCAST_JOIN_SOURCE_GROUP', 46);
-define ('MCAST_LEAVE_SOURCE_GROUP', 47);
-define ('IP_MULTICAST_IF', 32);
-define ('IP_MULTICAST_TTL', 33);
-define ('IP_MULTICAST_LOOP', 34);
-define ('IPV6_MULTICAST_IF', 17);
-define ('IPV6_MULTICAST_HOPS', 18);
-define ('IPV6_MULTICAST_LOOP', 19);
-define ('IPV6_V6ONLY', 27);
-
-/**
- * Operation not permitted.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EPERM', 1);
-
-/**
- * No such file or directory.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOENT', 2);
-
-/**
- * Interrupted system call.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EINTR', 4);
-
-/**
- * I/O error.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EIO', 5);
-
-/**
- * No such device or address.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENXIO', 6);
-
-/**
- * Arg list too long.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_E2BIG', 7);
-
-/**
- * Bad file number.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EBADF', 9);
-
-/**
- * Try again.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EAGAIN', 11);
-
-/**
- * Out of memory.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOMEM', 12);
-
-/**
- * Permission denied.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EACCES', 13);
-
-/**
- * Bad address.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EFAULT', 14);
-
-/**
- * Block device required.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOTBLK', 15);
-
-/**
- * Device or resource busy.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EBUSY', 16);
-
-/**
- * File exists.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EEXIST', 17);
-
-/**
- * Cross-device link.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EXDEV', 18);
-
-/**
- * No such device.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENODEV', 19);
-
-/**
- * Not a directory.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOTDIR', 20);
-
-/**
- * Is a directory.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EISDIR', 21);
-
-/**
- * Invalid argument.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EINVAL', 22);
-
-/**
- * File table overflow.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENFILE', 23);
-
-/**
- * Too many open files.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EMFILE', 24);
-
-/**
- * Not a typewriter.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOTTY', 25);
-
-/**
- * No space left on device.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOSPC', 28);
-
-/**
- * Illegal seek.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ESPIPE', 29);
-
-/**
- * Read-only file system.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EROFS', 30);
-
-/**
- * Too many links.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EMLINK', 31);
-
-/**
- * Broken pipe.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EPIPE', 32);
-
-/**
- * File name too long.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENAMETOOLONG', 36);
-
-/**
- * No record locks available.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOLCK', 37);
-
-/**
- * Function not implemented.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOSYS', 38);
-
-/**
- * Directory not empty.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOTEMPTY', 39);
-
-/**
- * Too many symbolic links encountered.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ELOOP', 40);
-
-/**
- * Operation would block.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EWOULDBLOCK', 11);
-
-/**
- * No message of desired type.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOMSG', 42);
-
-/**
- * Identifier removed.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EIDRM', 43);
-
-/**
- * Channel number out of range.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ECHRNG', 44);
-
-/**
- * Level 2 not synchronized.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EL2NSYNC', 45);
-
-/**
- * Level 3 halted.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EL3HLT', 46);
-
-/**
- * Level 3 reset.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EL3RST', 47);
-
-/**
- * Link number out of range.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ELNRNG', 48);
-
-/**
- * Protocol driver not attached.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EUNATCH', 49);
-
-/**
- * No CSI structure available.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOCSI', 50);
-
-/**
- * Level 2 halted.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EL2HLT', 51);
-
-/**
- * Invalid exchange.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EBADE', 52);
-
-/**
- * Invalid request descriptor.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EBADR', 53);
-
-/**
- * Exchange full.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EXFULL', 54);
-
-/**
- * No anode.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOANO', 55);
-
-/**
- * Invalid request code.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EBADRQC', 56);
-
-/**
- * Invalid slot.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EBADSLT', 57);
-
-/**
- * Device not a stream.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOSTR', 60);
-
-/**
- * No data available.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENODATA', 61);
-
-/**
- * Timer expired.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ETIME', 62);
-
-/**
- * Out of streams resources.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOSR', 63);
-
-/**
- * Machine is not on the network.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENONET', 64);
-
-/**
- * Object is remote.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EREMOTE', 66);
-
-/**
- * Link has been severed.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOLINK', 67);
-
-/**
- * Advertise error.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EADV', 68);
-
-/**
- * Srmount error.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ESRMNT', 69);
-
-/**
- * Communication error on send.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ECOMM', 70);
-
-/**
- * Protocol error.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EPROTO', 71);
-
-/**
- * Multihop attempted.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EMULTIHOP', 72);
-
-/**
- * Not a data message.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EBADMSG', 74);
-
-/**
- * Name not unique on network.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOTUNIQ', 76);
-
-/**
- * File descriptor in bad state.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EBADFD', 77);
-
-/**
- * Remote address changed.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EREMCHG', 78);
-
-/**
- * Interrupted system call should be restarted.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ERESTART', 85);
-
-/**
- * Streams pipe error.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ESTRPIPE', 86);
-
-/**
- * Too many users.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EUSERS', 87);
-
-/**
- * Socket operation on non-socket.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOTSOCK', 88);
-
-/**
- * Destination address required.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EDESTADDRREQ', 89);
-
-/**
- * Message too long.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EMSGSIZE', 90);
-
-/**
- * Protocol wrong type for socket.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EPROTOTYPE', 91);
-define ('SOCKET_ENOPROTOOPT', 92);
-
-/**
- * Protocol not supported.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EPROTONOSUPPORT', 93);
-
-/**
- * Socket type not supported.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ESOCKTNOSUPPORT', 94);
-
-/**
- * Operation not supported on transport endpoint.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EOPNOTSUPP', 95);
-
-/**
- * Protocol family not supported.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EPFNOSUPPORT', 96);
-
-/**
- * Address family not supported by protocol.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EAFNOSUPPORT', 97);
-define ('SOCKET_EADDRINUSE', 98);
-
-/**
- * Cannot assign requested address.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EADDRNOTAVAIL', 99);
-
-/**
- * Network is down.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENETDOWN', 100);
-
-/**
- * Network is unreachable.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENETUNREACH', 101);
-
-/**
- * Network dropped connection because of reset.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENETRESET', 102);
-
-/**
- * Software caused connection abort.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ECONNABORTED', 103);
-
-/**
- * Connection reset by peer.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ECONNRESET', 104);
-
-/**
- * No buffer space available.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOBUFS', 105);
-
-/**
- * Transport endpoint is already connected.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EISCONN', 106);
-
-/**
- * Transport endpoint is not connected.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOTCONN', 107);
-
-/**
- * Cannot send after transport endpoint shutdown.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ESHUTDOWN', 108);
-
-/**
- * Too many references: cannot splice.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ETOOMANYREFS', 109);
-
-/**
- * Connection timed out.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ETIMEDOUT', 110);
-
-/**
- * Connection refused.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ECONNREFUSED', 111);
-
-/**
- * Host is down.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EHOSTDOWN', 112);
-
-/**
- * No route to host.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EHOSTUNREACH', 113);
-
-/**
- * Operation already in progress.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EALREADY', 114);
-
-/**
- * Operation now in progress.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EINPROGRESS', 115);
-
-/**
- * Is a named type file.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EISNAM', 120);
-
-/**
- * Remote I/O error.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EREMOTEIO', 121);
-
-/**
- * Quota exceeded.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EDQUOT', 122);
-
-/**
- * No medium found.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_ENOMEDIUM', 123);
-
-/**
- * Wrong medium type.
- * @link http://php.net/manual/en/sockets.constants.php
- */
-define ('SOCKET_EMEDIUMTYPE', 124);
-define ('IPPROTO_IP', 0);
-define ('IPPROTO_IPV6', 41);
-define ('SOL_TCP', 6);
-define ('SOL_UDP', 17);
-define ('IPV6_UNICAST_HOPS', 16);
-define ('IPV6_RECVPKTINFO', 49);
-define ('IPV6_PKTINFO', 50);
-define ('IPV6_RECVHOPLIMIT', 51);
-define ('IPV6_HOPLIMIT', 52);
-define ('IPV6_RECVTCLASS', 66);
-define ('IPV6_TCLASS', 67);
-define ('SCM_RIGHTS', 1);
-define ('SCM_CREDENTIALS', 2);
-define ('SO_PASSCRED', 16);
+Swoole\Coroutine\Socket::import($stream): Swoole\Coroutine\Socket|false
 ```
+
+将 PHP 的 socket 流资源导入协程。成功时返回使用独立描述符的 `Socket`，失败返回 `false`。若 PHP 流中还有已缓冲但未读取的数据，导入会失败，需先读完这些数据。
+
+成功后原流关闭读缓冲。两者可以分别关闭，但共享同一个接收队列，避免交替读取。反向转换请使用 [export()](/coroutine_client/socket?id=export)。
+
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    [$reader, $writer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+    $socket = Swoole\Coroutine\Socket::import($reader);
+    fclose($reader);
+    if ($socket !== false) {
+        fwrite($writer, 'hello');
+        echo $socket->recvAll(5, 1.0), PHP_EOL;
+        $socket->close();
+    }
+    fclose($writer);
+});
+```
+
+## 常量
+
+常量的数值因平台而异。使用名称，避免硬编码或重新定义常量。
+
+用途 | 常量示例
+---|---
+地址族 | `AF_INET`、`AF_INET6`、`AF_UNIX`
+套接字类型 | `SOCK_STREAM`、`SOCK_DGRAM`
+协议 | `IPPROTO_IP`、`IPPROTO_TCP`、`IPPROTO_UDP`
+套接字选项 | `SOL_SOCKET`、`SO_REUSEADDR`、`SO_KEEPALIVE`

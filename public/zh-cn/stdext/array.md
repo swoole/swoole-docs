@@ -1,5 +1,7 @@
 # Array 方法
 
+!> 本页仅供查阅旧版。`v6.3.0` 已移除 `stdext` 模块，请参阅[迁移说明](/version/bc?id=stdext)。
+
 ## 映射关系列表
 例如`$array = [1, 2, 3]` 使用 `$array->count()` 获取数组长度，等同于调用 `count($array)`。
 

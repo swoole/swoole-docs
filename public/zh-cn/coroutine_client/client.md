@@ -46,12 +46,20 @@ $client->set(array(
 ));
 ```
 
+### __construct()
+
+```php
+Swoole\Coroutine\Client->__construct(int $type)
+```
+
+传入套接字类型，如 `SWOOLE_SOCK_TCP` 或 `SWOOLE_SOCK_UDP`。在协程内使用客户端。
+
 ### connect()
 
 连接到远程服务器。
 
 ```php
-Swoole\Coroutine\Client->connect(string $host, int $port, float $timeout = 0.5): bool
+Swoole\Coroutine\Client->connect(string $host, int $port = 0, float $timeout = 0, int $sock_flag = 0): bool
 ```
 
   * **参数** 
@@ -63,13 +71,13 @@ Swoole\Coroutine\Client->connect(string $host, int $port, float $timeout = 0.5):
 
     * **`int $port`**
       * **功能**：远程服务器端口
-      * **默认值**：无
+      * **默认值**：`0`
       * **其它值**：无
 
     * **`float $timeout`**
       * **功能**：网络IO的超时时间；包括`connect/send/recv`，超时发生时，连接会被自动`close`，参考[客户端超时规则](/coroutine_client/init?id=超时规则)
       * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：`0.5s`
+      * **默认值**：`0`，沿用客户端连接超时设置
       * **其它值**：无
 
 * **提示**
@@ -128,8 +136,10 @@ Swoole\Coroutine\Client->isConnected(): bool
 发送数据。
 
 ```php
-Swoole\Coroutine\Client->send(string $data): int|bool
+Swoole\Coroutine\Client->send(string $data, float $timeout = 0): int|false
 ```
+
+`$timeout` 单位为秒，`0` 沿用客户端超时设置。发送失败返回 `false`。
 
   * **参数** 
 
@@ -148,7 +158,7 @@ Swoole\Coroutine\Client->send(string $data): int|bool
 recv方法用于从服务器端接收数据。
 
 ```php
-Swoole\Coroutine\Client->recv(float $timeout = 0): string|bool
+Swoole\Coroutine\Client->recv(float $timeout = 0): string|false
 ```
 
   * **参数** 
@@ -169,6 +179,50 @@ Swoole\Coroutine\Client->recv(float $timeout = 0): string|bool
     * `recv`返回空字符串表示服务端主动关闭连接，需要`close`
     * `recv`失败，返回`false`，检测`$client->errCode`获取错误原因，处理方式可参考下文的[完整示例](/coroutine_client/client?id=完整示例)
 
+### sendfile()
+
+```php
+Swoole\Coroutine\Client->sendfile(string $filename, int $offset = 0, int $length = 0): bool
+```
+
+从 `$offset` 字节处开始发送本地文件，`$length` 为 `0` 时发送到文件末尾。成功返回 `true`，失败返回 `false`。
+
+### sendto()
+
+```php
+Swoole\Coroutine\Client->sendto(string $address, int $port, string $data): bool
+Swoole\Coroutine\Client->recvfrom(int $length, mixed &$address, mixed &$port = 0): false|string
+```
+
+发送数据报时指定目标地址和端口。接收时指定最大字节数，发送方地址和端口通过引用写回。`recvfrom()` 返回数据字符串，失败返回 `false`。
+
+### enableSSL()
+
+```php
+Swoole\Coroutine\Client->enableSSL(): bool
+Swoole\Coroutine\Client->getPeerCert(): false|string
+Swoole\Coroutine\Client->verifyPeerCert(bool $allow_self_signed = false): bool
+```
+
+需要 OpenSSL 支持。依次用于在已建立的连接上启用 TLS、获取证书字符串和验证对端证书。失败均返回 `false`。
+
+### exportSocket()
+
+```php
+Swoole\Coroutine\Client->exportSocket(): Swoole\Coroutine\Socket|false
+```
+
+获取客户端使用的 [协程套接字](/coroutine_client/socket)，失败返回 `false`。
+
+### getsockname()
+
+```php
+Swoole\Coroutine\Client->getsockname(): array|false
+Swoole\Coroutine\Client->getpeername(): array|false
+```
+
+分别返回本地和对端地址信息，失败时返回 `false`。
+
 ### close()
 
 关闭连接。
@@ -186,7 +240,7 @@ Swoole\Coroutine\Client->close(): bool
 !> `peek`方法直接操作`socket`，因此不会引起[协程调度](/coroutine?id=协程调度)。
 
 ```php
-Swoole\Coroutine\Client->peek(int $length = 65535): string
+Swoole\Coroutine\Client->peek(int $length = 65535): string|false
 ```
 
   * **提示**

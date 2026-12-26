@@ -1,15 +1,21 @@
 # Coroutine\WaitGroup
 
-在`Swoole4`中可以使用[Channel](/coroutine/channel)实现协程间的通信、依赖管理、协程同步。基于[Channel](/coroutine/channel)可以很容易地实现`Golang`的`sync.WaitGroup`功能。
+等待一组协程完成。由内置 PHP 库实现。可用计数器明确指定要等待的任务数。需要按对象生命周期等待时，可使用 [Barrier](/coroutine/barrier)。
 
-## 实现代码
+## 方法
 
-> 此功能是使用PHP编写的功能，并不是C/C++代码，实现源代码在 [Library](https://github.com/swoole/library/blob/master/src/core/Coroutine/WaitGroup.php) 当中
+```php
+Swoole\Coroutine\WaitGroup->__construct(int $delta = 0)
+Swoole\Coroutine\WaitGroup->add(int $delta = 1): void
+Swoole\Coroutine\WaitGroup->done(): void
+Swoole\Coroutine\WaitGroup->count(): int
+Swoole\Coroutine\WaitGroup->wait(float $timeout = -1): bool
+```
 
-* `add`方法增加计数
-* `done`表示任务已完成
-* `wait`等待所有任务完成恢复当前协程的执行
-* `WaitGroup`对象可以复用，`add`、`done`、`wait`之后可以再次使用
+* 用构造参数设置初始计数，或在启动协程前用 `add()` 增加计数。`count()` 返回尚未完成的任务数
+* 每个任务完成后调用一次 `done()`。使用 `finally` 确保提前返回或抛出异常时也会减少计数
+* `wait()` 在计数归零时返回 `true`。`$timeout` 单位为秒，默认为 `-1`，表示持续等待。超时返回 `false`，已启动的任务继续运行
+* 等待期间不能调用 `add()` 或再次调用 `wait()`。上一轮任务完成且 `wait()` 返回后才能复用
 
 ## 使用示例
 
@@ -17,56 +23,27 @@
 <?php
 use Swoole\Coroutine;
 use Swoole\Coroutine\WaitGroup;
-use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
 
-run(function () {
-    $wg = new WaitGroup();
-    $result = [];
-
-    $wg->add();
-    //启动第一个协程
-    Coroutine::create(function () use ($wg, &$result) {
-        //启动一个协程客户端client，请求淘宝首页
-        $cli = new Client('www.taobao.com', 443, true);
-        $cli->setHeaders([
-            'Host' => 'www.taobao.com',
-            'User-Agent' => 'Chrome/49.0.2587.3',
-            'Accept' => 'text/html,application/xhtml+xml,application/xml',
-            'Accept-Encoding' => 'gzip',
-        ]);
-        $cli->set(['timeout' => 1]);
-        $cli->get('/index.php');
-
-        $result['taobao'] = $cli->body;
-        $cli->close();
-
-        $wg->done();
-    });
-
-    $wg->add();
-    //启动第二个协程
-    Coroutine::create(function () use ($wg, &$result) {
-        //启动一个协程客户端client，请求百度首页
-        $cli = new Client('www.baidu.com', 443, true);
-        $cli->setHeaders([
-            'Host' => 'www.baidu.com',
-            'User-Agent' => 'Chrome/49.0.2587.3',
-            'Accept' => 'text/html,application/xhtml+xml,application/xml',
-            'Accept-Encoding' => 'gzip',
-        ]);
-        $cli->set(['timeout' => 1]);
-        $cli->get('/index.php');
-
-        $result['baidu'] = $cli->body;
-        $cli->close();
-
-        $wg->done();
-    });
-
-    //挂起当前协程，等待所有任务完成后恢复
-    $wg->wait();
-    //这里 $result 包含了 2 个任务执行结果
-    var_dump($result);
+Coroutine\run(function () {
+    $group = new WaitGroup();
+    $results = [];
+    foreach ([1, 2, 3] as $id) {
+        $group->add();
+        $cid = Coroutine::create(function () use ($group, $id, &$results) {
+            try {
+                Coroutine::sleep(0.01);
+                $results[$id] = $id * $id;
+            } finally {
+                $group->done();
+            }
+        });
+        if ($cid === false) {
+            $group->done();
+        }
+    }
+    if ($group->wait(1.0)) {
+        ksort($results);
+        echo json_encode(array_values($results)), PHP_EOL;
+    }
 });
 ```

@@ -29,22 +29,22 @@ $client->close();
 Constructor
 
 ```php
-Swoole\Client::__construct(int $sock_type, int $is_sync = SWOOLE_SOCK_SYNC, string $key);
+Swoole\Client->__construct(int $type, bool $async = SWOOLE_SOCK_SYNC, string $id = '')
 ```
 
 * **Parameters**
 
-  * **`int $sock_type`**
+  * **`int $type`**
     * **Function** : Represents the type of `socket`【supports `SWOOLE_SOCK_TCP`, `SWOOLE_SOCK_TCP6`, `SWOOLE_SOCK_UDP`, `SWOOLE_SOCK_UDP6`】. Refer to [this section](/server/methods?id=__construct) for specific meanings.
     * **Default Value** : None
     * **Other Values** : None
 
-  * **`int $is_sync`**
+  * **`int $async`**
     * **Function** : Synchronous blocking mode, currently only this one type. This parameter is kept for compatibility with the API.
     * **Default Value** : `SWOOLE_SOCK_SYNC`
     * **Other Values** : None
 
-  * **`string $key`**
+  * **`string $id`**
     * **Function** : Used for the `key` of long connections【default uses `IP:PORT` as the `key`. Same `key`, even if new twice, will use only one TCP connection】.
     * **Default Value** : `IP:PORT`
     * **Other Values** : None
@@ -64,13 +64,13 @@ The `Client` object's destructor automatically calls the [close](/client?id=clos
   * `Client` must be used in event [callback functions](/server/events).
   * `Server` can connect using a `socket client` written in any language. Similarly, `Client` can also connect to a `socket server` written in any language.
 
-!> Using this `Client` in the `Swoole4+` coroutine environment will revert to a [synchronous model](/learn?id=sync-io-vs-async-io).
+!> Using this `Client` in the `Swoole4+` coroutine environment will revert to a [synchronous model](/learn?id=synchronous-ioasynchronous-io).
 ### set()
 
 Set client parameters, which must be executed before [connect](/client?id=connect).
 
 ```php
-Swoole\Client->set(array $settings);
+Swoole\Client->set(array $settings): bool
 ```
 
 Refer to Client - [configuration options](/client?id=configuration) for available configuration options.
@@ -79,7 +79,7 @@ Refer to Client - [configuration options](/client?id=configuration) for availabl
 Connect to a remote server.
 
 ```php
-Swoole\Client->connect(string $host, int $port, float $timeout = 0.5, int $sock_flag = 0): bool
+Swoole\Client->connect(string $host, int $port = 0, float $timeout = 0.5, int $sock_flag = 0): bool
 ```
 
 * **Parameters**
@@ -152,7 +152,7 @@ Set the 4th parameter to `1` to enable `udp connect`, `$client->connect('192.168
 Receives data from the server.
 
 ```php
-Swoole\Client->recv(int $size = 65535, int $flags = 0): string | false
+Swoole\Client->recv(int $size = 65536, int $flag = 0): string|false
 ```
 
 * **Parameters**
@@ -162,8 +162,8 @@ Swoole\Client->recv(int $size = 65535, int $flags = 0): string | false
     * **Default Value**: None
     * **Other Values**: None
 
-  * **`int $flags`**
-    * **Function**: Additional configurable parameters, such as [Client::MSG_WAITALL](/client?id=clientmsg_waitall). Refer to [this section](/client?id=constants) for specific parameter values.
+  * **`int $flag`**
+    * **Function**: Additional configurable parameters, such as [Client::MSG_WAITALL](/client?id=swooleclientmsg_waitall). Refer to [this section](/client?id=constants) for specific parameter values.
     * **Default Value**: None
     * **Other Values**: None
 
@@ -175,14 +175,14 @@ Swoole\Client->recv(int $size = 65535, int $flags = 0): string | false
 
 * **EOF/Length Protocol**
 
-  * When the client enables `EOF/Length` detection, there is no need to set the `$size` and `$waitall` parameters. The extension layer will return the complete data package or `false`. Refer to the [Protocol Analysis](/client?id=protocol_analysis) section.
+  * When the client enables `EOF/Length` detection, there is no need to set the `$size` and `$waitall` parameters. The extension layer will return the complete data package or `false`. Refer to the [Protocol Analysis](/client?id=protocol-parsing) section.
   * If an incorrect package header or a length value that exceeds the [package_max_length](/server/setting?id=package_max_length) setting is received, `recv` will return an empty string, and the PHP code should close this connection.
 ### send()
 
 Send data to a remote server, data can only be sent to the peer after the connection is established.
 
 ```php
-Swoole\Client->send(string $data): int|false
+Swoole\Client->send(string $data, int $flag = 0): false|int
 ```
 
 * **Parameters**
@@ -263,10 +263,10 @@ Swoole\Client->sendto(string $ip, int $port, string $data): bool
     * **Other values**: N/A
 ### enableSSL()
 
-Enable dynamic SSL tunnel encryption. This function can only be used if `--enable-openssl` is enabled during the compilation of `swoole`.
+Enable dynamic SSL tunnel encryption.
 
 ```php
-Swoole\Client->enableSSL(): bool
+Swoole\Client->enableSSL(?callable $onSslReady = null): bool
 ```
 
 If the client communicates in plaintext when establishing the connection and later wishes to switch to SSL encryption, it can use the `enableSSL` method. If SSL is enabled from the beginning, please refer to [SSL configuration](/client?id=ssl-related). To dynamically enable SSL tunnel encryption using `enableSSL`, two conditions must be met:
@@ -295,10 +295,10 @@ $client->close();
 ```
 ### getPeerCert()
 
-Retrieve the server-side certificate information. This function can only be used if `--enable-openssl` is enabled when compiling `Swoole`.
+Retrieve the server-side certificate information.
 
 ```php
-Swoole\Client->getPeerCert(): string|false
+Swoole\Client->getPeerCert(): string|bool
 ```
 
 * **Return Value**
@@ -309,13 +309,12 @@ Swoole\Client->getPeerCert(): string|false
 
 You can use the `openssl_x509_parse` function provided by the `openssl` extension to parse the certificate information.
 
-!> Enable [--enable-openssl](/environment?id=Compilation-Options) when compiling Swoole.
 ### verifyPeerCert()
 
-Verify the server-side certificate. This function can only be used if `--enable-openssl` is enabled when compiling `swoole`.
+Verify the server-side certificate.
 
 ```php
-Swoole\Client->verifyPeerCert()
+Swoole\Client->verifyPeerCert(): bool
 ```
 ### isConnected()
 
@@ -392,12 +391,12 @@ Swoole\Client->shutdown(int $how): bool
     * **Other Values**：Swoole\Client::SHUT_RDWR (close read and write), SHUT_RD (close read), Swoole\Client::SHUT_WR (close write)
 ### getSocket()
 
-Obtain the underlying `socket` handle, and the returned object is a `sockets` resource handle.
+Returns a PHP `\Socket` object from the `sockets` extension, or `false` on failure.
 
-!> This method requires the `sockets` extension and needs [--enable-sockets](/environment?id=编译选项) option to be enabled during compilation.
+!> This method requires the `sockets` extension and needs [--enable-sockets](/environment?id=compilation-options) option to be enabled during compilation.
 
 ```php
-Swoole\Client->getSocket()
+Swoole\Client->getSocket(): \Socket|false
 ```
 
 Using the `socket_set_option` function, you can set some lower-level `socket` parameters.
@@ -415,16 +414,16 @@ Swoole\Client uses the `select` system call for parallel processing in the IO ev
 Function prototype:
 
 ```php
-int swoole_client_select(array &$read, array &$write, array &$error, float $timeout);
+function swoole_client_select(?array &$read, ?array &$write, ?array &$except, ?float $timeout = 0.5): false|int
 ```
 
-- `swoole_client_select` takes 4 parameters: `$read`, `$write`, `$error`, which are file descriptors for readable/writable/error.  
+- `swoole_client_select` takes 4 parameters: `$read`, `$write`, `$except`, which are file descriptors for readable/writable/error.
 - These 3 parameters must be arrays passed by reference. The elements of the arrays must be `swoole_client` objects.
 - This method is based on the `select` system call and supports a maximum of `1024` sockets.
 - The `$timeout` parameter is the timeout for the `select` system call, in seconds, as a floating-point number.
 - Its functionality is similar to PHP's built-in `stream_select()`, but `stream_select` only supports PHP's stream variable type and has poor performance.
 
-After a successful call, it will return the number of events and modify the `$read`/`$write`/`$error` arrays. Iterate through the arrays using `foreach`, and then execute `$item->recv`/`$item->send` to send/receive data. Or call `$item->close()` or `unset($item)` to close the socket.
+After a successful call, it will return the number of events and modify the `$read`/`$write`/`$except` arrays. Iterate through the arrays using `foreach`, and then execute `$item->recv`/`$item->send` to send/receive data. Or call `$item->close()` or `unset($item)` to close the socket.
 
 `swoole_client_select` returns `0` if there are no available IO operations within the specified time, indicating a timeout on the `select` call.
 
@@ -589,7 +588,7 @@ Close the write end of the client.
 `Client` can use the `set` method to configure some options and enable certain features.
 ### Protocol Parsing
 
-To solve the [TCP packet boundary problem](/learn?id=tcp数据包边界问题), the significance of related configurations is consistent with `Swoole\Server`. For more details, please refer to the configuration section of [Swoole\Server protocol](/server/setting?id=open_eof_check).
+To solve the [TCP packet boundary problem](/learn?id=tcp-packet-boundary-issue), the significance of related configurations is consistent with `Swoole\Server`. For more details, please refer to the configuration section of [Swoole\Server protocol](/server/setting?id=open_eof_check).
 
 * **End of Line Detection**
 
@@ -704,7 +703,7 @@ If `ssl_cafile` is not set, or the file pointed to by `ssl_cafile` does not exis
 ```php
 $client->set([
     'ssl_capath' => '/etc/capath/',
-])
+]);
 ```
 
 * **ssl_passphrase**

@@ -7,7 +7,7 @@ After version 4, Swoole integrates the [Library](https://github.com/swoole/libra
 Currently, the following tools/components are provided:
 
 - [Coroutine\WaitGroup](https://github.com/swoole/library/blob/master/src/core/Coroutine/WaitGroup.php) for waiting for concurrent coroutine tasks, [documentation](/coroutine/wait_group)
-- [Coroutine\FastCGI](https://github.com/swoole/library/tree/master/src/core/Coroutine/FastCGI) FastCGI client, [documentation](/coroutine_client/fastcgi)
+- [FastCGI migration](/coroutine_client/fastcgi)
 - [Coroutine\Server](https://github.com/swoole/library/blob/master/src/core/Coroutine/Server.php) coroutine server, [documentation](/coroutine/server)
 - [Coroutine\Barrier](https://github.com/swoole/library/blob/master/src/core/Coroutine/Barrier.php) coroutine barrier, [documentation](/coroutine/barrier)
 

@@ -1,4 +1,4 @@
-Sorry, could you please provide more context or let me know what specific questions or issues you would like help with? Thank you.
+# Usage FAQ
 ## How is the performance of Swoole
 
 > QPS comparison
@@ -239,10 +239,10 @@ PHP Fatal error:  Uncaught Error: Call to undefined function Co\run()
 PHP Fatal error:  Uncaught Error: Call to undefined function go()
 ```
 
-It means that your `Swoole` extension version is lower than `v4.4.0` or you have manually disabled [coroutine short names](/other/alias?id=coroutine-short-names). Here are some solutions:
+It means that your `Swoole` extension version is lower than `v4.4.0` or you have manually disabled [coroutine short names](/other/alias?id=coroutine-short-name). Here are some solutions:
 
 * If the version is too low, upgrade the extension version to `>= v4.4.0` or use the `go` keyword instead of `Co\run` to create a coroutine;
-* If coroutine short names are disabled, please enable [coroutine short names](/other/alias?id=coroutine-short-names);
+* If coroutine short names are disabled, please enable [coroutine short names](/other/alias?id=coroutine-short-name);
 * Replace `Co\run` or `go` with `Coroutine::create` to create a coroutine;
 * Use the full name: `Swoole\Coroutine\run`.
 ## Can we share one Redis or MySQL connection

@@ -70,7 +70,7 @@ coroutine cid:[2]
 Iterate through all coroutines in the current process and print their backtraces.
 
 ```php
-Swoole\Coroutine::listCoroutines(): Swoole\Coroitine\Iterator
+Swoole\Coroutine::listCoroutines(): Swoole\Coroutine\Iterator
 ```
 
 !> Requires `4.1.0` or higher version
@@ -85,4 +85,3 @@ foreach($coros as $cid)
 	var_dump(Coroutine::getBackTrace($cid));
 }
 ```
-

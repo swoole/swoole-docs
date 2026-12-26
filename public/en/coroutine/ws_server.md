@@ -128,51 +128,45 @@ Swoole\Http\Response->upgrade(): bool
 ```
 ### recv()
 
-Receives a `WebSocket` message.
-
-!> Do not use this method in [asynchronous style](/http_server) servers. Calling the `recv` method will [suspend](/coroutine?id=Coroutine_Scheduling) the current coroutine, waiting to resume the coroutine's execution when data arrives.
-
 ```php
-Swoole\Http\Response->recv(float $timeout = 0): Swoole\WebSocket\Frame | false | string
+Swoole\Http\Response->recv(float $timeout = 0): Swoole\WebSocket\Frame|false|string
 ```
 
-* **Return Value**
+Receive a frame after a successful `upgrade()`. `$timeout` is in seconds. A message returns a `Frame`, a peer closing the connection can return an empty string, and read failure returns `false`. Check the type before reading `data`.
 
-  * If a message is successfully received, it returns a `Swoole\WebSocket\Frame` object. Refer to [Swoole\WebSocket\Frame](/websocket_server?id=swoolewebsocketframe).
-  * If it fails, it returns `false`. Use [swoole_last_error()](/functions?id=swoole_last_error) to get the error code.
-  * If the connection is closed, it returns an empty string.
-  * For handling the return value, refer to [broadcast example](/coroutine/ws_server?id=Broadcast_Example).
+```php
+while (($frame = $response->recv(30.0)) instanceof Swoole\WebSocket\Frame) {
+    if (!$response->push($frame->data, $frame->opcode)) {
+        break;
+    }
+}
+$response->close();
+```
+
 ### push()
 
-Send a `WebSocket` data frame.
-
-!> This method should not be used in [asynchronous style](/http_server) servers. When sending large data packets, listening for writeability is required, causing multiple [coroutine switches](/coroutine?id=coroutine-scheduling).
-
 ```php
-Swoole\Http\Response->push(string|object $data, int $opcode = WEBSOCKET_OPCODE_TEXT, bool $finish = true): bool
+Swoole\Http\Response->push(Swoole\WebSocket\Frame|string $data, int $opcode = SWOOLE_WEBSOCKET_OPCODE_TEXT, int $flags = SWOOLE_WEBSOCKET_FLAG_FIN): bool
 ```
 
-* **Parameters**
+Send a frame after the handshake. `$flags` is a bitmask with `SWOOLE_WEBSOCKET_FLAG_FIN` set by default. Returns `true` on success or `false` on failure. See [WebSocket Server](/websocket_server?id=push) for frame types.
 
-  !> If the `$data` passed in is a [Swoole\WebSocket\Frame](/websocket_server?id=swoolewebsocketframe) object, subsequent parameters will be ignored, supporting the sending of various frame types.
+### ping()
 
-  * **`string|object $data`**
+```php
+Swoole\Http\Response->ping(string $data = ''): bool
+```
 
-    * **Functionality**: Content to be sent
-    * **Default**: None
-    * **Other values**: None
+Send a Ping frame after the handshake. Returns `true` on success or `false` if the connection is closed or sending fails.
 
-  * **`int $opcode`**
+### disconnect()
 
-    * **Functionality**: Specifies the format of the data content to be sent. Default is text. To send binary content, the `$opcode` parameter needs to be set to `WEBSOCKET_OPCODE_BINARY`.
-    * **Default**: `WEBSOCKET_OPCODE_TEXT`
-    * **Other values**: `WEBSOCKET_OPCODE_BINARY`
+```php
+Swoole\Http\Response->disconnect(int $code = SWOOLE_WEBSOCKET_CLOSE_NORMAL, string $reason = ""): bool
+```
 
-  * **`bool $finish`**
+Send a Close frame and disconnect the WebSocket. The default `$code` is `1000`. Supply an optional `$reason`. Returns `true` on success or `false` on failure.
 
-    * **Functionality**: Whether the sending is complete
-    * **Default**: `true`
-    * **Other values**: `false`
 ### close()
 
 Close the `WebSocket` connection.

@@ -1,121 +1,66 @@
-# Installing Swoole
+# Install Swoole
 
-The `Swoole` extension is built according to the standard PHP extension. Use `phpize` to generate compilation detection script, `./configure` to do compilation configuration detection, `make` for compilation, and `make install` for installation.
+?> This page covers Swoole 6.3 with PHP 8.2–8.5 CLI. See the [support policy](/version/supported) for older versions.
 
-* If there are no special requirements, be sure to compile and install the latest version of `Swoole` from [Swoole](https://github.com/swoole/swoole-src/releases/).
-* If the current user is not `root`, there may not be write permission for the PHP installation directory, so you need to use `sudo` or `su` during installation.
-* If updating the code directly on a `git` branch, make sure to execute `make clean` before recompiling.
-* Only supports three operating systems: `Linux` (kernel 2.3.32 or higher), `FreeBSD`, and `MacOS`.
-* Older Linux systems (such as `CentOS 6`) can use `RedHat` provided `devtools` for compilation, see [reference document](https://blog.csdn.net/ppdouble/article/details/52894271).
-* On the `Windows` platform, you can use `WSL (Windows Subsystem for Linux)` or `CygWin`.
-* Some extensions may not be compatible with the `Swoole` extension, refer to [extension conflicts](/getting_started/extension).
-## Installation Preparation
+## Installation preparation
 
-Before installing, make sure that the following software is already installed on your system:
-
-- Version `4.8` requires `php-7.2` or higher
-- Version `5.0` requires `php-8.0` or higher
-- `gcc-4.8` or higher
-- `make`
-- `autoconf`
-## Quick Installation
-
-> 1. Download Swoole source code
-
-* [https://github.com/swoole/swoole-src/releases](https://github.com/swoole/swoole-src/releases)
-* [https://pecl.php.net/package/swoole](https://pecl.php.net/package/swoole)
-* [https://gitee.com/swoole/swoole/tags](https://gitee.com/swoole/swoole/tags)
-
-> 2. Compile and install from source code
-
-After downloading the source code package, enter the source code directory in the terminal and execute the following commands for compilation and installation
-
-!> If `phpize` is not installed on Ubuntu, you can install it by running the command: `sudo apt-get install php-dev`
+On Linux, macOS or FreeBSD, install PHP development files, a C++14 compiler, `make`, `autoconf` and OpenSSL development files. Check that `phpize` and `php-config` match the PHP binary that will run your application.
 
 ```shell
-cd swoole-src && \
-phpize && \
-./configure && \
-sudo make && sudo make install
+php -v
+phpize --version
+php-config --version
 ```
 
-> 3. Enable the extension
+## Quick installation
 
-After successfully compiling and installing to the system, you need to add `extension=swoole.so` in `php.ini` to enable the Swoole extension
-## Advanced Complete Compilation Example
+Choose one installation method. Check [PECL](https://pecl.php.net/package/swoole) for availability before requesting a specific release.
 
-!> Developers who are new to Swoole should first try the simple compilation above. If further customization is needed, adjust the compilation parameters in the example below according to specific requirements and versions. [Compilation parameter reference](/environment?id=编译选项)
-
-The following script will download and compile the source code from the `master` branch. Make sure you have installed all dependencies, otherwise you will encounter various dependency errors.
+### PECL
 
 ```shell
-mkdir -p ~/build && \
-cd ~/build && \
-rm -rf ./swoole-src && \
-curl -o ./tmp/swoole.tar.gz https://github.com/swoole/swoole-src/archive/master.tar.gz -L && \
-tar zxvf ./tmp/swoole.tar.gz && \
-mv swoole-src* swoole-src && \
-cd swoole-src && \
-phpize && \
-./configure \
---enable-openssl --enable-sockets --enable-mysqlnd --enable-swoole-curl --enable-cares --enable-swoole-pgsql && \
-sudo make && sudo make install
+pecl install swoole-6.3.3
 ```
-## PECL
 
-> Note: The PECL release time is later than the GitHub release time.
-
-The Swoole project has been included in the PHP official extension library. Besides manually downloading and compiling, you can also use the `pecl` command provided by PHP official to download and install it in one go.
+### PIE
 
 ```shell
-pecl install swoole
+pie install swoole/swoole:6.3.3
 ```
 
-When installing Swoole via PECL, during the installation process, it will ask whether to enable certain features. You can also provide this information before running the installation, for example:
+### Build from source
+
+Download the [release archive](https://github.com/swoole/swoole-src/releases/tag/v6.3.3) or run these commands in an empty directory. Add any [build options](/environment?id=compilation-options) to `./configure`.
 
 ```shell
-pecl install -D 'enable-sockets="no" enable-openssl="yes" enable-http2="yes" enable-mysqlnd="yes" enable-swoole-json="no" enable-swoole-curl="yes" enable-cares="yes"' swoole
-
-#or
-pecl install --configureoptions 'enable-sockets="no" enable-openssl="yes" enable-http2="yes" enable-mysqlnd="yes" enable-swoole-json="no" enable-swoole-curl="yes" enable-cares="yes"' swoole
+curl -fL https://github.com/swoole/swoole-src/archive/refs/tags/v6.3.3.tar.gz -o swoole.tar.gz
+tar -xzf swoole.tar.gz
+cd swoole-src-6.3.3
+phpize
+./configure
+make
+sudo make install
 ```
-## Adding Swoole to php.ini
 
-After successfully compiling and installing, modify the `php.ini` file to add:
+## Enable and verify
+
+Run `php --ini` to locate the CLI configuration. Add the following line if the installer did not enable the extension.
 
 ```ini
 extension=swoole.so
 ```
 
-Check if `swoole.so` was successfully loaded by running `php -m`. If it's not loaded, it could be due to an incorrect `php.ini` file path.  
-You can use `php --ini` to locate the absolute path of `php.ini`. The `Loaded Configuration File` line will show the loaded php.ini file; if it shows `none`, it means that no `php.ini` file was loaded, and you need to create one.
-
-!> Keep consistent with the supported `PHP` versions and PHP's official maintenance versions. Refer to [PHP Supported Versions](http://php.net/supported-versions.php) for more details.
-## Compilation on Other Platforms
-
-ARM Platform (Raspberry Pi)
-
-* Cross-compilation using `GCC`
-* When compiling `Swoole`, manually modify the `Makefile` to remove the `-O2` compilation flag
-
-MIPS Platform (OpenWrt Router)
-
-* Cross-compilation using GCC
-
-Windows WSL
-
-With Windows 10, the system has added support for a Linux subsystem, enabling the use of `Swoole` in the `BashOnWindows` environment. Installation command:
-
 ```shell
-apt-get install php7.0 php7.0-curl php7.0-gd php7.0-gmp php7.0-json php7.0-mysql php7.0-opcache php7.0-readline php7.0-sqlite3 php7.0-tidy php7.0-xml  php7.0-bcmath php7.0-bz2 php7.0-intl php7.0-mbstring  php7.0-mcrypt php7.0-soap php7.0-xsl  php7.0-zip
-pecl install swoole
-echo 'extension=swoole.so' >> /etc/php/7.0/mods-available/swoole.ini
-cd /etc/php/7.0/cli/conf.d/ && ln -s ../../mods-available/swoole.ini 20-swoole.ini
-cd /etc/php/7.0/fpm/conf.d/ && ln -s ../../mods-available/swoole.ini 20-swoole.ini
+php --ri swoole
+php -r 'echo swoole_version(), PHP_EOL;'
 ```
 
-!> The `daemonize` option must be disabled in the WSL environment  
-For WSL versions below `17101`, after configuring the source installation, it is necessary to modify the `config.h` to disable `HAVE_SIGNALFD`
+The second command should print `6.3.3`. If it does not, check the loaded `php.ini`, extension directory and [extension conflicts](/getting_started/extension). You can now [run an example](/).
+
+## Windows
+
+Follow the Linux instructions in WSL. Native Windows builds use IOCP and support the [coroutine HTTP server](/coroutine/http_server), coroutine clients and timers. Classic asynchronous servers, `Process` and `Table` are unavailable. Threads require ZTS. See the [native Windows support matrix](https://github.com/swoole/swoole-src/blob/v6.3.3/docs/windows-native-support.md).
+
 ## Official Docker Image
 
 - GitHub: [https://github.com/swoole/docker-swoole](https://github.com/swoole/docker-swoole)
@@ -124,24 +69,22 @@ For WSL versions below `17101`, after configuring the source installation, it is
 
 Here are the additional parameters for `./configure` compilation configuration, used to enable certain features.
 ### General Parameters
-#### --enable-openssl
-
-Enable `SSL` support
-
-> Use the `libssl.so` shared library provided by the operating system
 #### --with-openssl-dir
 
-Enable `SSL` support and specify the path to the `openssl` library, followed by the path parameter, for example: `--with-openssl-dir=/opt/openssl/`
-#### --enable-http2
+Swoole 6.3 builds SSL/TLS and HTTP/2 support by default. Use `--with-openssl-dir=/opt/openssl` for a custom installation. The defaults use system OpenSSL and the bundled HTTP/2 header compression library.
 
-Enable support for `HTTP2`
+#### --with-nghttp2-dir
 
-> Depends on the `nghttp2` library. After version `V4.3.0`, the dependency is no longer required to be installed separately, it is now built-in. However, this compilation parameter still needs to be added to enable `http2` support. `Swoole5` enables this parameter by default.
-#### --enable-swoole-json
+Use an external nghttp2 installation, for example `--with-nghttp2-dir=/opt/nghttp2`.
 
-Enable support for [swoole_substr_json_decode](/functions?id=swoole_substr_json_decode), which is enabled by default starting from `Swoole 5`.
+#### --with-swoole-ssh2
 
-> Depends on the `json` extension, available from version `v4.5.7`.
+Enable [coroutine SSH2](/ssh2) with `libssh2 >= 1.9.0`.
+
+#### --enable-swoole-ftp
+
+Enable FTP support.
+
 #### --enable-swoole-curl
 
 Enable support for [SWOOLE_HOOK_NATIVE_CURL](/runtime?id=swoole_hook_native_curl)
@@ -152,9 +95,6 @@ Enable support for [SWOOLE_HOOK_NATIVE_CURL](/runtime?id=swoole_hook_native_curl
 Enable support for `c-ares`.
 
 > Depends on the `c-ares` library, version `v4.7.0` is available. If you encounter the error `ares.h: No such file or directory` during compilation, please refer to the [installation problem](/question/install?id=libcares).
-#### --with-jemalloc-dir
-
-Enable support for `jemalloc`
 #### --enable-brotli
 
 Enable compression support for `libbrotli`
@@ -163,14 +103,16 @@ Enable compression support for `libbrotli`
 Enable `libbrotli` compression support and specify the path of the `libbrotli` library. You should follow it with the path parameter, for example: `--with-brotli-dir=/opt/brotli/`
 #### --enable-swoole-pgsql
 
-Enable coroutine support for `PostgreSQL` database.
+Enable [PostgreSQL coroutine support](/runtime?id=swoole_hook_pdo_pgsql) with libpq and PHP PDO. Use PDO for PostgreSQL in 6.3.3. The former `Coroutine\PostgreSQL` class has been removed.
 
-> Before `Swoole5.0`, coroutine clients were used for coroutine support of `PostgreSQL`. After `Swoole5.1`, in addition to using coroutine clients, you can also use native `pdo_pgsql` for coroutine support of `PostgreSQL`.
 #### --with-swoole-odbc
 
-Enable coroutine for `pdo_odbc`. After enabling this parameter, all databases that support the `odbc` interface can be used with coroutine.
+For unixODBC, specify its installation prefix. Install the driver for your database as well. See the [ODBC connection example](/runtime?id=swoole_hook_pdo_odbc).
 
-> Available since version `v5.1.0`
+```shell
+./configure --with-swoole-odbc=unixODBC,/usr
+```
+
 #### --with-swoole-oracle
 
 Enable coroutine support for `pdo_oci`. After enabling this parameter, all operations such as insert, delete, update, and select on the `oracle` database will trigger coroutine operations.
@@ -178,12 +120,39 @@ Enable coroutine support for `pdo_oci`. After enabling this parameter, all opera
 > Available since version `v5.1.0`
 #### --enable-swoole-sqlite
 
-Enable coroutine support for `pdo_sqlite`. Once this parameter is enabled, coroutine operations will be triggered for inserts, updates, and queries on SQLite databases.
+Enable [SQLite coroutine support](/runtime?id=swoole_hook_pdo_sqlite) with PHP PDO and the SQLite development library. Look for `sqlite` in `PDO::getAvailableDrivers()`. `extension_loaded('pdo_sqlite')` checks only the separate PHP extension.
 
->Available after version `v5.1.0`
 ### Special Parameters
 
 !> **Not recommended to enable unless for historical reasons**
+#### --enable-swoole-thread
+
+Enable [Thread](/thread/thread) and the `SWOOLE_THREAD` server mode. Requires PHP ZTS. Select `SWOOLE_THREAD` explicitly in the server constructor. The default mode remains `SWOOLE_BASE`.
+
+When multiple PHP builds are installed, use `phpize`, `php-config` and `php` from the same ZTS installation. Run these commands in the `swoole-src` root with `$PHP_PREFIX` set to that installation.
+
+```shell
+"$PHP_PREFIX/bin/php" -r 'var_dump(PHP_ZTS);'
+"$PHP_PREFIX/bin/phpize"
+./configure --with-php-config="$PHP_PREFIX/bin/php-config" --enable-swoole-thread
+make -j4
+"$PHP_PREFIX/bin/php" -d extension="$PWD/modules/swoole.so" --ri swoole
+```
+
+Expect `PHP_ZTS` to be `true` or `1` and look for `thread => enabled`. Avoid loading Swoole twice if an existing configuration already enables it.
+
+#### --enable-iouring
+
+Enable [io_uring](/coroutine/iouring) on Linux. In 6.3.3 this option uses `pkg-config` to check for `liburing >= 2.8`. Some operations still use the asynchronous thread pool.
+
+#### --enable-uring-socket
+
+Enable the io_uring backend for coroutine sockets. Also pass `--enable-iouring` or specify `--with-liburing-dir`. Check both `io_uring` and `uring_socket` with `php --ri swoole`.
+
+#### --enable-zstd
+
+Enable Zstandard compression for HTTP responses. Requires `libzstd >= 1.4.0`. Check the `zstd` version with `php --ri swoole`.
+
 #### --enable-mysqlnd
 
 Enables `mysqlnd` support and `Coroutine\MySQL::escape` method. After enabling this option, PHP must have the `mysqlnd` module, otherwise Swoole will not be able to run.
@@ -191,7 +160,7 @@ Enables `mysqlnd` support and `Coroutine\MySQL::escape` method. After enabling t
 > Depends on the `mysqlnd` extension
 #### --enable-sockets
 
-Adds support for the `sockets` resource in PHP. Enabling this parameter allows [Swoole\Event::add](/event?id=add) to add connections created by the `sockets` extension to the [event loop](/learn?id=what-is-an-eventloop) of Swoole.  
+Adds support for the `sockets` resource in PHP. Enabling this parameter allows [Swoole\Event::add](/event?id=add) to add connections created by the `sockets` extension to the [event loop](/learn?id=what-is-eventloop) of Swoole.
 The [getSocket()](/server/methods?id=getsocket) methods of `Server` and `Client` also depend on this compilation parameter.
 
 > Depending on the `sockets` extension, the role of this parameter has been reduced after version `v4.3.2`, as most tasks can be completed using the built-in [Coroutine\Socket](/coroutine_client/socket) in Swoole.

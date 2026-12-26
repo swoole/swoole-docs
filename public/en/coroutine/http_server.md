@@ -9,7 +9,7 @@ Differences from [Http\Server](/http_server):
 
 !> Requires `v4.4.0` or higher
 
-!> If [HTTP2 is enabled](/environment?id=编译选项) during compilation, HTTP2 protocol support will be enabled by default. No need to configure [open_http2_protocol](/http_server?id=open_http2_protocol) as in `Swoole\Http\Server` (Note: **For versions below v4.4.16, there are known bugs with HTTP2 support. Please upgrade before using**)
+!> If [HTTP2 is enabled](/environment?id=compilation-options) during compilation, HTTP2 protocol support will be enabled by default. No need to configure [open_http2_protocol](/http_server?id=open_http2_protocol) as in `Swoole\Http\Server` (Note: **For versions below v4.4.16, there are known bugs with HTTP2 support. Please upgrade before using**)
 
 ## Short Alias
 
@@ -20,7 +20,7 @@ You can use the short alias `Co\Http\Server`.
 ### __construct()
 
 ```php
-Swoole\Coroutine\Http\Server::__construct(string $host, int $port = 0, bool $ssl = false, bool $reuse_port = false);
+Swoole\Coroutine\Http\Server->__construct(string $host, int $port = 0, bool $ssl = false, bool $reuse_port = false)
 ```
 
   * **Parameters**
@@ -45,12 +45,23 @@ Swoole\Coroutine\Http\Server::__construct(string $host, int $port = 0, bool $ssl
       * **Default value**: false
       * **Other values**: true
 
+### set()
+
+```php
+Swoole\Coroutine\Http\Server->set(array $settings): bool
+```
+
+Apply the settings array before `start()`. Returns `true` on success or `false` on failure.
+
 ### handle()
+
+?> Since `v6.3.3` see [Http\Server static files](/http_server?id=enable_static_handler). Configure `document_root` and `enable_static_handler` with `set()` to serve matching GET and HEAD requests.
+
 
 Registers a callback function to handle HTTP requests under the path indicated by the parameter `$pattern`.
 
 ```php
-Swoole\Coroutine\Http\Server->handle(string $pattern, callable $fn): void
+Swoole\Coroutine\Http\Server->handle(string $pattern, callable $callback): bool
 ```
 
 !> The handler function must be set before calling [Server::start](/coroutine/server?id=start)
@@ -62,7 +73,7 @@ Swoole\Coroutine\Http\Server->handle(string $pattern, callable $fn): void
       * **Default value**: None
       * **Other values**: None
 
-    * **`callable $fn`**
+    * **`callable $callback`**
       * **Purpose**: Handler function, usage similar to the [OnRequest](/http_server?id=on) callback in `Swoole\Http\Server`. Not elaborating further here.
       * **Default value**: None
       * **Other values**: None      
@@ -78,7 +89,7 @@ Swoole\Coroutine\Http\Server->handle(string $pattern, callable $fn): void
   * **Notes**
 
     * Upon successful `Accept` (connection establishment), the server will automatically create a coroutine to handle the HTTP request
-    * The `$fn` is executed in a new child coroutine space, so there is no need to create a coroutine again inside the function
+    * The `$callback` is executed in a new child coroutine space, so there is no need to create a coroutine again inside the function
     * When the client supports [KeepAlive](/coroutine_client/http_client?id=keep_alive), the child coroutine will continue accepting new requests in a loop without exiting
     * When the client does not support `KeepAlive`, the child coroutine will stop accepting requests and exit by closing the connection
 
@@ -94,7 +105,7 @@ Swoole\Coroutine\Http\Server->handle(string $pattern, callable $fn): void
 ?> **Start the server.** 
 
 ```php
-Swoole\Coroutine\Http\Server->start();
+Swoole\Coroutine\Http\Server->start(): bool
 ```
 
 ### shutdown()
@@ -102,7 +113,7 @@ Swoole\Coroutine\Http\Server->start();
 ?> **Shutdown the server.** 
 
 ```php
-Swoole\Coroutine\Http\Server->shutdown();
+Swoole\Coroutine\Http\Server->shutdown(): void
 ```
 
 ## Complete Example

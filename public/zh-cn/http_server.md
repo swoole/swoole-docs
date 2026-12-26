@@ -12,25 +12,7 @@ $http->on('request', function ($request, $response) {
 $http->start();
 ```
 
-通过使用`Apache bench`工具进行压力测试，在`Inter Core-I5 4核 + 8G内存`的普通PC机器上，`Http\Server`可以达到近`11万QPS`。
-
-远远超过`PHP-FPM`、`Golang`、`Node.js`自带`Http`服务器。性能几乎接近与`Nginx`的静态文件处理。
-
-```shell
-ab -c 200 -n 200000 -k http://127.0.0.1:9501/
-```
-
-* **使用 HTTP2 协议**
-
-  * 使用`SSL`下的`HTTP2`协议必须安装`openssl`, 且需要高版本`openssl`必须支持`TLS1.2`、`ALPN`、`NPN`
-  * 编译时需要使用[--enable-http2](/environment?id=编译选项)开启
-  * 从Swoole5开始，默认启用http2协议
-
-```shell
-./configure --enable-openssl --enable-http2
-```
-
-设置`HTTP`服务器的[open_http2_protocol](/http_server?id=open_http2_protocol)为`true`
+启用 [HTTP/2](/http_server?id=open_http2_protocol) 时，将 `open_http2_protocol` 设为 `true`。以下为 TLS 配置片段，`$ssl_dir` 指向证书目录。
 
 ```php
 $server = new Swoole\Http\Server("127.0.0.1", 9501, SWOOLE_PROCESS, SWOOLE_SOCK_TCP | SWOOLE_SSL);
@@ -81,8 +63,8 @@ $http_server->on('request', function(\Swoole\Http\Request $request, \Swoole\Http
 
 在收到一个完整的HTTP请求后，会回调此函数。回调函数共有`2`个参数：
 
-* [Swoole\Http\Request](/http_server?id=httpRequest)，`HTTP`请求信息对象，包含了`header/get/post/cookie`等相关信息
-* [Swoole\Http\Response](/http_server?id=httpResponse)，`HTTP`响应对象，支持`cookie/header/status`等`HTTP`操作
+* [Swoole\Http\Request](/http_server?id=swoolehttprequest)，`HTTP`请求信息对象，包含了`header/get/post/cookie`等相关信息
+* [Swoole\Http\Response](/http_server?id=swoolehttpresponse)，`HTTP`响应对象，支持`cookie/header/status`等`HTTP`操作
 
 !> 在[onRequest](/http_server?id=on)回调函数返回时底层会销毁`$request`和`$response`对象
 
@@ -93,7 +75,7 @@ $http_server->on('request', function(\Swoole\Http\Request $request, \Swoole\Http
 ?> 启动后开始监听端口，并接收新的`HTTP`请求。
 
 ```php
-Swoole\Http\Server->start();
+Swoole\Http\Server->start(): bool
 ```
 
 ## Swoole\Http\Request
@@ -132,13 +114,13 @@ Swoole\Http\Request->server: array
 * **示例**
 
 ```php
-echo $request->server['request_time'];
+echo $request->server['request_method'];
 ```
 
 key | 说明
 ---|---
 query_string | 请求的 `GET` 参数，如：`id=1&cid=2` 如果没有 `GET` 参数，该项不存在
-request_method | 请求方法，`GET/POST`等
+request_method | 请求方法。`v6.3.0` 起支持 `QUERY`。例如 `QUERY /items?page=2` 的查询参数在 `$request->get`，启用表单解析时 URL 编码的表单体在 `$request->post`
 request_uri | 无 `GET` 参数的访问地址，如`/favicon.ico`
 path_info | 同 `request_uri`
 request_time | `request_time`是在`Worker`设置的，在[SWOOLE_PROCESS](/learn?id=swoole_process)模式下存在`dispatch`过程，因此可能会与实际收包时间存在偏差。尤其是当请求量超过服务器处理能力时，`request_time`可能远滞后于实际收包时间。可以通过`$server->getClientInfo`方法获取`last_time`获得准确的收包时间。
@@ -215,7 +197,7 @@ Swoole\Http\Request->files: array
 
 * **示例**
 
-```php
+```text
 Array
 (
     [name] => facepalm.jpg // 浏览器上传时传入的文件名称
@@ -267,7 +249,7 @@ Swoole\Http\Request->getData(): string|false
 !> Swoole版本 >= `v4.6.0` 可用
 
 ```php
-Swoole\Http\Request->create(array $options): Swoole\Http\Request
+Swoole\Http\Request::create(array $options = []): Swoole\Http\Request
 ```
 
   * **参数**
@@ -393,68 +375,41 @@ var_dump($request->getMethod());
 
 ### header() :id=setheader
 
-?> **设置HTTP响应的Header信息**【别名`setHeader`】
+在发送响应体之前设置响应头，也可调用 `setHeader()`。成功返回 `true`，失败返回 `false`。
 
 ```php
-Swoole\Http\Response->header(string $key, string $value, bool $format = true): bool;
+Swoole\Http\Response->header(string $key, string|array|\Stringable $value, bool $format = true): bool
 ```
 
-* **参数** 
-
-  * **`string $key`**
-    * **功能**：`HTTP`头的`Key`
-    * **默认值**：无
-    * **其它值**：无
-
-  * **`string $value`**
-    * **功能**：`HTTP`头的`value`
-    * **默认值**：无
-    * **其它值**：无
-
-  * **`bool $format`**
-    * **功能**：是否需要对`Key`进行`HTTP`约定格式化【默认`true`会自动格式化】
-    * **默认值**：`true`
-    * **其它值**：无
-
-* **返回值** 
-
-  * 设置失败，返回`false`
-  * 设置成功，返回`true`
-* **注意**
-
-   -`header`设置必须在`end`方法之前
-   -`$key`必须完全符合`HTTP`的约定，每个单词首字母大写，不得包含中文，下划线或者其他特殊字符  
-   -`$value`必须填写  
-   -`$ucwords` 设为 `true`，底层会自动对`$key`进行约定格式化  
-   -重复设置相同`$key`的`HTTP`头会覆盖，取最后一次  
-   -如果客户端设置了`Accept-Encoding`，那么服务端不能设置`Content-Length`响应, `Swoole`检测到这种情况会忽略`Content-Length`的值，并且抛出一个警告   
-   -设置了`Content-Length`响应不能调用`Swoole\Http\Response::write()`，`Swoole`检测到这种情况会忽略`Content-Length`的值，并且抛出一个警告
-
-!> Swoole 版本 >= `v4.6.0`时，支持重复设置相同`$key`的`HTTP`头，并且`$value`支持多种类型，如`array`、`object`、`int`、`float`，底层会进行`toString`转换，并且会移除末尾的空格以及换行。
-
-* **示例**
+用数组设置同名头的多个值。`v6.3.0` 起也可以传入实现 `Stringable` 的对象。`$format` 控制是否规范化头名称。
 
 ```php
-$response->header('content-type', 'image/jpeg', true);
-
-$response->header('Content-Length', '100002 ');
-$response->header('Test-Value', [
-    "a\r\n",
-    'd5678',
-    "e  \n ",
-    null,
-    5678,
-    3.1415926,
-]);
-$response->header('Foo', new SplFileInfo('bar'));
+$response->header('Content-Type', 'text/plain');
+$response->header('Link', ['</a.css>; rel=preload; as=style', '</b.js>; rel=preload; as=script']);
 ```
+
+### initHeader()
+
+```php
+Swoole\Http\Response->initHeader(): bool
+```
+
+初始化响应的 `header`、`cookie` 和 `trailer` 数组。成功返回 `true`，响应上下文不可用时返回 `false`。
+
+### goaway()
+
+```php
+Swoole\Http\Response->goaway(int $error_code = SWOOLE_HTTP2_ERROR_NO_ERROR, string $debug_data = ''): bool
+```
+
+向 HTTP/2 对端发送 GOAWAY 帧。可指定错误码和调试数据。成功返回 `true`，失败返回 `false`。
 
 ### trailer()
 
 ?> **将`Header`信息附加到`HTTP`响应的末尾，仅在`HTTP2`中可用，用于消息完整性检查，数字签名等。**
 
 ```php
-Swoole\Http\Response->trailer(string $key, string $value): bool;
+Swoole\Http\Response->trailer(string $key, string $value): bool
 ```
 
 * **参数** 
@@ -487,88 +442,66 @@ $response->trailer('grpc-message', '');
 
 ### cookie()
 
-?> **设置`HTTP`响应的`cookie`信息。别名`setCookie`。此方法参数与`PHP`的`setcookie`一致。**
-
 ```php
-Swoole\Http\Response->cookie(string $key, string $value = '', int $expire = 0 , string $path = '/', string $domain  = '', bool $secure = false , bool $httponly = false, string $samesite = '', string $priority = ''): bool;
+Swoole\Http\Response->cookie(Swoole\Http\Cookie|string $name_or_object, string $value = '', int $expires = 0, string $path = '/', string $domain = '', bool $secure = false, bool $httponly = false, string $samesite = '', string $priority = '', bool $partitioned = false): bool
 ```
 
-  * **参数** 
+在发送响应头之前添加 `Set-Cookie`，别名为 `setCookie()`。成功返回 `true`，失败返回 `false`。可传入名称和值，也可以将配置好的 `Cookie` 对象作为唯一参数。
 
-    * **`string $key`**
-      * **功能**：`Cookie`的`Key`
-      * **默认值**：无
-      * **其它值**：无
+* `$expires` 为 Unix 时间戳，`0` 表示会话 Cookie。`$path` 和 `$domain` 限定作用范围
+* `$secure` 要求使用安全连接，`$httponly` 限制脚本访问。`$samesite`、`$priority` 和 `$partitioned` 对应同名 Cookie 属性。使用 `Partitioned` 时也要设置 `Secure`
 
-    * **`string $value`**
-      * **功能**：`Cookie`的`value`
-      * **默认值**：无
-      * **其它值**：无
-  
-    * **`int $expire`**
-      * **功能**：`Cookie`的`过期时间`
-      * **默认值**：0，不过期
-      * **其它值**：无
-
-    * **`string $path`**
-      * **功能**：`规定 Cookie 的服务器路径。`
-      * **默认值**：/
-      * **其它值**：无
-
-    * **`string $domain`**
-      * **功能**：`规定 Cookie 的域名`
-      * **默认值**：''
-      * **其它值**：无
-
-    * **`bool $secure`**
-      * **功能**：`规定是否通过安全的 HTTPS 连接来传输 Cookie`
-      * **默认值**：''
-      * **其它值**：无
-
-    * **`bool $httponly`**
-      * **功能**：`是否允许浏览器的JavaScript访问带有 HttpOnly 属性的 Cookie`，`true`表示不允许，`false`表示允许
-      * **默认值**：false
-      * **其它值**：无
-
-    * **`string $samesite`**
-      * **功能**：`限制第三方 Cookie，从而减少安全风险`，可选值为`Strict`，`Lax`，`None`
-      * **默认值**：''
-      * **其它值**：无
-
-    * **`string $priority`**
-      * **功能**：`Cookie优先级，当Cookie数量超过规定，低优先级的会先被删除`，可选值为`Low`，`Medium`，`High`
-      * **默认值**：''
-      * **其它值**：无
-  
-  * **返回值** 
-
-    * 设置失败，返回`false`
-    * 设置成功，返回`true`
-
-* **注意**
-
-  !> -`cookie`设置必须在[end](/http_server?id=end)方法之前  
-  -`$samesite` 参数从 `v4.4.6` 版本开始支持，`$priority` 参数从 `v4.5.8` 版本开始支持  
-  -`Swoole`会自动会对`$value`进行`urlencode`编码，可使用`rawCookie()`方法关闭对`$value`的编码处理  
-  -`Swoole`允许设置多个相同`$key`的`COOKIE`
+```php
+$cookie = (new Swoole\Http\Cookie())
+    ->withName('theme')
+    ->withValue('dark')
+    ->withPath('/')
+    ->withHttpOnly(true)
+    ->withSameSite('Lax');
+$response->cookie($cookie);
+$response->end('ok');
+```
 
 ### rawCookie()
 
-?> **设置`HTTP`响应的`cookie`信息**
+```php
+Swoole\Http\Response->rawcookie(Swoole\Http\Cookie|string $name_or_object, string $value = '', int $expires = 0, string $path = '/', string $domain = '', bool $secure = false, bool $httponly = false, string $samesite = '', string $priority = '', bool $partitioned = false): bool
+```
 
-!> `rawCookie()`的参数和上文的`cookie()`一致，只不过不进行编码处理
+别名为 `setRawCookie()`。传入字符串名称时，值不做 URL 编码。传入 `Cookie` 对象时使用该对象的编码设置。6.3.3 注册此方法时复用了 `cookie()` 的参数信息，命名参数请使用 `name_or_object`。
+
+### Cookie 对象 :id=cookie-object
+
+```php
+Swoole\Http\Cookie->__construct(bool $encode = true)
+Swoole\Http\Cookie->withName(string $name): Swoole\Http\Cookie
+Swoole\Http\Cookie->withValue(string $value = ''): Swoole\Http\Cookie
+Swoole\Http\Cookie->withExpires(int $expires = 0): Swoole\Http\Cookie
+Swoole\Http\Cookie->withPath(string $path = '/'): Swoole\Http\Cookie
+Swoole\Http\Cookie->withDomain(string $domain = ''): Swoole\Http\Cookie
+Swoole\Http\Cookie->withSecure(bool $secure = false): Swoole\Http\Cookie
+Swoole\Http\Cookie->withHttpOnly(bool $httpOnly = false): Swoole\Http\Cookie
+Swoole\Http\Cookie->withSameSite(string $sameSite = ''): Swoole\Http\Cookie
+Swoole\Http\Cookie->withPriority(string $priority = ''): Swoole\Http\Cookie
+Swoole\Http\Cookie->withPartitioned(bool $partitioned = false): Swoole\Http\Cookie
+Swoole\Http\Cookie->toArray(): array
+Swoole\Http\Cookie->toString(): string|false
+Swoole\Http\Cookie->reset(): void
+```
+
+`$encode` 控制是否对值进行 URL 编码。`with*()` 方法支持链式调用。`toArray()` 读取各属性，`toString()` 生成响应头中的值，失败时返回 `false`。`reset()` 清空已设置的属性。
 
 ### status()
 
 ?> **发送`Http`状态码。别名`setStatusCode()`**
 
 ```php
-Swoole\Http\Response->status(int $http_status_code, string $reason = ''): bool
+Swoole\Http\Response->status(int $http_code, string $reason = ''): bool
 ```
 
 * **参数** 
 
-  * **`int $http_status_code`**
+  * **`int $http_code`**
     * **功能**：设置 `HttpCode`
     * **默认值**：无
     * **其它值**：无
@@ -585,34 +518,20 @@ Swoole\Http\Response->status(int $http_status_code, string $reason = ''): bool
 
 * **提示**
 
-  * 如果只传入了第一个参数 `$http_status_code`必须为合法的`HttpCode`，如`200`、`502`、`301`、`404`等，否则会设置为`200`状态码
-  * 如果设置了第二个参数`$reason`，`$http_status_code`可以为任意的数值，包括未定义的`HttpCode`，如`499`
+  * 如果只传入了第一个参数 `$http_code`必须为合法的`HttpCode`，如`200`、`502`、`301`、`404`等，否则会设置为`200`状态码
+  * 如果设置了第二个参数`$reason`，`$http_code`可以为任意的数值，包括未定义的`HttpCode`，如`499`
   * 必须在 [$response->end()](/http_server?id=end) 之前执行`status`方法
 
 ### gzip()
 
-!> 此方法在`4.1.0`或更高版本中已废弃, 请移步[http_compression](/http_server?id=http_compression)；在新版本中使用`http_compression`配置项取代了`gzip`方法。  
-主要原因是`gzip()`方法未判断浏览器客户端传入的`Accept-Encoding`头，如果客户端不支持`gzip`压缩，强行使用会导致客户端无法解压。  
-全新的`http_compression`配置项会根据客户端`Accept-Encoding`头，自动选择是否压缩，并自动选择最佳的压缩算法。
+6.3.3 不提供 `Response->gzip()`。在服务启动前设置 [http_compression](/http_server?id=http_compression)，由服务器根据请求的 `Accept-Encoding`、响应类型和长度决定是否压缩。
 
-?> **启用`Http GZIP`压缩。压缩可以减小`HTML`内容的尺寸，有效节省网络带宽，提高响应时间。必须在`write/end`发送内容之前执行`gzip`，否则会抛出错误。**
 ```php
-Swoole\Http\Response->gzip(int $level = 1);
-```
-
-* **参数** 
-   
-     * **`int $level`**
-       * **功能**：压缩等级，等级越高压缩后的尺寸越小，但`CPU`消耗更多。
-       * **默认值**：1
-       * **其它值**：`1-9`
-
-!> 调用`gzip`方法后，底层会自动添加`Http`编码头，PHP代码中不应当再行设置相关`Http`头；`jpg/png/gif`格式的图片已经经过压缩，无需再次压缩
-
-!> `gzip`功能依赖`zlib`库，在编译swoole时底层会检测系统是否存在`zlib`，如果不存在，`gzip`方法将不可用。可以使用`yum`或`apt-get`安装`zlib`库：
-
-```shell
-sudo apt-get install libz-dev
+$server->set([
+    'http_compression' => true,
+    'http_compression_level' => 3,
+    'http_compression_min_length' => 1024,
+]);
 ```
 
 ### redirect()
@@ -620,7 +539,7 @@ sudo apt-get install libz-dev
 ?> **发送`Http`跳转。调用此方法会自动`end`发送并结束响应。**
 
 ```php
-Swoole\Http\Response->redirect(string $url, int $http_code = 302): bool
+Swoole\Http\Response->redirect(string $location, int $http_code = 302): bool
 ```
 
   * **参数** 
@@ -629,7 +548,7 @@ Swoole\Http\Response->redirect(string $url, int $http_code = 302): bool
 * **参数** 
   * **参数** 
 
-    * **`string $url`**
+    * **`string $location`**
       * **功能**：跳转的新地址，作为`Location`头进行发送
       * **默认值**：无
       * **其它值**：无
@@ -662,12 +581,12 @@ $http->start();
 ?> 关于`Http Chunk`可以参考`Http`协议标准文档。
 
 ```php
-Swoole\Http\Response->write(string $data): bool
+Swoole\Http\Response->write(string $content): bool
 ```
 
   * **参数** 
 
-    * **`string $data`**
+    * **`string $content`**
       * **功能**：要发送的数据内容【最大长度不得超过`2M`，受[buffer_output_size](/server/setting?id=buffer_output_size)配置项控制】
       * **默认值**：无
       * **其它值**：无
@@ -685,58 +604,25 @@ Swoole\Http\Response->write(string $data): bool
 
 ### sendfile()
 
-?> **发送文件到浏览器。**
+以文件作为响应体。先设置 `Content-Type`，不要先调用 `write()`。成功提交后无需调用 `end()`。
 
 ```php
-Swoole\Http\Response->sendfile(string $filename, int $offset = 0, int $length = 0): bool
+Swoole\Http\Response->sendfile(Swoole\SendFile|string $filename, int $offset = 0, int $length = 0, bool $delete_file = false): bool
 ```
 
-  * **参数** 
-
-    * **`string $filename`**
-      * **功能**：要发送的文件名称【文件不存在或没有访问权限`sendfile`会失败】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`int $offset`**
-      * **功能**：上传文件的偏移量【可以指定从文件的中间部分开始传输数据。此特性可用于支持断点续传】
-      * **默认值**：`0`
-      * **其它值**：无
-
-    * **`int $length`**
-      * **功能**：发送数据的尺寸
-      * **默认值**：文件的尺寸
-      * **其它值**：无
-
-  * **返回值** 
-
-      * 调用成功，返回`true`，调用失败或连接上下文不存在，返回`false`
-
-* **提示**
-
-  * 底层无法推断要发送文件的MIME格式因此需要应用代码指定`Content-Type`
-  * 调用`sendfile`前不得使用`write`方法发送`Http-Chunk`
-  * 调用`sendfile`后底层会自动执行`end`
-  * `sendfile`不支持`gzip`压缩
-
-* **示例**
-
-```php
-$response->header('Content-Type', 'image/jpeg');
-$response->sendfile(__DIR__.$request->server['request_uri']);
-```
+路径形式按字节指定偏移量和长度，长度为 `0` 时发送到文件末尾。成功返回 `true`，失败返回 `false`。从 `v6.3.0` 起可传入 [SendFile 对象](/sendfile)或指定 `delete_file: true`，两种方式不可混用。
 
 ### end()
 
 ?> **发送`Http`响应体，并结束请求处理。**
 
 ```php
-Swoole\Http\Response->end(string $html): bool
+Swoole\Http\Response->end(?string $content = null): bool
 ```
 
   * **参数** 
   
-    * **`string $html`**
+    * **`string $content`**
       * **功能**：要发送的内容
       * **默认值**：无
       * **其它值**：无
@@ -760,7 +646,7 @@ WARNING finish (ERRNO 1203): The length of data [262144] exceeds the output buff
 
 ### detach()
 
-?> **分离响应对象。**使用此方法后，`$response`对象销毁时不会自动[end](/http_server?id=httpresponse)，与 [Http\Response::create](/http_server?id=create) 和 [Server->send](/server/methods?id=send) 配合使用。
+?> **分离响应对象。**使用此方法后，`$response`对象销毁时不会自动[end](/http_server?id=swoolehttpresponse)，与 [Http\Response::create](/http_server?id=create) 和 [Server->send](/server/methods?id=send) 配合使用。
 
 ```php
 Swoole\Http\Response->detach(): bool
@@ -815,53 +701,32 @@ Swoole\Http\Response->detach(): bool
   $http->start();
   ```
 
-### create()
+### create() :id=response-create
 
-?> **构造新的`Swoole\Http\Response`对象。**
-
-!> 使用此方法前请务必调用`detach`方法将旧的`$response`对象分离，否则可能会造成对同一个请求发送两次响应内容。
+为现有连接创建响应对象。必须传入第一个参数，连接无效时返回 `false`。
 
 ```php
-Swoole\Http\Response::create(object|array|int $server = -1, int $fd = -1): Swoole\Http\Response
+Swoole\Http\Response::create(object|array|int $server, int $fd = -1): Swoole\Http\Response|false
 ```
 
-  * **参数** 
+* 传入 `$server, $fd` 时，使用指定服务器上的连接。仅传连接 ID 时使用当前服务器
+* 对于自行解析且未绑定响应的请求，可传 `[$server, $request]` 或 `[$socket, $request]`。也可单独传入已连接的 `Coroutine\Socket`
 
-    * **`int $server`**
-      * **功能**：`Swoole\Server`或者`Swoole\Coroutine\Socket`对象，数组（数组只能有两个参数，第一个是`Swoole\Server`对象，第二个是`Swoole\Http\Request`对象），或者文件描述符
-      * **默认值**：-1
-      * **其它值**：无
+!> 同一个请求对象同时只能绑定一个响应。重复绑定会抛出 `Swoole\Exception`。`detach()` 后原响应对象仍可能持有请求上下文，以下 HTTP/1.1 示例改用连接 ID。
 
-    * **`int $fd`**
-      * **功能**：文件描述符。如果参数`$server`是`Swoole\Server`对象，`$fd`是必填的
-      * **默认值**：-1
-      * 
-      * **其它值**：无
-
-  * **返回值** 
-
-    * 调用成功返回一个新的`Swoole\Http\Response`对象，调用失败返回`false`
-
-* **示例**
+同一请求只结束一次。原响应 [detach()](/http_server?id=detach) 成功后，用新对象发送响应。
 
 ```php
-$http = new Swoole\Http\Server('0.0.0.0', 9501);
-
-$http->on('request', function ($req, Swoole\Http\Response $resp) use ($http) {
-    $resp->detach();
-    // 示例1
-    $resp2 = Swoole\Http\Response::create($req->fd);
-    // 示例2
-    $resp2 = Swoole\Http\Response::create($http, $req->fd);
-    // 示例3
-    $resp2 = Swoole\Http\Response::create([$http, $req]);
-    // 示例4
-    $socket = new Swoole\Coroutine\Socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
-    $socket->connect('127.0.0.1', 9501)
-    $resp2 = Swoole\Http\Response::create($socket);
-    $resp2->end("hello world");
+$http = new Swoole\Http\Server('127.0.0.1', 9501);
+$http->on('request', function ($request, $response) use ($http) {
+    if (!$response->detach()) {
+        return;
+    }
+    $next = Swoole\Http\Response::create($http, $request->fd);
+    if ($next !== false) {
+        $next->end("hello world\n");
+    }
 });
-
 $http->start();
 ```
 
@@ -1002,8 +867,10 @@ $server->set([
 
 ### enable_static_handler
 
-开启静态文件请求处理功能, 需配合`document_root`使用 默认`false`
+默认 `false`，需设置 [document_root](/http_server?id=document_root)。在 `v6.3.0` 中，内置处理器仅响应 `GET` 和 `HEAD`。其他方法交给应用回调，如 `POST /images/logo.png`。访问目录路径缺少末尾的 `/` 时会重定向并保留查询字符串。
 
+* 支持 `ETag` 和条件请求。`HEAD` 只发送响应头。多段范围请求最多处理 16 段，所选字节总数超过文件大小时回退为完整响应
+* `v6.3.3` 起，[协程 HTTP 服务器](/coroutine/http_server)共用静态文件处理逻辑。`static_handler_locations` 按路径边界匹配，`/static` 可匹配 `/static/app.js`，不会匹配 `/static-old/app.js`
 
 ### http_autoindex
 
@@ -1018,7 +885,7 @@ $server->set([
     'document_root' => '/data/webroot/example.com',
     'enable_static_handler' => true,
     'http_autoindex' => true,
-    'http_index_files' => ['indesx.html', 'index.txt'],
+    'http_index_files' => ['index.html', 'index.txt'],
 ]);
 ```
 
@@ -1057,9 +924,37 @@ $server->set([
 
 ### open_http2_protocol
 
-?> **启用`HTTP2`协议解析**【默认值：`false`】
+启用 HTTP/2 协议解析，默认 `false`。Swoole 6.3 默认编译 HTTP/2 支持。
 
-!> 需要编译时启用 [--enable-http2](/environment?id=编译选项) 选项，`Swoole5`开始默认编译http2。
+### http2_cancel_on_stream_reset
+
+?> Swoole >= `v6.3.0`
+
+默认 `false`。在 `Http\Server` 上开启时，需要同时启用 `open_http2_protocol` 和 `enable_coroutine`。客户端发送 `RST_STREAM` 后，尚在排队的请求会跳过回调，已执行的请求协程会收到 [Coroutine\CanceledException](/coroutine/coroutine?id=cancel)。
+
+!> 在请求协程内捕获异常。未捕获的异常会导致 Worker 退出。可在 `finally` 中释放资源。
+
+```php
+<?php
+$server = new Swoole\Http\Server('127.0.0.1', 9504);
+$server->set([
+    'worker_num' => 1,
+    'open_http2_protocol' => true,
+    'enable_coroutine' => true,
+    'http2_cancel_on_stream_reset' => true,
+]);
+$server->on('Request', function ($request, $response) {
+    try {
+        Swoole\Coroutine::sleep(0.1);
+        $response->end('done');
+    } catch (Swoole\Coroutine\CanceledException $e) {
+        error_log(json_encode($e->getReason()));
+    }
+});
+$server->start();
+```
+
+流重置时，`getReason()` 返回数组，包含连接标识 `session_id`、流标识 `stream_id`、HTTP/2 错误码 `code` 和 `message`（`HTTP2 Stream Reset`）。
 
 ### document_root
 
@@ -1074,7 +969,7 @@ $server->set([
 ]);
 ```
 
-* 设置`document_root`并设置`enable_static_handler`为`true`后，底层收到`Http`请求会先判断document_root路径下是否存在此文件，如果存在会直接发送文件内容给客户端，不再触发[onRequest](/http_server?id=on)回调。
+* 设置根目录并启用静态文件后，匹配的 GET、HEAD 请求直接返回文件，不触发应用回调
 * 使用静态文件处理特性时，应当将动态PHP代码和静态文件进行隔离，静态文件存放到特定的目录
 
 ### max_concurrency
@@ -1105,8 +1000,8 @@ $server->set([
 
 ```php
 $server->set([
-  'http2_header_table_size' => 0x1
-])
+  'http2_header_table_size' => 4096,
+]);
 ```
 
 ### http2_enable_push
@@ -1115,8 +1010,8 @@ $server->set([
 
 ```php
 $server->set([
-  'http2_enable_push' => 0x2
-])
+  'http2_enable_push' => 0,
+]);
 ```
 
 ### http2_max_concurrent_streams
@@ -1139,8 +1034,8 @@ $server->set([
 
 ```php
 $server->set([
-  'http2_init_window_size' => 0x4
-])
+  'http2_init_window_size' => 65535,
+]);
 ```
 
 ### http2_max_frame_size
@@ -1149,8 +1044,8 @@ $server->set([
 
 ```php
 $server->set([
-  'http2_max_frame_size' => 0x5
-])
+  'http2_max_frame_size' => 16384,
+]);
 ```
 
 ### http2_max_header_list_size
@@ -1159,8 +1054,8 @@ $server->set([
 
 ```php
 $server->set([
-  'http2_max_header_list_size' => 0x6
-])
+  'http2_max_header_list_size' => 65536,
+]);
 ```
 
 ### http2_max_headers

@@ -84,7 +84,7 @@ Swoole\Server\Task->finish(mixed $data): bool
 将给定的数据序列化。
 
 ```php
-Swoole\Server\Task->pack(mixed $data): string|false
+Swoole\Server\Task::pack(mixed $data): string|false
 ```
 
   * **参数**
@@ -103,7 +103,7 @@ Swoole\Server\Task->pack(mixed $data): string|false
 将给定的数据反序列化。
 
 ```php
-Swoole\Server\Task->unpack(string $data): mixed
+Swoole\Server\Task::unpack(string $data): mixed
 ```
 
   * **参数**

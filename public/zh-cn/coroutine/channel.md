@@ -47,17 +47,17 @@ run(function(){
 通道构造方法。
 
 ```php
-Swoole\Coroutine\Channel::__construct(int $capacity = 1)
+Swoole\Coroutine\Channel->__construct(int $size = 1)
 ```
 
   * **参数** 
 
-    * **`int $capacity`**
+    * **`int $size`**
       * **功能**：设置容量 【必须为大于或等于`1`的整数】
       * **默认值**：`1`
       * **其它值**：无
 
-!> 底层使用PHP引用计数来保存变量，缓存区只需要占用 `$capacity * sizeof(zval)` 字节的内存，`PHP7`版本下`zval`为`16`字节，如`$capacity = 1024`时，`Channel`最大将占用`16K`内存
+!> 底层使用PHP引用计数来保存变量，缓存区只需要占用 `$size * sizeof(zval)` 字节的内存，`PHP7`版本下`zval`为`16`字节，如`$size = 1024`时，`Channel`最大将占用`16K`内存
 
 !> 在`Server`中使用时必须在[onWorkerStart](/server/events?id=onworkerstart)之后创建
 

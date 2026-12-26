@@ -43,7 +43,7 @@ $client->connect("127.0.0.1", 9501, 0.2);
 构造方法，参考父类构造方法
 
 ```php
-Swoole\Async\Client::__construct(int $sock_type, bool $async = true, string $key);
+Swoole\Async\Client->__construct(int $type)
 ```
 
 > 异步客户端的第二个参数必须为`true`
@@ -53,14 +53,16 @@ Swoole\Async\Client::__construct(int $sock_type, bool $async = true, string $key
 注册`Client`的事件回调函数。
 
 ```php
-Swoole\Async\Client->on(string $event, callable $callback): bool
+Swoole\Async\Client->on(string $host, callable $callback): bool
 ```
+
+签名中的 `$host` 表示事件名，如 `connect`、`receive`、`error` 或 `close`。
 
 !> 重复调用`on`方法时会覆盖上一次的设定
 
   * **参数**
 
-    * `string $event`
+    * `string $host`
 
       * 功能：回调事件名称，大小写不敏感
       * 默认值：无
@@ -72,12 +74,28 @@ Swoole\Async\Client->on(string $event, callable $callback): bool
       * 默认值：无
       * 其它值：无
 
-      !> 可以是函数名的字符串，类静态方法，对象方法数组，匿名函数 参考[此节](/learn?id=几种设置回调函数的方式)。
+      !> 可以是函数名的字符串，类静态方法，对象方法数组，匿名函数 参考[此节](/learn?id=四种设置回调函数的方式)。
   
   * **返回值**
 
     * 返回`true`表示操作成功，返回`false`表示操作失败。
 
+
+### connect()
+
+```php
+Swoole\Async\Client->connect(string $host, int $port = 0, float $timeout = 0.5, int $sock_flag = 0): bool
+```
+
+先用 `on()` 注册回调。`true` 表示已发起连接，连接结果由 `connect` 或 `error` 回调通知。立即失败返回 `false`。
+
+### close()
+
+```php
+Swoole\Async\Client->close(bool $force = false): bool
+```
+
+关闭连接。传入 `true` 强制关闭持久连接。成功返回 `true`，失败返回 `false`。
 
 ### isConnected()
 判断当前客户端是否已与服务端建立了连接。
@@ -114,11 +132,11 @@ Swoole\Async\Client->wakeup(): bool
 动态开启`SSL/TLS`加密，一般用于`startTLS`客户端。在连接建立后先发送明文数据，然后再开启加密传输。
 
 ```php
-Swoole\Async\Client->enableSSL(callable $callback): bool
+Swoole\Async\Client->enableSSL(?callable $onSslReady = null): bool
 ```
 
 * 此函数只能在`connect`成功之后被调用
-* 异步客户端必须设置`$callback`，在`SSL`握手完成后回调此函数
+* 异步客户端必须设置`$onSslReady`，在`SSL`握手完成后回调此函数
 * 返回`true`表示操作成功，返回`false`表示操作失败
 
 ## 回调事件

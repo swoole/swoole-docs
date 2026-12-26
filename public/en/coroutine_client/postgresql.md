@@ -1,5 +1,7 @@
 # Coroutine\PostgreSQL
 
+!> Historical reference. This client was removed in Swoole 6. Use [runtime hooks](/runtime) with PDO PostgreSQL in 6.3.
+
 Coroutine `PostgreSQL` client.
 
 Completely refactored in Swoole 5.0 version, with usage completely different from the old version. If you are using the old version, please refer to the [old documentation](/coroutine_client/postgresql-old.md).

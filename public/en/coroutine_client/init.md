@@ -1,16 +1,9 @@
-# Coroutine Client <!-- {docsify-ignore-all} -->
+# Coroutine clients
 
-The following coroutine clients are built-in classes in Swoole, where those marked with ⚠️ are not recommended for further use. You can use PHP native functions + [one-click coroutine](/runtime) instead.
+* [TCP/UDP](/coroutine_client/client) · [Socket](/coroutine_client/socket) · [HTTP/WebSocket](/coroutine_client/http_client) · [HTTP/2](/coroutine_client/http2_client) · [FastCGI migration](/coroutine_client/fastcgi) · [SSH2](/ssh2)
 
-* [TCP/UDP/UnixSocket Client](coroutine_client/client.md)
-* [Socket Client](coroutine_client/socket.md)
-* [HTTP/WebSocket Client](coroutine_client/http_client.md)
-* [HTTP2 Client](coroutine_client/http2_client.md)
-* [PostgreSQL Client](coroutine_client/postgresql.md)
-* [FastCGI Client](coroutine_client/fastcgi.md)
-* ⚠️ [Redis Client](coroutine_client/redis.md)
-* ⚠️ [MySQL Client](coroutine_client/mysql.md)
-* [System](/coroutine/system) System API
+In 6.3 use [runtime hooks](/runtime) with `pdo_mysql`, `mysqli`, `pdo_pgsql` or `phpredis`. The legacy coroutine MySQL, PostgreSQL and Redis clients have been removed.
+
 ## Timeout Rules
 
 All network requests (establishing connection, sending data, receiving data) may timeout. `Swoole` coroutine client provides three ways to set timeout:

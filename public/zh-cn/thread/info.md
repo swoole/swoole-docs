@@ -3,23 +3,37 @@
 ## 方法
 
 ### __construct()
-多线程构造方法
+
+创建并立即启动线程。需要 PHP ZTS 和 `--enable-swoole-thread`。
 
 ```php
-Swoole\Thread->__construct(string $script_file, mixed ...$args)
+Swoole\Thread->__construct(string $entry, mixed ...$args)
 ```
-* **参数**
-    * `string $script_file`
-        * 功能：线程启动后要执行的文件。
-        * 默认值：无。
-        * 其它值：无。
 
-    * `mixed $args`
-        * 功能：主线程传递给子线程的共享数据，在子线程中可使用 `Swoole\Thread::getArguments()` 获取。
-        * 默认值：无。
-        * 其它值：无。
+自 `v6.3.0` 起，`$entry` 可以是脚本路径、已注册的内置函数名，或内置类的公开静态方法名。查找时不触发自动加载，也不接受用户定义函数作为函数入口。若与内置函数重名，请用 `./` 或绝对路径指定脚本。命名参数使用 `entry:`。
 
-!> 线程创建失败会抛出`Swoole\Exception`，可以通过`try catch`捕获它。
+函数入口按位置接收 `$args`，脚本使用 `Thread::getArguments()` 读取。内置函数入口的数组参数通过序列化传递。共享容器请作为单独的参数传入。
+
+### getResult()
+
+?> Swoole >= `v6.3.0`
+
+```php
+Swoole\Thread->getResult(): mixed
+Swoole\Thread->getExitStatus(): int
+```
+
+```php
+<?php
+$thread = new Swoole\Thread('strlen', 'Swoole');
+if ($thread->join() && $thread->getExitStatus() === 0) {
+    var_dump($thread->getResult());
+}
+```
+
+示例输出 `int(6)`。线程清理完成前调用 `getResult()` 会抛出 `Error`。可在 `join()` 成功后重复读取，每次从序列化结果重建值。结果中的对象必须可序列化。没有返回值或异常退出时可能得到 `null`，请同时检查退出状态。
+
+!> 脚本入口在 PHP 8.2 和 8.3 上返回 `null`。在 PHP 8.4 和 8.5 上可读取脚本的 `return` 值，正常执行到末尾时默认为 `1`。
 
 ### join()
 主线程等待子线程退出。若子线程仍在运行，`join()` 会阻塞，直到子线程退出。
@@ -70,28 +84,25 @@ Swoole\Thread::getId(): int
     * 返回int类型的整数，表示当前线程的id。
 
 ### getArguments()
-静态方法，获取由主线程使用`new Swoole\Thread()` 时传递过来的共享数据，在子线程中调用。
 
 ```php
 Swoole\Thread::getArguments(): ?array
 ```
 
-* **返回值**
-    * 子线程中返回父进程传递过来的共享数据。
+主线程返回 `null`。以脚本为入口的子线程可通过此方法取得构造时传入的参数。以下示例将同一文件用作主线程和子线程的入口。
 
-?> 主线程不会有任何线程参数，可以通过判断线程参数是否为空来分辨父子线程，让他们执行不同的逻辑
 ```php
+<?php
 use Swoole\Thread;
 
-$args = Thread::getArguments(); // 如果是主线程，$args为空，如果是子线程，$args不为空
-if (empty($args)) {
-    # 主线程
-    new Thread(__FILE__, 'child thread'); // 传递线程参数
-    echo "main thread\n";
-} else {
-    # 子线程
-    var_dump($args); // 输出: ['child thread']
+$args = Thread::getArguments();
+if ($args !== null) {
+    echo $args[0], PHP_EOL;
+    return;
 }
+$worker = new Thread(__FILE__, 'child');
+$worker->join();
+echo "main\n";
 ```
 
 ### getInfo()
@@ -128,7 +139,7 @@ Swoole\Thread::yield(): void
 静态方法，获取当前线程调度的信息
 
 ```php
-Swoole\Thread->getPriority(): array
+Swoole\Thread::getPriority(): array
 ```
 返回数组信息如下：
 
@@ -136,38 +147,30 @@ Swoole\Thread->getPriority(): array
 - `priority`：线程的调度优先级
 
 ### setPriority()
-静态方法，设置当前线程调度优先级和策略
 
-?> 仅`root`用户可以调整，非`root`用户执行将被拒绝执行
+设置当前线程的调度优先级和策略。成功返回 `true`，失败返回 `false`。
 
 ```php
-Swoole\Thread->setPriority(int $priority, int $policy = -1): bool
+Swoole\Thread::setPriority(int $priority, int $policy = -1): bool
 ```
 
-* **参数**
-    * `int $priority`
-        * 功能：设置线程调度优先级
-        * 默认值：无。
-        * 其它值：无。
+在 Linux 上，`$policy` 默认为 `-1`，保留当前策略。`SCHED_OTHER` 的优先级为 `0`，使用 `SCHED_FIFO` 或 `SCHED_RR` 需具备相应的实时调度权限。优先级超出当前策略允许的范围或权限不足时，调用会失败。
 
-    * `mixed $policy`
-        * 功能：设置线程调度优先策略
-        * 默认值：`-1`，表示不调整调度策略。
-        * 其它值：`Thread::SCHED_*` 相关常量。
+以下示例读取并重新应用当前策略和优先级。
 
-* **返回值**
-    * 成功返回`true`
-    * 失败返回`false`，使用`swoole_last_error()`获取错误信息
+```php
+<?php
+use Swoole\Thread;
 
-> `SCHED_BATCH/SCHED_ISO/SCHED_IDLE/SCHED_DEADLINE`仅在`Linux`系统下可用  
-
-> `SCHED_FIFO/SCHED_RR`策略的线程一般为实时线程，优先级高于普通线程，可获得多的`CPU`时间片
+$current = Thread::getPriority();
+var_dump(Thread::setPriority($current['priority'], $current['policy']));
+```
 
 ### getAffinity()
 静态方法，获取当前线程`CPU`亲缘性
 
 ```php
-Swoole\Thread->getAffinity(): array
+Swoole\Thread::getAffinity(): array
 ```
 返回值为数组，元素为`CPU`核数，例如：`[0, 1, 3, 4]` 表示此线程将被调度到`CPU`的`0/1/3/4`核心运行
 
@@ -175,11 +178,11 @@ Swoole\Thread->getAffinity(): array
 静态方法，设置当前线程`CPU`亲缘性
 
 ```php
-Swoole\Thread->setAffinity(array $cpu_set): bool
+Swoole\Thread::setAffinity(array $cpu_settings): bool
 ```
 
 * **参数**
-    * `array $cpu_set`
+    * `array $cpu_settings`
         * 功能：`CPU`核心的列表，例如`[0, 1, 3, 4]`
         * 默认值：无。
         * 其它值：无。
@@ -192,7 +195,7 @@ Swoole\Thread->setAffinity(array $cpu_set): bool
 静态方法，设置当前线程的名称。在使用`ps`和`gdb`等工具查看和调试时，提供更友好的显示方式。
 
 ```php
-Swoole\Thread->setName(string $name): bool
+Swoole\Thread::setName(string $name): bool
 ```
 
 * **参数**
@@ -222,7 +225,7 @@ $ ps -T -p 2226813
 获取线程线程的系统 `ID`，将返回一个整数，类似于进程的 `PID`。
 
 ```php
-Swoole\Thread->getNativeId(): int
+Swoole\Thread::getNativeId(): int
 ```
 
 此函数在`Linux`系统会调用`gettid()`系统调用，获取一个类似于操作系统线程`ID`，是一个短整数。当进程线程销毁时可能会被操作系统服用。
@@ -233,13 +236,13 @@ Swoole\Thread->getNativeId(): int
 
 ### id
 
-通过此对象属性获取子线程的 `ID`，该属性是`int`类型。
-
-> 此属性仅用在父线程，子线程无法获得`$thread`对象，应使用`Thread::getId()`静态方法获取线程的`ID`
+主线程通过 `$thread->id` 读取子线程 ID，子线程可用 `Thread::getId()` 取得自己的 ID。以下示例使用内置函数入口，无需创建额外的脚本文件。
 
 ```php
-$thread = new Swoole\Thread(__FILE__, $i);
-var_dump($thread->id);
+<?php
+$thread = new Swoole\Thread('strlen', 'hello');
+var_dump(is_int($thread->id));
+$thread->join();
 ```
 
 ## 常量
@@ -255,4 +258,3 @@ var_dump($thread->id);
 `Thread::SCHED_ISO` | 线程调度策略 `SCHED_ISO`
 `Thread::SCHED_IDLE` | 线程调度策略 `SCHED_IDLE`
 `Thread::SCHED_DEADLINE` | 线程调度策略 `SCHED_DEADLINE`
-

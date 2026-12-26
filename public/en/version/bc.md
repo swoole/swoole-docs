@@ -1,4 +1,20 @@
-# Incompatible Changes Below
+# Backward incompatible changes
+
+## v6.3.0
+
+* [Task batches](/server/methods?id=taskwaitmulti) preserve keys. Pass `array_values($tasks)` for positional results. A total timeout can still return an array
+* Active [onClose](/server/events?id=onclose) and [onBufferFull](/server/events?id=onbufferfull) callbacks are deferred. In `SWOOLE_THREAD` mode signal user workers during `BeforeShutdown`
+* [sendwait()](/server/methods?id=sendwait) rejects thread mode and connections with pending asynchronous output. Static file handling applies only to `GET` and `HEAD`
+* The active coroutine [runtime](/runtime) also disables `pcntl_signal`, `pcntl_sigprocmask`, `pcntl_alarm`, `pcntl_waitid` and `pcntl_forkx`
+* The `Thread` constructor parameter changed from `$script_file` to `$entry`. Use `./` or an absolute path for files named after internal functions
+* `Coroutine\Http\Client` returns lowercase response header keys. Pass a terminal name or `null` for `$pty` in `ssh2_exec()`
+
+### stdext
+
+The experimental `stdext` module and `--enable-swoole-stdext` have been removed. Use PHP functions such as `explode()`, `in_array()` and `fread()` for string, array and stream operations. Typed arrays and methods on primitive types are maintained separately in TypePHP.
+
+[Migration checklist](/version/v6.3)
+
 ## v5.0.0
 * Changed the default running mode of `Server` to `SWOOLE_BASE`
 * Raised the minimum `PHP` version requirement to `8.0`
