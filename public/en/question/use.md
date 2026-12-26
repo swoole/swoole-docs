@@ -207,33 +207,44 @@ struct linger
 * l_onoff !=0, l_linger > 0: The close does not return immediately; the kernel delays for a period determined by l_linger. If the unsent data (including FIN packet) is sent and acknowledged by the other end before the timeout, the close returns successfully, leading to a graceful exit of the socket descriptor. Otherwise, the close will return an error, the unsent data is lost, and the socket descriptor is forcefully closed. If the socket descriptor is set as non-blocking, the close will return a value directly.
 ## client has already been bound to another coroutine
 
-For a `TCP` connection, Swoole's underlying mechanism only allows one coroutine for reading and one coroutine for writing at a time. This means that multiple coroutines cannot read or write to the same TCP connection simultaneously, otherwise the underlying layer will throw a binding error:
+Two coroutines cannot read from the same socket at the same time or write to it at the same time. A shared `Swoole\Coroutine\Http\Client` also checks its request state. Check the request result instead of relying on a particular fatal error message.
 
-```shell
-Fatal error: Uncaught Swoole\Error: Socket#6 has already been bound to another coroutine#2, reading or writing of the same socket in coroutine#3 at the same time is not allowed 
-```
-
-Reproducible code:
+This example starts a local coroutine server. After sending the first request but before calling `recv()`, a second `get()` returns `false` and sets `errCode` to `EBUSY`. The first response is still available.
 
 ```php
+<?php
 use Swoole\Coroutine;
 use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
+use Swoole\Coroutine\Http\Server;
 
-run(function() {
-    $cli = new Client('www.xinhuanet.com', 80);
-    Coroutine::create(function () use ($cli) {
-        $cli->get('/');
+Coroutine\run(function () {
+    $server = new Server('127.0.0.1', 0);
+    $server->handle('/', function ($request, $response) {
+        $response->end($request->server['request_uri']);
     });
-    Coroutine::create(function () use ($cli) {
-        $cli->get('/');
-    });
+    Coroutine::create(fn () => $server->start());
+
+    $client = new Client('127.0.0.1', $server->port);
+    $client->set(['timeout' => 2]);
+    $client->setDefer();
+    try {
+        if (!$client->get('/first')) {
+            throw new RuntimeException($client->errMsg);
+        }
+        var_dump($client->get('/second')); // bool(false)
+        echo $client->errMsg, PHP_EOL;
+        if ($client->recv()) {
+            echo $client->body, PHP_EOL; // /first
+        }
+    } finally {
+        $client->close();
+        $server->shutdown();
+    }
 });
 ```
 
-Solution reference: https://wenda.swoole.com/detail/107474
+For concurrent requests, create a client per coroutine or borrow separate connections from a [connection pool](/coroutine/conn_pool). Finish receiving a response before reusing the connection. See [setDefer()](/coroutine_client/http_client?id=setdefer).
 
-!> This limitation is effective in all multi-coroutine environments. One common scenario is sharing a TCP connection in callbacks like [onReceive](/server/events?id=onreceive), as these callbacks automatically create a coroutine. For cases requiring connection pooling, `Swoole` provides a built-in [connection pool](/coroutine/conn_pool) which can be directly utilized, or you can manually manage a connection pool using `channel`.
 ## Call to undefined function Co\run()
 
 If `Co\run()` or `go()` is undefined, check the extension and [coroutine short names](/other/alias?id=coroutine-short-name) in the PHP environment running the script.
@@ -340,46 +351,44 @@ This error indicates that the server did not return any data within the specifie
 - You can use `tcpdump` to check the network communication process and see if the server is sending data.
 - Check if the `$serv->send` function on the server is returning `true`.
 - In cases of longer delays in external network communication, consider increasing the timeout setting for `swoole_client`.
-## worker exit timeout, forced to terminate :id=forced-to-terminate
+## worker exit timeout, forced termination :id=forced-to-terminate
 
-You may encounter the following error message:
-
-```bash
-WARNING swWorker_reactor_try_to_exit (ERRNO 9012): worker exit timeout, forced to terminate
+```text
+WARNING Worker_reactor_try_to_exit() (ERRNO 9101): worker exit timeout, forced termination
 ```
 
-This error message indicates that the Worker did not exit within the specified time ([max_wait_time](/server/setting?id=max_wait_time) seconds) and the Swoole framework forcefully terminated the process.
+`SWOOLE_ERROR_SERVER_WORKER_EXIT_TIMEOUT` means the worker failed to exit within [max_wait_time](/server/setting?id=max_wait_time) seconds. Check for recurring timers, open connections and unfinished coroutines.
 
-You can reproduce this issue with the following code snippet:
+This example intentionally leaves a recurring timer active to reproduce the warning. Uncomment the `WorkerExit` callback and run it again to clear the timer during shutdown.
 
 ```php
+<?php
+use Swoole\Server;
 use Swoole\Timer;
 
-$server = new Swoole\Server('127.0.0.1', 9501);
-$server->set(
-    [
-        'reload_async' => true,
-        'max_wait_time' => 4,
-    ]
-);
-
-$server->on('workerStart', function (Swoole\Server $server, int $wid) {
-    if ($wid === 0) {
-        Timer::tick(5000, function () {
-            echo 'tick';
-        });
-        Timer::after(500, function () use ($server) {
-            $server->shutdown();
-        });
-    }
+$server = new Server('127.0.0.1', 9501, SWOOLE_BASE);
+$server->set(['worker_num' => 1, 'reload_async' => true, 'max_wait_time' => 1]);
+$timerId = null;
+$server->on('WorkerStart', function (Server $server) use (&$timerId) {
+    $timerId = Timer::tick(5000, function () {
+        echo "tick\n";
+    });
+    Timer::after(500, fn () => $server->shutdown());
 });
-
-$server->on('receive', function () {
-
+// $server->on('WorkerExit', function () use (&$timerId) {
+//     if ($timerId !== null) {
+//         Timer::clear($timerId);
+//         $timerId = null;
+//     }
+// });
+$server->on('Receive', function (Server $server, int $fd) {
+    $server->close($fd);
 });
-
 $server->start();
 ```
+
+## Unable to find callback function for signal Broken pipe: 13
+
 I found an error message like this:
 
 ```bash
@@ -414,54 +423,31 @@ This usually indicates that data was sent to a disconnected connection, often be
 * Other `Linux` system tools such as ps, [lsof](/other/tools?id=lsof), top, vmstat, netstat, sar, ss, etc.
 ## Object of class Swoole\Curl\Handler could not be converted to int
 
-An error occurred when using [SWOOLE_HOOK_CURL](/runtime?id=swoole_hook_curl):
+PHP 8 represents cURL handles as objects. Avoid casting handles to integers. If an older SDK relies on resource IDs, update the SDK or change how it tracks handles.
 
-```bash
-PHP Notice:  Object of class Swoole\Curl\Handler could not be converted to int
+`SWOOLE_HOOK_CURL` and [SWOOLE_HOOK_NATIVE_CURL](/runtime?id=swoole_hook_native_curl) are mutually exclusive. In Swoole 6.3.3, `SWOOLE_HOOK_ALL` selects the native hook when compiled in. To exclude both, use `SWOOLE_HOOK_ALL & ~(SWOOLE_HOOK_CURL | SWOOLE_HOOK_NATIVE_CURL)`. XOR can accidentally enable a flag that was off.
 
-PHP Warning: curl_multi_add_handle() expects parameter 2 to be resource, object given
-```
+## Guzzle 7 prints the response body directly to the terminal :id=hook_guzzle
 
-The reason is that the hooked cURL is no longer of resource type, but of object type, so it cannot be converted to int.
-
-!> It is recommended to contact the SDK provider to modify the code. In PHP 8, cURL is no longer of resource type but object type.
-
-There are three solutions:
-
-1. Do not enable [SWOOLE_HOOK_CURL](/runtime?id=swoole_hook_curl). However, starting from version [v4.5.4](/version/log?id=v454), [SWOOLE_HOOK_ALL](/runtime?id=swoole_hook_all) includes [SWOOLE_HOOK_CURL](/runtime?id=swoole_hook_curl) by default. You can set it as `SWOOLE_HOOK_ALL ^ SWOOLE_HOOK_CURL` to disable [SWOOLE_HOOK_CURL](/runtime?id=swoole_hook_curl).
-
-2. Use Guzzle SDK, which allows for replacing Handler to enable coroutine support.
-
-3. Starting from Swoole `v4.6.0`, you can use [SWOOLE_HOOK_NATIVE_CURL](/runtime?id=swoole_hook_native_curl) as a replacement for [SWOOLE_HOOK_CURL](/runtime?id=swoole_hook_curl).
-## Use one-click coroutine and Guzzle 7.0+ at the same time, and output the result directly on the terminal :id=hook_guzzle
-
-Reproduction code as follows
+This was a compatibility issue in older versions. To verify that you can read the body from the response stream, run `composer require guzzlehttp/guzzle:^7` and start the [HTTP server in Programming Tips](/getting_started/notice?id=capture-server-runtime-fatal-errors) in another terminal.
 
 ```php
-// composer require guzzlehttp/guzzle
-include __DIR__ . '/vendor/autoload.php';
+<?php
+require __DIR__ . '/vendor/autoload.php';
 
 use GuzzleHttp\Client;
 use Swoole\Coroutine;
 
-// For versions prior to v4.5.4
-//Coroutine::set(['hook_flags' => SWOOLE_HOOK_ALL | SWOOLE_HOOK_CURL]);
 Coroutine::set(['hook_flags' => SWOOLE_HOOK_ALL]);
 Coroutine\run(function () {
-    $client = new Client();
-    $url = 'http://baidu.com';
-    $res = $client->request('GET', $url);
-    var_dump($res->getBody()->getContents());
+    $client = new Client(['timeout' => 2]);
+    $response = $client->request('GET', 'http://127.0.0.1:9501/');
+    var_dump($response->getBody()->getContents());
 });
-
-// The request result will be output directly instead of being printed
-//<html>
-//<meta http-equiv="refresh" content="0;url=http://www.baidu.com/">
-//</html>
-//string(0) ""
 ```
 
-!> The solution is the same as the previous issue. However, this problem has been fixed in Swoole version >= `v4.5.8`.
+The expected output is `string(2) "ok"`.
+
 ## Error: No buffer space available[55]
 
 You can ignore this error. This error occurs when the `socket_buffer_size` option is set too large, which some systems do not accept, but it does not affect the program's operation.

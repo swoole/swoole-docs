@@ -1,15 +1,13 @@
 # 编程须知
 
-此章节会详细介绍协程编程与同步编程的不同之处以及需要注意的事项。
+常驻的 `Worker` 会处理多个请求。下面的示例分别演示变量的生命周期、进程隔离和错误处理。每个代码块都可以单独保存为 PHP 文件，使用 CLI 运行。
 
 ## 注意事项
 
-* 不要在代码中执行`sleep`以及其他睡眠函数，这样会导致整个进程阻塞；协程中可以使用[Co::sleep()](/coroutine/system?id=sleep)或在[一键协程化](/runtime)后使用`sleep`；参考：[sleep/usleep的影响](/getting_started/notice?id=sleepusleep的影响)
-* `exit/die`是危险的，会导致`Worker`进程退出；参考：[exit/die函数的影响](/getting_started/notice?id=exitdie函数的影响)
-* 可通过`register_shutdown_function`来捕获致命错误，在进程异常退出时做一些清理工作；参考：[捕获Server运行期致命错误](/getting_started/notice?id=捕获server运行期致命错误)
-* `PHP`代码中如果有异常抛出，必须在回调函数中进行`try/catch`捕获异常，否则会导致工作进程退出；参考：[捕获异常和错误](/getting_started/notice?id=捕获异常和错误)
-* 不支持`set_exception_handler`，必须使用`try/catch`方式处理异常；
-* `Worker`进程不得共用同一个`Redis`或`MySQL`等网络服务客户端，`Redis/MySQL`创建连接的相关代码可以放到`onWorkerStart`回调函数中。参考 [是否可以共用1个Redis或MySQL连接](/question/use?id=是否可以共用1个redis或mysql连接)
+* 在协程中使用 `Swoole\Coroutine::sleep()`，或为 `sleep()` 启用对应的 [Runtime Hook](/runtime)。阻塞调用会拖慢同一线程上的其他请求。
+* 用 `return` 结束回调。在协程或已启动的 `Server` 中，`exit` 和 `die` 会抛出 `Swoole\ExitException`。
+* 在可能抛出异常的回调或协程内部捕获 `Throwable`。不要为每个请求注册 `register_shutdown_function()`。
+* 在 `WorkerStart` 中为各进程分别建立数据库连接。多个协程需要并发访问时，可从[连接池](/coroutine/conn_pool)分别借用连接。
 
 ## 协程编程
 
@@ -31,50 +29,41 @@
 
 ### 局部变量
 
-在事件回调函数返回后，所有局部对象和变量会全部回收，不需要`unset`。如果变量是一个资源类型，那么对应的资源也会被PHP底层释放。
+函数返回时会释放局部变量持有的引用。只要还有其他强引用，对象就会继续存在。下面用 `WeakReference` 观察对象的生命周期，弱引用本身不会延长对象的生命周期。
 
 ```php
-function test()
+<?php
+function remember(): WeakReference
 {
-	$a = new Object;
-	$b = fopen('/data/t.log', 'r+');
-	$c = new swoole_client(SWOOLE_SYNC);
-	$d = new swoole_client(SWOOLE_SYNC);
-	global $e;
-	$e['client'] = $d;
+    $object = new stdClass();
+    $GLOBALS['saved'] = $object;
+    return WeakReference::create($object);
 }
-```
 
-* `$a`, `$b`, `$c` 都是局部变量，当此函数`return`时，这`3`个变量会立即释放，对应的内存会立即释放，打开的IO资源文件句柄会立即关闭。
-* `$d` 也是局部变量，但是`return`前将它保存到了全局变量`$e`，所以不会释放。当执行`unset($e['client'])`时，并且没有任何其他`PHP变量`仍然在引用`$d`变量，那么`$d`就会被释放。
+$ref = remember();
+var_dump($ref->get() instanceof stdClass); // bool(true)
+unset($GLOBALS['saved']);
+var_dump($ref->get()); // NULL
+```
 
 ### 全局变量
 
-在`PHP`中，有`3`类全局变量。
-
-* 使用`global`关键词声明的变量
-* 使用`static`关键词声明的类静态变量、函数静态变量
-* `PHP`的超全局变量，包括`$_GET`、`$_POST`、`$GLOBALS`等
-
-全局变量和对象，类静态变量，保存在`Server`对象上的变量不会被释放。需要程序员自行处理这些变量和对象的销毁工作。
+全局变量、静态属性和函数内的静态变量可跨请求保留。下面两次调用使用同一个数组，依次输出 `1` 和 `2`。在常驻进程中持续追加数据会耗尽内存。
 
 ```php
-class Test
+<?php
+function recordRequest(string $path): void
 {
-	static $array = array();
-	static $string = '';
+    static $paths = [];
+    $paths[] = $path;
+    echo count($paths), PHP_EOL;
 }
 
-function onReceive($serv, $fd, $reactorId, $data)
-{
-	Test::$array[] = $fd;
-	Test::$string .= $data;
-}
+recordRequest('/first');
+recordRequest('/second');
 ```
 
-* 在事件回调函数中需要特别注意非局部变量的`array`类型值，某些操作如  `TestClass::$array[] = "string"` 可能会造成内存泄漏，严重时可能发生内存溢出，必要时应当注意清理大数组。
-
-* 在事件回调函数中，非局部变量的字符串进行拼接操作是必须小心内存泄漏，如 `TestClass::$string .= $data`，可能会有内存泄漏，严重时可能发生内存溢出。
+将请求数据保存在局部变量或协程上下文中。确实需要跨请求缓存时，限制缓存大小并清理过期条目。
 
 ### 解决方法
 
@@ -83,48 +72,35 @@ function onReceive($serv, $fd, $reactorId, $data)
 
 ## 进程隔离
 
-进程隔离也是很多新手经常遇到的问题。修改了全局变量的值，为什么不生效？原因就是全局变量在不同的进程，内存空间是隔离的，所以无效。
+每个 `Worker` 进程都有自己的 PHP 变量。下面两个示例使用相同端口，请分别运行。多次新建连接访问 `http://127.0.0.1:9500/`，响应中的进程 ID 可帮助区分处理请求的 `Worker`。
 
-所以使用`Swoole`开发`Server`程序需要了解`进程隔离`问题，`Swoole\Server`程序的不同`Worker`进程之间是隔离的，在编程时操作全局变量、定时器、事件监听，仅在当前进程内有效。
-
-* 不同的进程中PHP变量不是共享，即使是全局变量，在A进程内修改了它的值，在B进程内是无效的
-* 如果需要在不同的Worker进程内共享数据，可以用`Redis`、`MySQL`、`文件`、`Swoole\Table`、`APCu`、`shmget`等工具实现
-* 不同进程的文件句柄是隔离的，所以在A进程创建的Socket连接或打开的文件，在B进程内是无效，即使是将它的fd发送到B进程也是不可用的
-
-示例：
+在第一个示例中，每个进程独立计数，首次处理请求时都返回 `1`。
 
 ```php
-$server = new Swoole\Http\Server('127.0.0.1', 9500);
-
-$i = 1;
-
-$server->on('Request', function ($request, $response) {
-	global $i;
-    $response->end($i++);
+<?php
+$server = new Swoole\Http\Server('127.0.0.1', 9500, SWOOLE_PROCESS);
+$server->set(['worker_num' => 2, 'dispatch_mode' => 1]);
+$count = 0;
+$server->on('Request', function ($request, $response) use (&$count) {
+    $response->end(getmypid() . ' ' . ++$count);
 });
-
 $server->start();
 ```
 
-在多进程的服务器中，`$i`变量虽然是全局变量(`global`)，但由于进程隔离的原因。假设有`4`个工作进程，在`进程1`中进行`$i++`，实际上只有`进程1`中的`$i`变成`2`了，其他另外`3`个进程内`$i`变量的值还是`1`。
-
-正确的做法是使用`Swoole`提供的[Swoole\Atomic](/memory/atomic)或[Swoole\Table](/memory/table)数据结构来保存数据。如上述代码可以使用`Swoole\Atomic`实现。
+在 `start()` 前创建 [Swoole\Atomic](/memory/atomic)，所有子进程就可以更新同一个共享计数器。需要共享多行数据时可以使用 [Swoole\Table](/memory/table)。
 
 ```php
-$server = new Swoole\Http\Server('127.0.0.1', 9500);
-
-$atomic = new Swoole\Atomic(1);
-
-$server->on('Request', function ($request, $response) use ($atomic) {
-    $response->end($atomic->add(1));
+<?php
+$server = new Swoole\Http\Server('127.0.0.1', 9500, SWOOLE_PROCESS);
+$server->set(['worker_num' => 2, 'dispatch_mode' => 1]);
+$count = new Swoole\Atomic(0);
+$server->on('Request', function ($request, $response) use ($count) {
+    $response->end(getmypid() . ' ' . $count->add(1));
 });
-
 $server->start();
 ```
 
-!> `Swoole\Atomic`数据是建立在共享内存之上的，使用`add`方法加`1`时，在其他工作进程内也是有效的
-
-`Swoole`提供的[Table](/memory/table)、[Atomic](/memory/atomic)、[Lock](/memory/lock)组件是可以用于多进程编程的，但必须在`Server->start`之前创建。另外`Server`维持的`TCP`客户端连接也可以跨进程操作，如`Server->send`和`Server->close`。
+!> `fork()` 会让子进程继承已打开的文件描述符。多个进程在同一条数据库连接上读写可能导致响应错乱。进程创建后再打开的描述符，单独传递其整数值也不能让另一个进程使用它。
 
 ## stat缓存清理
 
@@ -134,29 +110,24 @@ PHP底层对`stat`系统调用增加了`Cache`，在使用`stat`、`fstat`、`fi
 
 ## mt_rand随机数
 
-在`Swoole`中如果在父进程内调用了`mt_rand`，不同的子进程内再调用`mt_rand`返回的结果会是相同的，所以必须在每个子进程内调用`mt_srand`重新播种。
-
-!> `shuffle`和`array_rand`等依赖随机数的`PHP`函数同样会受到影响  
-
-示例：
+如果父进程在 `fork()` 前已初始化 `mt_rand()` 的状态，子进程可能得到相同的随机序列。需要独立随机数时可直接使用 `random_int()`。下面的父进程等待两个子进程结束并回收它们。
 
 ```php
-mt_rand(0, 1);
+<?php
+use Swoole\Process;
 
-//开始
-$worker_num = 16;
-
-//fork 进程
-for($i = 0; $i < $worker_num; $i++) {
-    $process = new Swoole\Process('child_async', false, 2);
-    $pid = $process->start();
+$children = [];
+for ($i = 0; $i < 2; ++$i) {
+    $child = new Process(function () {
+        echo getmypid() . ' ' . random_int(0, 100) . PHP_EOL;
+    }, false, 0);
+    if ($child->start() === false) {
+        break;
+    }
+    $children[] = $child;
 }
-
-//异步执行进程
-function child_async(Swoole\Process $worker) {
-    mt_srand(); //重新播种
-    echo mt_rand(0, 100).PHP_EOL;
-    $worker->exit();
+foreach ($children as $child) {
+    Process::wait();
 }
 ```
 
@@ -164,172 +135,138 @@ function child_async(Swoole\Process $worker) {
 
 ### 可捕获的异常/错误
 
-在`PHP`大致有三种类型的可捕获的异常/错误
+`Error` 和 `Exception` 都实现了 `Throwable`。先捕获可以单独处理的异常，再处理其他 `Throwable`。普通的 `E_WARNING` 不会自动转换为异常。
 
-1. `Error`：`PHP`内核抛出错误的专用类型，如类不存在，函数不存在，函数参数错误，都会抛出此类型的错误，`PHP`代码中不应该使用`Error类`来作为异常抛出
-2. `Exception`：应用开发者应该使用的异常基类
-3. `ErrorException`：此异常基类专门负责将`PHP`的`Warning`/`Notice`等信息通过`set_error_handler`转换成异常，PHP未来的规划必然是将所有的`Warning`/`Notice`转为异常，以便于`PHP`程序能够更好更可控地处理各种错误
-
-!> 以上所有类都实现了`Throwable`接口，也就是说，通过`try {} catch(Throwable $e) {}` 即可捕获所有可抛出的异常/错误
-
-示例1：
 ```php
-try {
-	test();
-} 
-catch(Throwable $e) {
-	var_dump($e);
+<?php
+foreach ([0, -1] as $value) {
+    try {
+        if ($value < 0) {
+            throw new InvalidArgumentException('negative value');
+        }
+        echo intdiv(10, $value);
+    } catch (InvalidArgumentException $e) {
+        echo $e->getMessage(), PHP_EOL;
+    } catch (Throwable $e) {
+        echo get_class($e), PHP_EOL;
+    }
 }
 ```
-示例2：
-```php
-try {
-	test();
-}
-catch (Error $e) {
-	var_dump($e);
-}
-catch(Exception $e) {
-	var_dump($e);
-}
-```
+
+依次输出 `DivisionByZeroError` 和 `negative value`。
 
 ### 不可捕获的致命错误和异常
 
-`PHP`错误的一个重要级别，如异常/错误未捕获时、内存不足时或是一些编译期错误(继承的类不存在)，将会以`E_ERROR`级别抛出一个`Fatal Error`，是在程序发生不可回溯的错误时才会触发的，`PHP`程序无法捕获这样级别的一种错误，只能通过`register_shutdown_function`在后续进行一些处理操作。
+内存耗尽等致命错误可能直接终止进程。可在 `WorkerStart` 中为每个进程注册一次 `register_shutdown_function()`，用 `error_get_last()` 辅助记录错误。进程被 `SIGKILL` 终止时，PHP 无法执行退出回调。
 
 ### 在协程中捕获运行时异常/错误
 
-在`Swoole4`协程编程中，某个协程的代码中抛出错误，会导致整个进程退出，进程所有协程终止执行。在协程顶层空间可以先进行一次`try/catch`捕获异常/错误，仅终止出错的协程。
+在抛出异常的协程内捕获它。只在 `Coroutine::create()` 外层加 `try/catch` 无法处理子协程恢复运行后抛出的异常。下面的第二个协程仍会输出 `ok`。
 
 ```php
+<?php
 use Swoole\Coroutine;
-use function Swoole\Coroutine\run;
 
-run(function () {
+Swoole\Coroutine\run(function () {
     Coroutine::create(function () {
         try {
-            throw new Error('example');
-        }
-        catch (Error $e) {
-            var_dump($e);
-        }
-        catch(Exception $e) {
-            var_dump($e);
+            throw new RuntimeException('example');
+        } catch (Throwable $e) {
+            echo $e->getMessage(), PHP_EOL;
         }
     });
-
-    //协程1的错误不影响协程2
     Coroutine::create(function () {
-        Coroutine::sleep(0.05);
-        echo 2;
+        echo "ok\n";
     });
 });
 ```
 
 ### 捕获Server运行期致命错误
 
-`Server`运行期一旦发生致命错误，那客户端连接将无法得到回应。如Web服务器，如果有致命错误应当向客户端发送`HTTP 500`错误信息。
-
-在PHP中可以通过 `register_shutdown_function` + `error_get_last` 2个函数来捕获致命错误，并将错误信息发送给客户端连接。
-
-具体代码示例如下：
+在 `Request` 回调内处理可捕获的错误，在发送响应前决定状态码。不要在每个请求中注册退出函数并引用 `$response`，否则响应对象可能一直保留到进程退出。发生致命错误时无法保证还能发送响应。
 
 ```php
-$http = new Swoole\Http\Server("127.0.0.1", 9501);
-$http->on('request', function ($request, $response) {
-    register_shutdown_function(function () use ($response) {
-        $error = error_get_last();
-        var_dump($error);
-        switch ($error['type'] ?? null) {
-            case E_ERROR :
-            case E_PARSE :
-            case E_CORE_ERROR :
-            case E_COMPILE_ERROR :
-                // log or send:
-                // error_log($message);
-                // $server->send($fd, $error['message']);
-                $response->status(500);
-                $response->end($error['message']);
-                break;
+<?php
+$http = new Swoole\Http\Server('127.0.0.1', 9501);
+$http->set(['worker_num' => 1]);
+$http->on('Request', function ($request, $response) {
+    try {
+        if ($request->server['request_uri'] === '/fail') {
+            throw new RuntimeException('example failure');
         }
-    });
-    exit(0);
+        $body = 'ok';
+    } catch (Throwable $e) {
+        error_log($e->getMessage());
+        $response->status(500);
+        $body = 'Internal Server Error';
+    }
+    $response->end($body);
 });
 $http->start();
 ```
+
+依次访问 `http://127.0.0.1:9501/fail` 和 `http://127.0.0.1:9501/`。第一个请求返回 `500`，错误详情仅写入日志。第二个请求返回 `200` 和 `ok`。
 
 ## 使用影响
 
 ### sleep/usleep的影响
 
-在异步IO的程序中，**不得使用sleep/usleep/time_sleep_until/time_nanosleep**。（下文中使用`sleep`泛指所有睡眠函数）
-
-* `sleep`函数会使进程陷入睡眠阻塞
-* 直到指定的时间后操作系统才会重新唤醒当前的进程
-* `sleep`过程中，只有信号可以打断
-* 由于`Swoole`的信号处理是基于`signalfd`实现的，所以即使发送信号也无法中断`sleep`
-
-`Swoole`提供的[Swoole\Event::add](/event?id=add)、[Swoole\Timer::tick](/timer?id=tick)、[Swoole\Timer::after](/timer?id=after)、[Swoole\Process::signal](/process/process?id=signal) 在进程`sleep`后会停止工作。[Swoole\Server](/server/tcp_init)也无法再处理新的请求。
+没有启用对应的 [Hook](/runtime) 时，`sleep()` 和 `usleep()` 会阻塞当前线程，延迟其他协程、定时器和 I/O 回调。协程内也可以直接调用 [Swoole\Coroutine::sleep()](/coroutine/system?id=sleep)。
 
 #### 示例
 
-```php
-$server = new Swoole\Server("127.0.0.1", 9501);
-$server->set(['worker_num' => 1]);
-$server->on('receive', function ($server, $fd, $reactor_id, $data) {
-    sleep(100);
-    $server->send($fd, 'Swoole: '.$data);
-});
-$server->start();
-```
+启用 `SWOOLE_HOOK_SLEEP` 后，子协程在 `usleep()` 处让出执行权，程序先输出 `first`，再输出 `last`。
 
-!> 在[onReceive](/server/events?id=onreceive)事件中执行了`sleep`函数，`Server`在100秒内无法再收到任何客户端请求。
+```php
+<?php
+use Swoole\Coroutine;
+
+Coroutine::set(['hook_flags' => SWOOLE_HOOK_SLEEP]);
+Swoole\Coroutine\run(function () {
+    Coroutine::create(function () {
+        usleep(20000);
+        echo "last\n";
+    });
+    echo "first\n";
+});
+```
 
 ### exit/die函数的影响
 
-在`Swoole`程序中禁止使用`exit/die`，如果PHP代码中有`exit/die`，当前工作的[Worker进程](/learn?id=worker进程)、[Task进程](/learn?id=taskworker进程)、[User进程](/server/methods?id=addprocess)、以及`Swoole\Process`进程会立即退出。
-
-使用`exit/die`后`Worker`进程会因为异常退出，被`master`进程再次拉起，最终造成进程不断退出又不断启动和产生大量警报日志.
-
-建议使用`try/catch`的方式替换`exit/die`，实现中断执行跳出`PHP`函数调用栈。
+在协程或已启动的 `Server` 中，`exit` 和 `die` 会抛出 `Swoole\ExitException`。用 `getStatus()` 获取传入的退出值，用 `getFlags()` 按位检查 `SWOOLE_EXIT_IN_COROUTINE` 和 `SWOOLE_EXIT_IN_SERVER`。两个标志可同时存在。在这两种上下文之外，`exit` 仍会结束 PHP 脚本。
 
 ```php
+<?php
 Swoole\Coroutine\run(function () {
-    try
-    {
-        exit(0);
-    } catch (Swoole\ExitException $e)
-    {
-        echo $e->getMessage()."\n";
+    try {
+        exit(7);
+    } catch (Swoole\ExitException $e) {
+        var_dump($e->getStatus()); // int(7)
+        var_dump((bool) ($e->getFlags() & SWOOLE_EXIT_IN_COROUTINE)); // bool(true)
     }
 });
 ```
 
-!> `Swoole\ExitException`是Swoole`v4.1.0`版本及以上直接支持了在协程和`Server`中使用PHP的`exit`，此时底层会自动抛出一个可捕获的`Swoole\ExitException`，开发者可以在需要的位置捕获并实现与原生PHP一样的退出逻辑。具体使用参考[退出协程](/coroutine/notice?id=退出协程);
-
-异常处理的方式比`exit/die`更友好，因为异常是可控的，`exit/die`不可控。在最外层进行`try/catch`即可捕获异常，仅终止当前的任务。`Worker`进程可以继续处理新的请求，而`exit/die`会导致进程直接退出，当前进程保存的所有变量和资源都会被销毁。如果进程内还有其他任务要处理，遇到`exit/die`也将全部丢弃。
-
 ### while循环的影响
 
-异步程序如果遇到死循环，事件将无法触发。异步IO程序使用`Reactor模型`，运行过程中必须在`reactor->wait`处轮询。如果遇到死循环，那么程序的控制权就在`while`中了，`reactor`无法得到控制权，无法检测事件，所以IO事件回调函数也将无法触发。
-
-!> 密集运算的代码没有任何IO操作，所以不能称为阻塞  
+即使没有阻塞 I/O，持续计算也可能让事件循环无法处理其他任务。拆分长任务，在批次之间让出执行权。
 
 #### 实例程序
 
 ```php
-$server = new Swoole\Server('127.0.0.1', 9501);
-$server->set(['worker_num' => 1]);
-$server->on('receive', function ($server, $fd, $reactorId, $data) {
-    $i = 0;
-    while(1)
-    {
-        $i++;
-    }
-    $server->send($fd, 'Swoole: '.$data);
+<?php
+use Swoole\Coroutine;
+
+Swoole\Coroutine\run(function () {
+    Coroutine::create(function () {
+        $remaining = 3;
+        while ($remaining > 0) {
+            echo $remaining--, PHP_EOL;
+            Coroutine::sleep(0.01);
+        }
+    });
+    echo "ready\n";
 });
-$server->start();
 ```
 
-!> 在[onReceive](/server/events?id=onreceive)事件中执行了死循环，`server`无法再收到任何客户端请求，必须等待循环结束才能继续处理新的事件。
+`ready` 出现在 `3` 和 `2` 之间。

@@ -340,55 +340,41 @@ Swoole\Process->set(['enable_coroutine' => true]);
 
 ### start()
 
-执行`fork`系统调用，启动子进程。在`Linux`系统下创建一个进程需要数百微秒时间。
+调用 `fork()` 启动子进程。成功时在父进程返回子进程 PID，失败返回 `false`。可用 [swoole_errno()](/functions?id=swoole_errno) 和 [swoole_strerror()](/functions?id=swoole_strerror) 查看系统错误。
 
 ```php
 Swoole\Process->start(): bool|int
 ```
 
-* **返回值**
+子进程继承父进程的内存副本和已打开的文件描述符。Swoole 会清理子进程中继承的事件循环、信号监听和定时器。父子进程不要共用继承的 Redis 连接，否则可能读到对方的响应。
 
-  * 成功返回子进程的`PID`
-  * 失败返回`false`。可使用[swoole_errno](/functions?id=swoole_errno)和[swoole_strerror](/functions?id=swoole_strerror)得到错误码和错误信息。
-
-* **注意**
-
-  * 子进程会继承父进程的内存和文件句柄
-  * 子进程在启动时会清除从父进程继承的[EventLoop](/learn?id=什么是eventloop)、[Signal](/process/process?id=signal)、[Timer](/timer)
-  
-  !> 执行后子进程会保持父进程的内存和资源，如父进程内创建了一个redis连接，那么在子进程会保留此对象，所有操作都是对同一个连接进行的。以下举例说明
+此示例需要 PHP 的 `redis` 扩展和本地 Redis。子进程启动后自行建立连接，输出 `connected` 后退出。父进程使用 [wait()](/process/process?id=wait) 回收子进程。
 
 ```php
-$redis = new Redis;
-$redis->connect('127.0.0.1', 6379);
+<?php
+use Swoole\Process;
 
-function callback_function() {
-    swoole_timer_after(1000, function () {
-        echo "hello world\n";
-    });
-    global $redis;//同一个连接
-};
-
-swoole_timer_tick(1000, function () {
-    echo "parent timer\n";
-});//不会继承
-
-Swoole\Process::signal(SIGCHLD, function ($sig) {
-    while ($ret = Swoole\Process::wait(false)) {
-        // create a new child process
-        $p = new Swoole\Process('callback_function');
-        $p->start();
+$child = new Process(function () {
+    $redis = new Redis();
+    $redis->connect('127.0.0.1', 6379, 1.0);
+    try {
+        if ($redis->ping()) {
+            echo "connected\n";
+        }
+    } finally {
+        $redis->close();
     }
-});
+}, false, 0);
 
-// create a new child process
-$p = new Swoole\Process('callback_function');
-
-$p->start();
+$pid = $child->start();
+if ($pid === false) {
+    throw new RuntimeException('Cannot start child');
+}
+$result = Process::wait();
+if (!$result || $result['pid'] !== $pid || $result['code'] !== 0 || $result['signal'] !== 0) {
+    throw new RuntimeException('Child failed');
+}
 ```
-
-!> 1. 子进程启动后会自动清除父进程中[Swoole\Timer::tick](/timer?id=tick)创建的定时器、[Process::signal](/process/process?id=signal)监听的信号和[Swoole\Event::add](/event?id=add)添加的事件监听；  
-2. 子进程会继承父进程创建的`$redis`连接对象，父子进程使用的连接是同一个。
 
 ### exportSocket()
 
@@ -681,39 +667,49 @@ Swoole\Event::wait();
 
 ### wait()
 
-回收结束运行的子进程。
-
-!> Swoole 版本 >= `v4.5.0` 时推荐使用协程版本的`wait()`，参考[Swoole\Coroutine\System::wait()](/coroutine/system?id=wait)
+回收一个已结束的子进程。在协程中可使用 [Swoole\Coroutine\System::wait()](/coroutine/system?id=wait)。
 
 ```php
 Swoole\Process::wait(bool $blocking = true): array|false
 ```
 
-* **参数** 
+默认阻塞等待。成功时返回包含 `pid`（子进程 ID）、`code`（退出状态码）和 `signal`（终止信号）的数组。调用失败或非阻塞模式下暂无子进程可回收时，返回 `false`。
 
-  * **`bool $blocking`**
-    * **功能**：指定是否阻塞等待【默认为阻塞】
-    * **默认值**：`true`
-    * **其它值**：`false`
+父进程还要处理其他事件时，可监听 `SIGCHLD`。一次信号可能对应多个已退出的子进程。在回调中反复调用 `wait(false)`，直到返回 `false`，避免阻塞事件循环。
 
-* **返回值**
-
-  * 操作成功会返回一个数组包含子进程的`PID`、退出状态码、被哪种信号`KILL`
-  * 失败返回`false`
-
-!> 每个子进程结束后，父进程必须都要执行一次`wait()`进行回收，否则子进程会变成僵尸进程，会浪费操作系统的进程资源。  
-如果父进程有其他任务要做，没法阻塞`wait`在那里，父进程必须注册信号`SIGCHLD`对退出的进程执行`wait`。  
-SIGCHILD信号发生时可能同时有多个子进程退出；必须将`wait()`设置为非阻塞，循环执行`wait`直到返回`false`。
-
-* **示例**
+此例只有信号监听器。先开启 `wait_signal`，让事件循环持续等待。最后一个子进程被回收后取消监听，`Event::wait()` 随即返回。
 
 ```php
-Swoole\Process::signal(SIGCHLD, function ($sig) {
-    //必须为false，非阻塞模式
-    while ($ret = Swoole\Process::wait(false)) {
-        echo "PID={$ret['pid']}\n";
+<?php
+use Swoole\Event;
+use Swoole\Process;
+
+swoole_async_set(['wait_signal' => true]);
+$children = [];
+Process::signal(SIGCHLD, function () use (&$children) {
+    while (($result = Process::wait(false)) !== false) {
+        unset($children[$result['pid']]);
+        echo "PID={$result['pid']} code={$result['code']}\n";
+    }
+    if (!$children) {
+        Process::signal(SIGCHLD, null);
     }
 });
+
+for ($i = 0; $i < 2; ++$i) {
+    $child = new Process(function () {
+        usleep(20000);
+    }, false, 0);
+    $pid = $child->start();
+    if ($pid === false) {
+        break;
+    }
+    $children[$pid] = $child;
+}
+if (!$children) {
+    Process::signal(SIGCHLD, null);
+}
+Event::wait();
 ```
 
 ### daemon()

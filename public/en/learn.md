@@ -1,98 +1,141 @@
 # Basic knowledge
 ## Four ways to set callback functions
 
-* **Anonymous Function**
+These examples use `Swoole\Http\Server`. Create `$server`, choose one of the four ways to register the `Request` callback, then call `$server->start()`. Visit `http://127.0.0.1:9501/` to see `hello world`.
 
 ```php
-$server->on('Request', function ($req, $resp) use ($a, $b, $c) {
-    echo "hello world";
+<?php
+$server = new Swoole\Http\Server('127.0.0.1', 9501);
+$server->set(['worker_num' => 1]);
+// Register one Request callback here.
+$server->start();
+```
+
+* **Closure**. Use `use` to capture variables from the surrounding scope.
+
+```php
+$message = 'hello world';
+$server->on('Request', function ($request, $response) use ($message) {
+    $response->end($message);
 });
 ```
-!> Parameters can be passed to the anonymous function using `use`
 
-* **Static Class Method**
+* **Static method**. You can also use `'Handler::handle'`.
 
 ```php
-class A
+class Handler
 {
-    static function test($req, $resp)
+    public static function handle($request, $response)
     {
-        echo "hello world";
+        $response->end('hello world');
     }
 }
-$server->on('Request', 'A::test');
-$server->on('Request', array('A', 'test'));
+$server->on('Request', [Handler::class, 'handle']);
 ```
-!> The corresponding static method must be `public`
 
-* **Function**
+* **Named function**
 
 ```php
-function my_onRequest($req, $resp)
+function handleRequest($request, $response)
 {
-    echo "hello world";
+    $response->end('hello world');
 }
-$server->on('Request', 'my_onRequest');
+$server->on('Request', 'handleRequest');
 ```
 
-* **Object Method**
+* **Instance method**
 
 ```php
-class A
+class Handler
 {
-    function test($req, $resp)
+    public function handle($request, $response)
     {
-        echo "hello world";
+        $response->end('hello world');
     }
 }
-
-$object = new A();
-$server->on('Request', array($object, 'test'));
+$server->on('Request', [new Handler(), 'handle']);
 ```
 
-!> The corresponding method must be `public`
 ## Synchronous IO/Asynchronous IO
 
-Under `Swoole4+`, all business code is written synchronously (`Swoole1.x` era supported asynchronous writing style, but now asynchronous clients have been removed, corresponding requirements can be implemented using coroutine clients). There is no mental burden at all, following human thinking habits. However, the synchronous writing may involve `synchronous IO/asynchronous IO` at the underlying level.
+Sequential PHP code can handle requests concurrently. What matters is whether the current thread can run other tasks while waiting for I/O.
 
-Whether it is synchronous IO/asynchronous IO, `Swoole/Server` can maintain a large number of `TCP` client connections (refer to [SWOOLE_PROCESS mode](/learn?id=swoole_process)). Whether your service is blocking or non-blocking does not require configuring specific parameters separately; it depends on whether there are synchronous IO operations in your code.
+* A blocking call stalls the entire thread. For example, using a synchronous database client without a hook in a worker can delay other requests.
+* A coroutine client suspends the current coroutine while waiting for network data. The event loop can schedule other coroutines and resume the caller when data arrives.
 
-**What is synchronous IO:**
+[enable_coroutine](/server/setting?id=enable_coroutine) controls whether the server creates coroutines for the relevant callbacks. [Runtime hooks](/runtime) control which supported PHP operations can yield inside a coroutine. Check the build options and hook flags. For example, `SWOOLE_HOOK_ALL` excludes `SWOOLE_HOOK_MONGODB` by default.
 
-A simple example is when the process reaches `MySQL->query`, it does nothing and waits for MySQL to return the result. After receiving the result, the code continues to execute. Therefore, the concurrency capability of synchronous IO services is poor.
-
-**What kind of code is synchronous IO:**
-
-- When you have not enabled [one-click coroutine](/runtime), most of the IO operations in your code are synchronous IO. After enabling coroutine, they will become asynchronous IO, and the process will not wait idle but continue execution, refer to [coroutine scheduling](/coroutine?id=coroutine-scheduling).
-- There are some IO operations that cannot be one-click coroutinized, making it impossible to turn synchronous IO into asynchronous IO, for example, `MongoDB` (believe `Swoole` will solve this issue). Be cautious when writing code in such cases.
-
-!> [Coroutine](/coroutine) is designed to increase concurrency. If your application does not have high concurrency or must use certain operations that cannot be made asynchronous (such as MongoDB mentioned earlier), you can completely avoid enabling [one-click coroutine](/runtime), disable [enable_coroutine](/server/setting?id=enable_coroutine), and increase the number of `Worker` processes. This will be similar to the `Fpm/Apache` model. It is worth mentioning that since `Swoole` is a resident process, even synchronous IO performance will be significantly improved. In practice, many companies are adopting this approach.
 ### Convert synchronous IO to asynchronous IO
 
-The previous section introduced what synchronous/asynchronous IO is. Under `Swoole`, in some cases synchronous `IO` operations can be converted to asynchronous IO:
+With [runtime hooks](/runtime) enabled, a coroutine yields while waiting for supported I/O operations. For pollable streams, use [Event](/event) to run a callback when the descriptor becomes ready.
 
-- After enabling [Coroutine Support](/runtime), operations on `MySQL`, `Redis`, `Curl`, etc. will become asynchronous IO.
-- By utilizing the [Event](/event) module to manually manage events, you can add the `$fd` to the [EventLoop](/learn?id=what-is-eventloop), converting it to asynchronous IO. For example:
+**Watch a file**
+
+This example requires Linux and the PHP `inotify` extension. Use `inotify_add_watch()` to select the file and `Event::add()` to monitor the notification stream. After the temporary file is written and closed, the callback prints `file updated` and removes the listener.
 
 ```php
-// Monitor file changes using inotify
+<?php
+use Swoole\Event;
+
+$file = tempnam(sys_get_temp_dir(), 'watch-');
 $fd = inotify_init();
-// Add $fd to Swoole's EventLoop
-Swoole\Event::add($fd, function () use ($fd){
-    $var = inotify_read($fd); // Read the changed file after a file change.
-    var_dump($var);
-});
+try {
+    if (inotify_add_watch($fd, $file, IN_CLOSE_WRITE) === false) {
+        throw new RuntimeException('Cannot watch file');
+    }
+    stream_set_blocking($fd, false);
+    Event::add($fd, function ($fd) {
+        foreach (inotify_read($fd) ?: [] as $event) {
+            if ($event['mask'] & IN_CLOSE_WRITE) {
+                echo "file updated\n";
+                Event::del($fd);
+                break;
+            }
+        }
+    });
+    file_put_contents($file, 'hello');
+    Event::wait();
+} finally {
+    fclose($fd);
+    unlink($file);
+}
 ```
 
-In the above code, if `Swoole\Event::add` is not called to make the IO asynchronous, directly calling `inotify_read()` will block the Worker process, causing other requests to go unprocessed.
+**Send a message from a user process**
 
-- Use `Swoole\Server`'s [sendMessage()](/server/methods?id=sendMessage) method for inter-process communication. By default, `sendMessage` is synchronous IO, but in some cases, `Swoole` will convert it to asynchronous IO. Here's an example using [User Process](/server/methods?id=addprocess):
+A user process added with [addProcess()](/server/methods?id=addprocess) can send data to a worker with [sendMessage()](/server/methods?id=sendmessage). Here a timer sends a single message. The worker prints `hello` in `PipeMessage` and shuts down the server.
 
 ```php
-// Three different scenarios are illustrated in the code snippet, explaining how sendMessage can be converted to asynchronous IO in certain cases.
+<?php
+use Swoole\Process;
+use Swoole\Server;
+use Swoole\Timer;
+
+$server = new Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$server->set(['worker_num' => 1]);
+$server->on('Receive', function (Server $server, int $fd) {
+    $server->close($fd);
+});
+$server->on('PipeMessage', function (Server $server, int $source, string $data) {
+    echo $data, PHP_EOL;
+    $server->shutdown();
+});
+$server->addProcess(new Process(function () use ($server) {
+    Timer::after(100, function () use ($server) {
+        if (!$server->sendMessage('hello', 0)) {
+            $server->shutdown();
+        }
+    });
+    Timer::after(3000, function () use ($server) {
+        $server->shutdown();
+    });
+    Swoole\Event::wait();
+}));
+$server->start();
 ```
 
-- Similarly, inter-process communication using `sendMessage()` in the [Task Worker Process](/learn?id=taskworker-process) is similar. The difference is that enabling coroutine support in the task process is done through the Server's [task_enable_coroutine](/server/setting?id=task_enable_coroutine) configuration and does not involve `Case 3`. This means the task process will not convert `sendMessage` to asynchronous IO just because asynchronous callback is enabled.
+Avoid a tight send loop. The pipe buffer can fill if the receiver falls behind. Check the send result and limit retries. For task workers, [task_enable_coroutine](/server/setting?id=task_enable_coroutine) controls coroutine support.
+
 ## What is EventLoop
 
 The so-called `EventLoop`, also known as event loop, can be simply understood as `epoll_wait`, which adds all handles (fds) of events to `epoll_wait`, including events like readable, writable, error, etc.
@@ -102,67 +145,44 @@ The corresponding process is blocked on the `epoll_wait` kernel function. When a
 When a large number of fds are placed in `epoll_wait` and many events occur simultaneously, the `epoll_wait` function will sequentially call the corresponding callback functions when it returns, which is called a round of event loop, namely IO multiplexing. Then it will block again to call `epoll_wait` for the next round of event loop.
 ## TCP Packet Boundary Issue
 
-The code in [Fast Start](/start/start_tcp_server) can run normally without concurrency, but when concurrency is high, there will be TCP packet boundary issues. The `TCP` protocol solves the problems of order and packet loss retransmission in the underlying mechanism compared to the `UDP` protocol, but it also brings new issues. Since the `TCP` protocol is stream-oriented, data packets do not have boundaries, and applications using `TCP` communication will face these challenges, commonly known as TCP packet boundary problems.
+TCP provides an ordered byte stream. One write may take several reads, and one read may contain multiple writes, even with a single client. Both peers need a framing convention. Swoole has built-in parsers for HTTP, WebSocket and MQTT. Custom protocols commonly use one of the following approaches.
 
-Because `TCP` communication is stream-oriented, when receiving a large data packet, it may be split into multiple packets for transmission. Multiple `Send` operations at the lower level may also be combined into a single send operation. Two operations are needed here to solve this:
+**Delimiter-based framing**
 
-* Packet splitting: The server received multiple data packets and needs to split them.
-* Packet merging: The data received by the server is only part of the packet and needs to cache the data, merging it into a complete packet.
-
-Therefore, when working with TCP network communication, a communication protocol needs to be established. Common general TCP network communication protocols include `HTTP`, `HTTPS`, `FTP`, `SMTP`, `POP3`, `IMAP`, `SSH`, `Redis`, `Memcache`, `MySQL`.
-
-It is worth mentioning that Swoole has built-in parsers for many common protocols to address the TCP packet boundary issues of these servers. It just requires simple configuration. Refer to [open_http_protocol](/server/setting?id=open_http_protocol)/[open_http2_protocol](/http_server?id=open_http2_protocol)/[open_websocket_protocol](/server/setting?id=open_websocket_protocol)/[open_mqtt_protocol](/server/setting?id=open_mqtt_protocol).
-
-In addition to common protocols, custom protocols can also be defined. Swoole supports two types of custom network communication protocols.
-
-* **EOF Protocol**
-
-The principle behind the `EOF` protocol is to add a special character at the end of each data packet to indicate the end of the packet. Protocols like `Memcache`, `FTP`, `SMTP` use `\r\n` as an end-of-packet marker. When sending data, just add `\r\n` at the end of the packet. When using the `EOF` protocol, be sure that the `EOF` does not appear in the middle of the data packet, as it can cause packet splitting errors.
-
-In the code for the `Server` and `Client`, only two parameters need to be set to use the `EOF` protocol processing.
+In the following snippets, `$server` and `$client` are instances of `Swoole\Server` and `Swoole\Client` respectively. Apply the settings before starting the server and connecting the client. Terminate each message with `\r\n` and keep this sequence out of the payload.
 
 ```php
-$server->set(array(
-    'open_eof_split' => true,
-    'package_eof' => "\r\n",
-));
-$client->set(array(
-    'open_eof_split' => true,
-    'package_eof' => "\r\n",
-));
+$settings = ['open_eof_split' => true, 'package_eof' => "\r\n"];
+$server->set($settings);
+$client->set($settings);
 ```
 
-However, the performance of the above `EOF` configuration may be poor as Swoole will iterate over each byte to check for `\r\n`. Besides the method above, it can be configured as follows.
+`open_eof_split` searches for each delimiter. Writing `"hello\r\nworld\r\n"` produces two messages. Each received message includes the delimiter.
 
 ```php
-$server->set(array(
-    'open_eof_check' => true,
-    'package_eof' => "\r\n",
-));
-$client->set(array(
-    'open_eof_check' => true,
-    'package_eof' => "\r\n",
-));
+$settings = ['open_eof_check' => true, 'package_eof' => "\r\n"];
+$server->set($settings);
+$client->set($settings);
 ```
-This set of configurations offer better performance as it does not need to iterate over data, but it can only solve the `packet splitting` problem, not the `packet merging` problem. This means that in `onReceive`, you may receive several requests from the client in one go and need to split them manually, for example using `explode("\r\n", $data)`. The main use of this configuration is for request-response style services (such as typing commands in a terminal) where there is no need to split the data. This is because the client must wait for the server to respond to a request before sending another one, avoiding sending two requests simultaneously.
 
-* **Fixed-length Header + Body Protocol**
+`open_eof_check` checks only the end of the buffer. A single `Receive` callback may contain several messages. This works for protocols that wait for a response before sending another request. Choose one of the two settings.
 
-The fixed-length header approach is very common in server-side programs. This protocol's characteristic is that a data packet always consists of a header and a body. The header specifies the length of the body or the entire packet, and the length is usually represented using a 2-byte/4-byte integer. After receiving the header, the server can precisely control how much more data needs to be received to complete the data packet. Swoole's configuration can nicely support this protocol, and you can flexibly set 4 parameters to handle all situations.
+**Fixed header and variable payload**
 
-In the `Server` within the [onReceive](/server/events?id=onreceive) callback function, when a protocol is set up, the `onReceive` event is triggered only when a complete data packet is received. When a protocol is set up for the client, calling [$client->recv()](/client?id=recv) no longer requires passing the length, and the `recv` function returns after receiving a complete data packet or encountering an error.
+The next example uses an unsigned two-byte big-endian payload length at offset `0`. The payload begins at offset `2`. The maximum payload is `65535` bytes and the maximum frame is `65537` bytes.
 
 ```php
-$server->set(array(
+$server->set([
     'open_length_check' => true,
-    'package_max_length' => 81920,
-    'package_length_type' => 'n', //see php pack()
+    'package_max_length' => 65537,
+    'package_length_type' => 'n',
     'package_length_offset' => 0,
     'package_body_offset' => 2,
-));
+]);
 ```
 
-!> For the specific meaning of each configuration, refer to the [Server/Client](/server/setting?id=open_length_check) section in the [Configuration](/server/setting?id=open_length_check) subsection.
+When the client sends `pack('n', 5) . 'hello'`, the `Receive` callback receives seven bytes including the header. Check the payload length before packing to avoid truncating out-of-range values. See [open_length_check](/server/setting?id=open_length_check).
+
 ## What is IPC
 
 There are many ways for inter-process communication (IPC) between two processes on the same host. Swoole uses 2 methods: `Unix Socket` and `sysvmsg`. Below are the introductions for each:
@@ -225,9 +245,10 @@ A more colloquial analogy would be, if a `Server` is a factory, then `Reactor` i
 As shown in the diagram:
 
 ![process_demo](_images/server/process_demo.png)
-## Introduction to the two operation modes of Server
+## Server operation modes :id=introduction-to-the-two-operation-modes-of-server
 
-In the third parameter of the `Swoole\Server` constructor, two constant values can be filled - [SWOOLE_BASE](/learn?id=swoole_base) or [SWOOLE_PROCESS](/learn?id=swoole_process). Below we will introduce the differences and advantages and disadvantages of these two modes.
+The third argument to the `Swoole\Server` constructor selects [SWOOLE_BASE](/learn?id=swoole_base), [SWOOLE_PROCESS](/learn?id=swoole_process) or, in a thread-enabled build, [SWOOLE_THREAD](/learn?id=swoole_thread).
+
 ### SWOOLE_PROCESS
 
 In SWOOLE_PROCESS mode, all client TCP connections of the `Server` are established with the main process, which has a complex internal implementation involving a lot of inter-process communication and process management mechanisms. This mode is suitable for scenarios with very complex business logic. Swoole provides comprehensive process management and memory protection mechanisms in this mode. Even in cases of very complex business logic, it can operate stably for long periods.
@@ -271,7 +292,16 @@ If there is no need for interaction between client connections, the `BASE` mode 
 In the `BASE` mode, [Server methods](/server/methods) other than [send](/server/methods?id=send) and [close](/server/methods?id=close) **do not support** cross-process execution.
 
 !> In the v4.5.x version, only the `send` method supports cross-process execution in the `BASE` mode; in the v4.6.x version, only the `send` and `close` methods support it.
+### SWOOLE_THREAD
+
+Since `v6.0`, multiple worker threads can run in one process. This mode requires PHP built with `--enable-zts` and Swoole built with `--enable-swoole-thread`. Use `defined('SWOOLE_THREAD')` to check whether the extension provides the constant.
+
+* [worker_num](/server/setting?id=worker_num) sets the number of worker threads. Each thread has its own PHP execution environment and must load code and initialize variables independently.
+* Threads can run in parallel and each thread can use coroutines. Use objects that support thread transfer to share data. See [Swoole\Thread](/thread/thread).
+* All threads share one process. A native crash affects the whole service. Plan for process monitoring and restarts.
+
 ## What are the differences between Process, Process Pool, and UserProcess :id=process-diff
+
 ### Process
 
 [Process](/process/process) is the process management module provided by Swoole, used to replace PHP's `pcntl`.

@@ -312,55 +312,42 @@ Swoole\Process->set(['enable_coroutine' => true]);
 !> Available in Swoole version >= v4.4.4
 ### start()
 
-Call the `fork` system call to start a child process. Creating a process on the `Linux` system takes several hundred microseconds.
+Start a child with `fork()`. The parent receives the child PID on success or `false` on failure. Use [swoole_errno()](/functions?id=swoole_errno) and [swoole_strerror()](/functions?id=swoole_strerror) to inspect system errors.
 
 ```php
 Swoole\Process->start(): bool|int
 ```
 
-* **Return Value**
+The child inherits a copy of the parent's memory and its open file descriptors. Swoole clears the inherited event loop, signal handlers and timers in the child. Sharing an inherited Redis connection can cause either process to read the other's response.
 
-  * Returns the `PID` of the child process on success
-  * Returns `false` on failure. You can use [swoole_errno](/functions?id=swoole_errno) and [swoole_strerror](/functions?id=swoole_strerror) to get the error code and message.
-
-* **Note**
-
-  * The child process inherits the memory and file handles from the parent process.
-  * When the child process starts, it clears the inherited [EventLoop](/learn?id=what-is-eventloop), [Signal](/process/process?id=signal), and [Timer](/timer) from the parent process.
-  
-  !> After execution, the child process will maintain the memory and resources of the parent process. For example, if a Redis connection is created in the parent process, the child process will retain this object, and all operations will be performed on the same connection. The example below illustrates this:
+This example requires the PHP `redis` extension and a local Redis server. The child opens its own connection, prints `connected` and exits. The parent reaps the child with [wait()](/process/process?id=wait).
 
 ```php
-$redis = new Redis;
-$redis->connect('127.0.0.1', 6379);
+<?php
+use Swoole\Process;
 
-function callback_function() {
-    swoole_timer_after(1000, function () {
-        echo "hello world\n";
-    });
-    global $redis; // uses the same connection
-};
-
-swoole_timer_tick(1000, function () {
-    echo "parent timer\n";
-}); // not inherited
-
-Swoole\Process::signal(SIGCHLD, function ($sig) {
-    while ($ret = Swoole\Process::wait(false)) {
-        // create a new child process
-        $p = new Swoole\Process('callback_function');
-        $p->start();
+$child = new Process(function () {
+    $redis = new Redis();
+    $redis->connect('127.0.0.1', 6379, 1.0);
+    try {
+        if ($redis->ping()) {
+            echo "connected\n";
+        }
+    } finally {
+        $redis->close();
     }
-});
+}, false, 0);
 
-// create a new child process
-$p = new Swoole\Process('callback_function');
-
-$p->start();
+$pid = $child->start();
+if ($pid === false) {
+    throw new RuntimeException('Cannot start child');
+}
+$result = Process::wait();
+if (!$result || $result['pid'] !== $pid || $result['code'] !== 0 || $result['signal'] !== 0) {
+    throw new RuntimeException('Child failed');
+}
 ```
 
-!> 1. The child process will automatically clear the timers created by [Swoole\Timer::tick](/timer?id=tick), signal listeners set by [Process::signal](/process/process?id=signal), and event listeners added by [Swoole\Event::add](/event?id=add) from the parent process.  
-2. The child process will inherit the `$redis` connection object created by the parent process, and both the parent and child processes will use the same connection.
 ### exportSocket()
 
 Export `unixSocket` as `Swoole\Coroutine\Socket` object, and then use the methods of the `Swoole\Coroutine\Socket` object for inter-process communication. For specific usage, please refer to [Coroutine\socket](/coroutine_client/socket) and [IPC communication](/learn?id=what-is-ipc).
@@ -645,40 +632,51 @@ Swoole\Event::wait();
 In the above example, the program will not enter the [EventLoop](/learn?id=what-is-eventloop), `Swoole\Event::wait()` will return immediately and exit the process.
 ### wait()
 
-Reap the child process that has finished running.
-
-!> It is recommended to use the coroutine version of `wait()` when the Swoole version is `v4.5.0` or later, refer to [Swoole\Coroutine\System::wait()](/coroutine/system?id=wait)
+Reap one terminated child process. In a coroutine, you can use [Swoole\Coroutine\System::wait()](/coroutine/system?id=wait).
 
 ```php
 Swoole\Process::wait(bool $blocking = true): array|false
 ```
 
-* **Parameters** 
+The default is to wait synchronously. On success, the array contains `pid` (child process ID), `code` (exit status) and `signal` (terminating signal). Returns `false` on failure or when no child is ready in nonblocking mode.
 
-  * **`bool $blocking`**
-    * **Function**: Specify whether to block waiting (default is blocking)
-    * **Default Value**: `true`
-    * **Other Values**: `false`
+If the parent handles other events, listen for `SIGCHLD`. One signal can cover several terminated children. In the callback, call `wait(false)` until it returns `false` to avoid blocking the event loop.
 
-* **Return Value**
-
-  * If successful, it will return an array containing the child process's `PID`, exit status code, and the signal `KILL` that caused the exit.
-  * Returns `false` on failure.
-
-!> After each child process finishes, the parent process must call `wait()` to reap it; otherwise, the child process will become a zombie process, wasting the operating system's process resources.  
-If the parent process has other tasks to do and cannot block waiting, it must register the `SIGCHLD` signal to call `wait` on the exiting process.  
-When the SIGCHLD signal occurs, multiple child processes may have exited at the same time; `wait()` must be set to non-blocking, loop `wait` execution until it returns `false`.
-
-* **Example**
+This example has only a signal listener. Enable `wait_signal` first to keep the event loop running. Removing the listener after reaping the last child lets `Event::wait()` return.
 
 ```php
-Swoole\Process::signal(SIGCHLD, function ($sig) {
-    // Must be set to false for non-blocking mode
-    while ($ret = Swoole\Process::wait(false)) {
-        echo "PID={$ret['pid']}\n";
+<?php
+use Swoole\Event;
+use Swoole\Process;
+
+swoole_async_set(['wait_signal' => true]);
+$children = [];
+Process::signal(SIGCHLD, function () use (&$children) {
+    while (($result = Process::wait(false)) !== false) {
+        unset($children[$result['pid']]);
+        echo "PID={$result['pid']} code={$result['code']}\n";
+    }
+    if (!$children) {
+        Process::signal(SIGCHLD, null);
     }
 });
+
+for ($i = 0; $i < 2; ++$i) {
+    $child = new Process(function () {
+        usleep(20000);
+    }, false, 0);
+    $pid = $child->start();
+    if ($pid === false) {
+        break;
+    }
+    $children[$pid] = $child;
+}
+if (!$children) {
+    Process::signal(SIGCHLD, null);
+}
+Event::wait();
 ```
+
 ### daemon()
 
 Transforms the current process into a daemon.

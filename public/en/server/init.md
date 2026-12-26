@@ -6,7 +6,7 @@ Conveniently create an asynchronous server program that supports three types of 
 
 Learn more:
 
-[Introduction to two running modes of Server](/learn?id=introduction-to-the-two-operation-modes-of-server ':target=_blank')
+[Server operation modes and build requirements](/learn?id=introduction-to-the-two-operation-modes-of-server ':target=_blank')<br>
 [What are the differences between Process, ProcessPool, and UserProcess](/learn?id=process-diff ':target=_blank')
 [Differences and relations between Master Process, Reactor Thread, Worker Process, Task Process, and Manager Process](/learn?id=diff-process ':target=_blank')
 

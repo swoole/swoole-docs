@@ -2,146 +2,140 @@
 
 ## 四种设置回调函数的方式
 
-* **匿名函数**
+以下示例均使用 `Swoole\Http\Server`。先创建 `$server`，选择一种方式注册 `Request` 回调，最后调用 `$server->start()`。访问 `http://127.0.0.1:9501/` 可看到 `hello world`。
 
 ```php
-$server->on('Request', function ($req, $resp) use ($a, $b, $c) {
-    echo "hello world";
+<?php
+$server = new Swoole\Http\Server('127.0.0.1', 9501);
+$server->set(['worker_num' => 1]);
+// Register one Request callback here.
+$server->start();
+```
+
+* **匿名函数**。使用 `use` 引入外部变量。
+
+```php
+$message = 'hello world';
+$server->on('Request', function ($request, $response) use ($message) {
+    $response->end($message);
 });
 ```
-!> 可使用`use`向匿名函数传递参数
 
-* **类静态方法**
+* **类静态方法**。也可以写成 `'Handler::handle'`。
 
 ```php
-class A
+class Handler
 {
-    static function test($req, $resp)
+    public static function handle($request, $response)
     {
-        echo "hello world";
+        $response->end('hello world');
     }
 }
-$server->on('Request', 'A::test');
-$server->on('Request', array('A', 'test'));
-$server->on('Request', [A::class, 'test']);
+$server->on('Request', [Handler::class, 'handle']);
 ```
-!> 对应的静态方法必须为`public`
 
-* **函数**
+* **具名函数**
 
 ```php
-function my_onRequest($req, $resp)
+function handleRequest($request, $response)
 {
-    echo "hello world";
+    $response->end('hello world');
 }
-$server->on('Request', 'my_onRequest');
+$server->on('Request', 'handleRequest');
 ```
 
 * **对象方法**
 
 ```php
-class A
+class Handler
 {
-    function test($req, $resp)
+    public function handle($request, $response)
     {
-        echo "hello world";
+        $response->end('hello world');
     }
 }
-
-$object = new A();
-$server->on('Request', array($object, 'test'));
+$server->on('Request', [new Handler(), 'handle']);
 ```
-
-!> 对应的方法必须为`public`
 
 ## 同步IO/异步IO
 
-在`Swoole4+`下所有的业务代码都是同步写法（`Swoole1.x`时代才支持异步写法，现在已经移除了异步客户端，对应的需求完全可以用协程客户端实现），完全没有心智负担，符合人类思维习惯，但同步的写法底层可能有`同步IO/异步IO`之分。
+顺序执行的 PHP 代码也可以并发处理请求。关键在于等待 I/O 时，当前线程能否继续执行其他任务。
 
-无论是同步IO/异步IO，`Swoole/Server`都可以维持大量`TCP`客户端连接(参考[SWOOLE_PROCESS模式](/learn?id=swoole_process))。你的服务是阻塞还是非阻塞不需要单独的配置某些参数，取决于你的代码里面是否有同步IO的操作。
+* 阻塞调用会让整个线程等待。例如，在 Worker 中使用未启用 Hook 的同步数据库客户端时，其他请求也可能被延迟。
+* 协程客户端等待网络数据时会挂起当前协程。事件循环可以调度其他协程，数据就绪后再恢复执行。
 
-**什么是同步IO：**
- 
-简单的例子就是执行到`MySQL->query`的时候，这个进程什么事情都不做，等待MySQL返回结果，返回结果后再向下执行代码，所以同步IO的服务并发能力是很差的。
-
-**什么样的代码是同步IO：**
-
- * 没有开启[一键协程化](/runtime)的时候，那么你的代码里面绝大部分涉及IO的操作都是同步IO的，协程化后，就会变成异步IO，进程不会傻等在那里，参考[协程调度](/coroutine?id=协程调度)。
- * 有些`IO`是没法一键协程化，没法将同步IO变为异步IO的，例如`MongoDB`(相信`Swoole`会解决这个问题)，需要写代码时候注意。
-
-!> [协程](/coroutine) 是为了提高并发的，如果我的应用就没有高并发，或者必须要用某些无法异步化IO的操作(例如上文的MongoDB)，那么你完全可以不开启[一键协程化](/runtime)，关闭[enable_coroutine](/server/setting?id=enable_coroutine)，多开一些`Worker`进程，这就是和`Fpm/Apache`是一样的模型了，值得一提的是由于`Swoole`是常驻进程的，即使同步IO性能也会有很大提升，实际应用中也有很多公司这样做。
+[enable_coroutine](/server/setting?id=enable_coroutine) 控制是否为相应的服务端回调创建协程。[Runtime Hook](/runtime) 控制哪些受支持的 PHP 操作可以在协程中让出执行权。使用前请检查编译选项和 Hook 标志，例如 `SWOOLE_HOOK_ALL` 默认不包含 `SWOOLE_HOOK_MONGODB`。
 
 ### 同步IO转换成异步IO
 
-[上小节](/learn?id=同步io异步io)介绍了什么是同步/异步IO，在`Swoole`下面，有些情况同步的`IO`操作是可以转换成异步IO的。
- 
- - 开启[一键协程化](/runtime)后，`MySQL`、`Redis`、`Curl`等操作会变成异步IO。
- - 利用[Event](/event)模块手动管理事件，将fd加到[EventLoop](/learn?id=什么是eventloop)里面，变成异步IO，例子：
+启用 [Runtime Hook](/runtime) 后，协程在等待受支持的 I/O 操作时会让出执行权。对于可监听的流，也可以使用 [Event](/event) 在文件描述符就绪时执行回调。
+
+**监听文件变化**
+
+下面的示例需要 Linux 和 PHP 的 `inotify` 扩展。先用 `inotify_add_watch()` 指定监控目标，再用 `Event::add()` 监听通知流。写入并关闭临时文件后，回调输出 `file updated` 并移除监听。
 
 ```php
-//利用inotify监控文件变化
+<?php
+use Swoole\Event;
+
+$file = tempnam(sys_get_temp_dir(), 'watch-');
 $fd = inotify_init();
-//将$fd添加到Swoole的EventLoop
-Swoole\Event::add($fd, function () use ($fd){
-    $var = inotify_read($fd);//文件发生变化后读取变化的文件。
-    var_dump($var);
-});
+try {
+    if (inotify_add_watch($fd, $file, IN_CLOSE_WRITE) === false) {
+        throw new RuntimeException('Cannot watch file');
+    }
+    stream_set_blocking($fd, false);
+    Event::add($fd, function ($fd) {
+        foreach (inotify_read($fd) ?: [] as $event) {
+            if ($event['mask'] & IN_CLOSE_WRITE) {
+                echo "file updated\n";
+                Event::del($fd);
+                break;
+            }
+        }
+    });
+    file_put_contents($file, 'hello');
+    Event::wait();
+} finally {
+    fclose($fd);
+    unlink($file);
+}
 ```
 
-上述代码如果不调用`Swoole\Event::add`将IO异步化，直接`inotify_read()`将阻塞Worker进程，其他的请求将得不到处理。
+**在自定义进程中发送消息**
 
- - 使用`Swoole\Server`的[sendMessage()](/server/methods?id=sendMessage)方法进行进程间通讯，默认`sendMessage`是同步IO，但有些情况是会被`Swoole`转换成异步IO，用[User进程](/server/methods?id=addprocess)举例：
+[addProcess()](/server/methods?id=addprocess) 创建的自定义进程可以通过 [sendMessage()](/server/methods?id=sendmessage) 向 Worker 发送数据。下面的进程用定时器发送一次消息，Worker 在 `PipeMessage` 回调中打印 `hello` 并关闭服务。
 
 ```php
-$serv = new Swoole\Server("0.0.0.0", 9501, SWOOLE_BASE);
-$serv->set(
-    [
-        'worker_num' => 1,
-    ]
-);
+<?php
+use Swoole\Process;
+use Swoole\Server;
+use Swoole\Timer;
 
-$serv->on('pipeMessage', function ($serv, $src_worker_id, $data) {
-    echo "#{$serv->worker_id} message from #$src_worker_id: $data\n";
-    sleep(10);//不接收sendMessage发来的数据，缓冲区将很快写满
+$server = new Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$server->set(['worker_num' => 1]);
+$server->on('Receive', function (Server $server, int $fd) {
+    $server->close($fd);
 });
-
-$serv->on('receive', function (swoole_server $serv, $fd, $reactor_id, $data) {
-
+$server->on('PipeMessage', function (Server $server, int $source, string $data) {
+    echo $data, PHP_EOL;
+    $server->shutdown();
 });
-
-//情况1：同步IO(默认行为)
-$userProcess = new Swoole\Process(function ($worker) use ($serv) {
-    while (1) {
-        var_dump($serv->sendMessage("big string", 0));//默认情况下，缓存区写满后，此处会阻塞
-    }
-}, false);
-
-//情况2：通过enable_coroutine参数开启UserProcess进程的协程支持，为了防止其他协程得不到 EventLoop 的调度，
-//Swoole会把sendMessage转换成异步IO
-$enable_coroutine = true;
-$userProcess = new Swoole\Process(function ($worker) use ($serv) {
-    while (1) {
-        var_dump($serv->sendMessage("big string", 0));//缓存区写满后，不会阻塞进程,会报错
-    }
-}, false, 1, $enable_coroutine);
-
-//情况3：在UserProcess进程里面如果设置了异步回调(例如设置定时器、Swoole\Event::add等)，
-//为了防止其他回调函数得不到 EventLoop 的调度，Swoole会把sendMessage转换成异步IO
-$userProcess = new Swoole\Process(function ($worker) use ($serv) {
-    swoole_timer_tick(2000, function ($interval) use ($worker, $serv) {
-        echo "timer\n";
+$server->addProcess(new Process(function () use ($server) {
+    Timer::after(100, function () use ($server) {
+        if (!$server->sendMessage('hello', 0)) {
+            $server->shutdown();
+        }
     });
-    while (1) {
-        var_dump($serv->sendMessage("big string", 0));//缓存区写满后，不会阻塞进程,会报错
-    }
-}, false);
-
-$serv->addProcess($userProcess);
-
-$serv->start();
+    Timer::after(3000, function () use ($server) {
+        $server->shutdown();
+    });
+    Swoole\Event::wait();
+}));
+$server->start();
 ```
 
- - 同理，[Task进程](/learn?id=taskworker进程)通过`sendMessage()`进程间通讯是一样的，不同的是task进程开启协程支持是通过Server的[task_enable_coroutine](/server/setting?id=task_enable_coroutine)配置开启，并且不存在`情况3`，也就是说task进程不会因为开启异步回调就将sendMessage异步IO。
+不要在死循环中连续发送消息。接收方处理不及时，管道缓冲区可能写满。检查发送结果并限制重试次数。Task Worker 的协程支持由 [task_enable_coroutine](/server/setting?id=task_enable_coroutine) 控制。
 
 ## 什么是EventLoop
 
@@ -153,67 +147,43 @@ $serv->start();
 
 ## TCP数据包边界问题
 
-在没有并发的情况下[快速启动中的代码](/start/start_tcp_server)可以正常运行，但是并发高了就会有TCP数据包边界问题，`TCP`协议在底层机制上解决了`UDP`协议的顺序和丢包重传问题，但相比`UDP`又带来了新的问题，`TCP`协议是流式的，数据包没有边界，应用程序使用`TCP`通信就会面临这些难题，俗称TCP粘包问题。
+TCP 提供有序的字节流。一次发送可能被拆成多次读取，多次发送也可能合并为一次读取，即使只有一个客户端也不例外。双方必须约定消息边界。HTTP、WebSocket 和 MQTT 可以使用 Swoole 内置的协议解析器。自定义协议常用以下两种方式。
 
-因为`TCP`通信是流式的，在接收`1`个大数据包时，可能会被拆分成多个数据包发送。多次`Send`底层也可能会合并成一次进行发送。这里就需要2个操作来解决：
+**EOF 结束符**
 
-* 分包：`Server`收到了多个数据包，需要拆分数据包
-* 合包：`Server`收到的数据只是包的一部分，需要缓存数据，合并成完整的包
-
-所以TCP网络通信时需要设定通信协议。常见的TCP通用网络通信协议有`HTTP`、`HTTPS`、`FTP`、`SMTP`、`POP3`、`IMAP`、`SSH`、`Redis`、`Memcache`、`MySQL` 。
-
-值得一提的是，Swoole内置了很多常见通用协议的解析，来解决这些协议的服务器的TCP数据包边界问题，只需要简单的配置即可，参考[open_http_protocol](/server/setting?id=open_http_protocol)/[open_http2_protocol](/http_server?id=open_http2_protocol)/[open_websocket_protocol](/server/setting?id=open_websocket_protocol)/[open_mqtt_protocol](/server/setting?id=open_mqtt_protocol)
-
-除了通用协议外还可以自定义协议，`Swoole`支持了`2`种类型的自定义网络通信协议。
-
-* **EOF结束符协议**
-
-`EOF`协议处理的原理是每个数据包结尾加一串特殊字符表示包已结束。如`Memcache`、`FTP`、`SMTP`都使用`\r\n`作为结束符。发送数据时只需要在包末尾增加`\r\n`即可。使用`EOF`协议处理，一定要确保数据包中间不会出现`EOF`，否则会造成分包错误。
-
-在`Server`和`Client`的代码中只需要设置`2`个参数就可以使用`EOF`协议处理。
+以下配置片段中的 `$server` 和 `$client` 分别为 `Swoole\Server` 和 `Swoole\Client` 对象。应在启动服务端和连接客户端之前分别设置。每条消息末尾加上 `\r\n`，正文中不能出现该序列。
 
 ```php
-$server->set(array(
-    'open_eof_split' => true,
-    'package_eof' => "\r\n",
-));
-$client->set(array(
-    'open_eof_split' => true,
-    'package_eof' => "\r\n",
-));
+$settings = ['open_eof_split' => true, 'package_eof' => "\r\n"];
+$server->set($settings);
+$client->set($settings);
 ```
 
-但上述`EOF`的配置性能会比较差，Swoole会遍历每个字节，查看数据是否是`\r\n`，除了上述方式还可以这样设置。
+`open_eof_split` 搜索每个结束符。一次写入 `"hello\r\nworld\r\n"` 会产生两条消息，收到的数据仍包含结束符。
 
 ```php
-$server->set(array(
-    'open_eof_check' => true,
-    'package_eof' => "\r\n",
-));
-$client->set(array(
-    'open_eof_check' => true,
-    'package_eof' => "\r\n",
-));
+$settings = ['open_eof_check' => true, 'package_eof' => "\r\n"];
+$server->set($settings);
+$client->set($settings);
 ```
-这组配置性能会好很多，不用遍历数据，但是只能解决`分包`问题，没法解决`合包`问题，也就是说可能`onReceive`一下收到客户端发来的好几个请求，需要自行分包，例如`explode("\r\n", $data)`，这组配置的最大用途是，如果请求应答式的服务(例如终端敲命令)，无需考虑拆分数据的问题。原因是客户端在发起一次请求后，必须等到服务器端返回当前请求的响应数据，才会发起第二次请求，不会同时发送`2`个请求。
 
-* **固定包头+包体协议**
+`open_eof_check` 只检查缓冲区末尾。一次 `Receive` 回调可能收到多条消息，适用于发出一个请求并等待响应后再发送下一个请求的协议。两种设置任选其一。
 
-固定包头的方法非常通用，在服务器端程序中经常能看到。这种协议的特点是一个数据包总是由包头+包体`2`部分组成。包头由一个字段指定了包体或整个包的长度，长度一般是使用`2`字节/`4`字节整数来表示。服务器收到包头后，可以根据长度值来精确控制需要再接收多少数据就是完整的数据包。`Swoole`的配置可以很好的支持这种协议，可以灵活地设置`4`项参数应对所有情况。
+**固定包头和包体**
 
-`Server`在[onReceive](/server/events?id=onreceive)回调函数中处理数据包，当设置了协议处理后，只有收到一个完整数据包时才会触发[onReceive](/server/events?id=onreceive)事件。客户端在设置了协议处理后，调用 [$client->recv()](/client?id=recv) 不再需要传入长度，`recv`函数在收到完整数据包或发生错误后返回。
+下面使用 2 字节无符号大端整数保存正文长度。长度字段从偏移量 `0` 开始，正文从偏移量 `2` 开始。正文最多 `65535` 字节，完整消息最多 `65537` 字节。
 
 ```php
-$server->set(array(
+$server->set([
     'open_length_check' => true,
-    'package_max_length' => 81920,
-    'package_length_type' => 'n', //see php pack()
+    'package_max_length' => 65537,
+    'package_length_type' => 'n',
     'package_length_offset' => 0,
     'package_body_offset' => 2,
-));
+]);
 ```
 
-!> 具体每个配置的含义参见`服务端/客户端`章节的[配置](/server/setting?id=open_length_check)小节
+客户端发送 `pack('n', 5) . 'hello'` 时，`Receive` 回调收到包含包头的 7 字节数据。发送前检查正文长度，避免 `pack('n', ...)` 截断超出范围的值。参见 [open_length_check](/server/setting?id=open_length_check)。
 
 ## 什么是IPC
 
@@ -284,7 +254,7 @@ $server->set(array(
 
 ## Server的三种运行模式介绍
 
-在`Swoole\Server`构造函数的第三个参数，可以填3个常量值 -- [SWOOLE_BASE](/learn?id=swoole_base)，[SWOOLE_PROCESS](/learn?id=swoole_process)和[SWOOLE_THREAD](/learn?id=swoole_thread)，下面将分别介绍这三个模式的区别以及优缺点
+在`Swoole\Server`构造函数的第三个参数，可以填3个常量值 -- [SWOOLE_BASE](/learn?id=swoole_base)，[SWOOLE_PROCESS](/learn?id=swoole_process)和启用线程支持后可用的 [SWOOLE_THREAD](/learn?id=swoole_thread)，下面将分别介绍这三个模式的区别以及优缺点
 
 ### SWOOLE_PROCESS
 
@@ -340,24 +310,11 @@ SWOOLE_BASE这种模式就是传统的异步非阻塞`Server`。与`Nginx`和`No
 
 ### SWOOLE_THREAD
 
-SWOOLE_THREAD是`Swoole 6.0`引入的新运行模式，借助`PHP zts`模式，我们现在可以开启多线程模式的服务。
+从 `v6.0` 起，可以在同一进程中运行多个 Worker 线程。只有 PHP 使用 `--enable-zts` 编译且 Swoole 启用了 `--enable-swoole-thread` 时才能使用此模式。使用 `defined('SWOOLE_THREAD')` 检查当前扩展是否提供该常量。
 
-[worker_num](/server/setting?id=worker_num)参数对于`THREAD`模式仍然有效，只不过会由创建多进程变成创建多线程，会启动多个`Worker`线程。
-
-只会有一个进程，子进程会转化为子线程负责接收客户端的请求。
-
-#### THREAD模式的优点：
-* 进程间通信更加简单，没有额外的IPC通信消耗。
-* 调试程序更加方便，由于只有一个进程，`gdb -p`会更简单。
-* 拥有协程并发 IO 编程的便利，又可以拥有多线程并行执行、共享内存堆栈的优势。
-
-#### THREAD模式的缺点：
-* 发生 Crash 时或调用了 Process::exit() 整个进程都会退出，需要在客户端做好错误重试、断线重连等故障恢复逻辑，另外需要使用 supervisor 和 docker/k8s 在进程退出后自动重启。
-* `ZTS` 和 锁的操作可能会额外的开销，性能可能会比 `NTS` 多进程并发模型差 10% 左右，如果是无状态的服务，仍建议使用 `NTS` 多进程的运行方式。
-* 不支持线程之间传递对象和资源。
-
-#### THREAD模式的适用场景：
-* THREAD模式在开发游戏服务器、通信服务器方面更有效率。
+* [worker_num](/server/setting?id=worker_num) 设置 Worker 线程数。每个线程有独立的 PHP 执行环境，需要分别加载代码和初始化变量。
+* 线程可并行工作，各线程内也可以使用协程。跨线程共享数据时，使用支持线程间传递的对象，参见 [Swoole\Thread](/thread/thread)。
+* 所有线程位于同一进程中。原生代码崩溃会影响整个服务，需要安排进程监控和重启。
 
 ## Process、Process\Pool、UserProcess的区别是什么 :id=process-diff
 

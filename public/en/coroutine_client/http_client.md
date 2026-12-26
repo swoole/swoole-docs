@@ -222,6 +222,8 @@ Swoole\Coroutine\Http\Client->getDefer(): bool
 
 `setDefer()` enables deferred reception. `get()`, `post()` or `execute()` returns after sending the request. Call `recv()` before reading `statusCode` and `body`. `getDefer()` returns the current setting.
 
+!> While a deferred response is pending, calling `get()`, `post()`, `execute()`, `download()` or `upgrade()` on the same client returns `false` and sets `errCode` to `EBUSY`. You can still call `recv()` for the original request. Reentering these methods while sending a streaming request body throws `Error`. See the [request conflict example](/question/use?id=client-has-already-been-bound-to-another-coroutine).
+
 ### setBasicAuth()
 
 ```php

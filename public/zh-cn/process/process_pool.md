@@ -7,12 +7,42 @@
 `Swoole\Process\Pool`一共提供了三种进程间通信的方式：
 
 ### 消息队列
-`Swoole\Process\Pool->__construct`的第二个参数设置为`SWOOLE_IPC_MSGQUEUE`时，表示使用消息队列进行进程间通信。可以通过`php sysvmsg`这个扩展投递信息，消息最大不能超过`65536`。
 
-* **注意**
+`SWOOLE_IPC_MSGQUEUE` 使用 System V 消息队列。外部生产者需使用相同的非零 `$msgqueue_key`。使用 PHP 的 `sysvmsg` 扩展发送原始字符串时，给 `msg_send()` 传入正数消息类型，并将 `serialize` 设为 `false`。消息类型不能用来指定目标 Worker。
 
-  * 如果要使用`sysvmsg`扩展投递信息，构造函数中必须传入`msgqueue_key`
-  * `Swoole`底层不支持`sysvmsg`扩展`msg_send`的第二个参数`mtype`，请传入任意非`0`值
+进程池的接收上限为 `65536` 字节。操作系统的单条消息和队列容量限制可能更小。下面的示例只发送一条消息，使用非阻塞发送，并清理测试队列。
+
+```php
+<?php
+use Swoole\Process\Pool;
+
+$file = tempnam(sys_get_temp_dir(), 'pool-');
+$key = ftok($file, 'q');
+if ($key === -1 || $key === 0 || msg_queue_exists($key)) {
+    unlink($file);
+    throw new RuntimeException('Cannot allocate a test key');
+}
+$queue = msg_get_queue($key, 0600);
+try {
+    $pool = new Pool(1, SWOOLE_IPC_MSGQUEUE, $key);
+    $pool->set(['max_package_size' => 1]);
+    $pool->on('Message', function (Pool $pool, string $message) {
+        echo $message, PHP_EOL;
+        $pool->shutdown();
+    });
+    if (!msg_send($queue, 1, 'hello', false, false)) {
+        throw new RuntimeException('Cannot send message');
+    }
+    $pool->start();
+} finally {
+    if (msg_queue_exists($key)) {
+        msg_remove_queue($queue);
+    }
+    unlink($file);
+}
+```
+
+即使 `max_package_size` 设为 `1`，也会输出完整的 `hello`。
 
 ### Socket通信
 `Swoole\Process\Pool->__construct`的第二个参数设置为`SWOOLE_IPC_SOCKET`时，表示使用`Socket通信`，如果你的客户端和服务端不在同一台机器上，那就可以使用这个方式进行通信。
@@ -26,18 +56,17 @@ $packet = pack('N', strlen($msg)) . $msg;
 ```
 
 ### UnixSocket
-`Swoole\Process\Pool->__construct`的第二个参数设置为`SWOOLE_IPC_UNIXSOCK`时，表示使用[UnixSocket](/learn?id=什么是IPC)，**强烈推荐用此种方式进程间通讯**。
 
-这种方式比较简单，只需要通过[Swoole\Process\Pool->sendMessage()](/process/process_pool?id=sendMessage)方法和[Message事件](/process/process_pool?id=on)就可以完成进程间通信。
+`SWOOLE_IPC_UNIXSOCK` 支持两种收发方式。选择其中一种读取同一条管道。
 
-或者开启`协程模式`后，也可以通过[Swoole\Process\Pool->getProcess()](/process/process_pool?id=getProcess)获得`Swoole\Process`对象，[Swoole\Process->exportsocket()](/process/process?id=exportsocket)获得`Swoole\Coroutine\Socket`对象，使用这个对象实现进程间通信。不过此时不能设置[Message事件](/process/process_pool?id=on)
-
-!> 参数和环境配置可以看看[构造函数](/process/process_pool?id=__construct)和[配置参数](/process/process_pool?id=set)
+* 用 [sendMessage()](/process/process_pool?id=sendmessage) 发送数据，在 [Message](/process/process_pool?id=on) 回调中接收。同步模式和协程模式都支持。
+* 在协程中用 `$pool->getProcess()->exportSocket()` 取得 [Swoole\Coroutine\Socket](/coroutine_client/socket)，自行收发数据。此时不要再注册 `Message` 回调。
 
 ## 常量
 
 常量 | 说明
 ---|---
+SWOOLE_IPC_NONE | 不使用内置进程间通信（默认）
 SWOOLE_IPC_MSGQUEUE | 系统[消息队列](/learn?id=什么是IPC)通信
 SWOOLE_IPC_SOCKET | SOCKET通信
 SWOOLE_IPC_UNIXSOCK | [UnixSocket](/learn?id=什么是IPC)通信(v4.4+)
@@ -55,7 +84,6 @@ use Swoole\Coroutine;
 $pool = new Process\Pool(5);
 $pool->set(['enable_coroutine' => true]);
 $pool->on('WorkerStart', function (Process\Pool $pool, $workerId) {
-    /** 当前是 Worker 进程 */
     static $running = true;
     Process::signal(SIGTERM, function () use (&$running) {
         $running = false;
@@ -77,223 +105,130 @@ $pool->start();
 
 ### __construct()
 
-构造方法。
-
 ```php
 Swoole\Process\Pool->__construct(int $worker_num, int $ipc_type = SWOOLE_IPC_NONE, int $msgqueue_key = 0, bool $enable_coroutine = false)
 ```
 
-* **参数** 
+`$worker_num` 是工作进程数。编号从 `0` 到 `$worker_num - 1`。数量小于等于 `0` 或无法为所有 Worker 分配空间时抛出 `Swoole\Exception`。同一进程不能同时创建两个进程池，也不能同时创建 `Server` 和进程池，否则抛出 `Error`。
 
-  * **`int $worker_num`**
-    * **功能**：指定工作进程的数量
-    * **默认值**：无
-    * **其它值**：无
+`$ipc_type` | 使用方式 | 支持 `$enable_coroutine = true`
+---|---|---
+`SWOOLE_IPC_NONE` | 默认值。在 `WorkerStart` 中运行任务，不注册 `Message` | 是
+`SWOOLE_IPC_UNIXSOCK` | 使用 Unix 数据报套接字在 Worker 之间通信 | 是
+`SWOOLE_IPC_MSGQUEUE` | `$msgqueue_key` 为 `0` 时创建私有队列，超出系统 `key_t` 范围会抛出 `Swoole\Exception` | 否
+`SWOOLE_IPC_SOCKET` | 调用 [listen()](/process/process_pool?id=listen) 监听客户端连接 | 否
 
-  * **`int $ipc_type`**
-    * **功能**：进程间通信的模式【默认为`SWOOLE_IPC_NONE`表示不使用任何进程间通信特性】
-    * **默认值**：`SWOOLE_IPC_NONE`
-    * **其它值**：`SWOOLE_IPC_MSGQUEUE`，`SWOOLE_IPC_SOCKET`，`SWOOLE_IPC_UNIXSOCK`
+构造时或调用 `set()` 时为不兼容的 IPC 模式开启协程会抛出 `Error`。启用后可直接在 `WorkerStart` 中使用协程 API。没有 `Message` 回调或其他待处理事件时，`WorkerStart` 返回后 Worker 会退出，仍在运行的管理进程会重新拉起它。
 
-    !> -设置为`SWOOLE_IPC_NONE`时必须设置`onWorkerStart`回调，并且必须在`onWorkerStart`中实现循环逻辑，当`onWorkerStart`函数退出时工作进程会立即退出，之后会由`Manager`进程重新拉起进程；  
-    -设置为`SWOOLE_IPC_MSGQUEUE`表示使用系统消息队列通信，可设置`$msgqueue_key`指定消息队列的`KEY`，未设置消息队列`KEY`，将申请私有队列；  
-    -设置为`SWOOLE_IPC_SOCKET`表示使用`Socket`进行通信，需要使用[listen](/process/process_pool?id=listen)方法指定监听的地址和端口；  
-    -设置为`SWOOLE_IPC_UNIXSOCK`表示使用[unixSocket](/learn?id=什么是IPC)进行通信，协程模式下使用，**强烈推荐用此种方式进程间通讯**，具体用法见下文；  
-    -使用非`SWOOLE_IPC_NONE`设置时，必须设置`onMessage`回调，`onWorkerStart`变更为可选。
-
-  * **`int $msgqueue_key`**
-    * **功能**：消息队列的 `key`
-    * **默认值**：`0`
-    * **其它值**：无
-
-  * **`bool $enable_coroutine`**
-    * **功能**：是否开启协程支持【使用协程后将无法设置`onMessage`回调】
-    * **默认值**：`false`
-    * **其它值**：`true`
-
-* **协程模式**
-    
-在`v4.4.0`版本中`Process\Pool`模块增加了对协程的支持，可以配置第`4`个参数为`true`来启用。启用协程后底层会在`onWorkerStart`时自动创建一个协程和[协程容器](/coroutine/scheduler)，在回调函数中可直接使用协程相关`API`，例如：
+下面的两个 Worker 使用同一对套接字的两端交换消息，完成后关闭进程池。
 
 ```php
-$pool = new Swoole\Process\Pool(1, SWOOLE_IPC_NONE, 0, true);
+<?php
+use Swoole\Process\Pool;
 
-$pool->on('workerStart', function (Swoole\Process\Pool $pool, int $workerId) {
-    while (true) {
-        Co::sleep(0.5);
-        echo "hello world\n";
-    }
-});
-
-$pool->start();
-```
-
-开启协程后Swoole会禁止设置`onMessage`事件回调，需要进程间通讯的话需要将第二个设置为`SWOOLE_IPC_UNIXSOCK`表示使用[unixSocket](/learn?id=什么是IPC)进行通信，然后使用`$pool->getProcess()->exportSocket()`导出[Swoole\Coroutine\Socket](/coroutine_client/socket)对象，实现`Worker`进程间通信。例如：
-
- ```php
-$pool = new Swoole\Process\Pool(2, SWOOLE_IPC_UNIXSOCK, 0, true);
-
-$pool->on('workerStart', function (Swoole\Process\Pool $pool, int $workerId) {
-    $process = $pool->getProcess(0);
-    $socket = $process->exportSocket();
-    if ($workerId == 0) {
+$pool = new Pool(2, SWOOLE_IPC_UNIXSOCK, 0, true);
+$pool->on('WorkerStart', function (Pool $pool, int $workerId) {
+    $socket = $pool->getProcess(0)->exportSocket();
+    if ($workerId === 0) {
         echo $socket->recv();
-        $socket->send("hello proc1\n");
-        echo "proc0 stop\n";
+        $socket->send("pong\n");
     } else {
-        $socket->send("hello proc0\n");
+        $socket->send("ping\n");
         echo $socket->recv();
-        echo "proc1 stop\n";
         $pool->shutdown();
     }
 });
-
 $pool->start();
- ```
-
-!> 具体用法可以参考[Swoole\Coroutine\Socket](/coroutine_client/socket)和[Swoole\Process](/process/process?id=exportsocket)相关章节。
-
-```php
-$q = msg_get_queue($key);
-foreach (range(1, 100) as $i) {
-    $data = json_encode(['data' => base64_encode(random_bytes(1024)), 'id' => uniqid(), 'index' => $i,]);
-    msg_send($q, $i, $data, false);
-}
 ```
 
 ### set()
 
-设置参数。
+在 `start()` 前设置进程池选项。还可以传入全局、协程和异步 I/O 选项。
 
 ```php
 Swoole\Process\Pool->set(array $settings): void
 ```
 
-可选参数|类型|作用|默认值
----|---|----|----
-enable_coroutine|bool|控制是否启用协程|false
-enable_message_bus|bool|启用消息总线，该值为`true`时，如果发送大数据时，底层会切分成小块数据，再一块块发送到对端|false
-max_package_size|int|限制了进程所能接收的最大数据量|2 * 1024 * 1024
+选项 | 默认值 | 说明
+---|---|---
+`enable_coroutine` | `false` | 沿用构造函数的值，显式设置时会重新校验 IPC 模式
+`enable_message_bus` | `false` | 使用消息总线分片发送并重组 Unix 套接字消息
+`max_package_size` | `2097152` | 接收上限，单位为字节。负值抛出 `Swoole\Exception`，`0` 按 `1` 处理，上限为 `UINT32_MAX`
+`max_wait_time` | `3` | 重载或关闭时等待 Worker 退出的秒数。范围为 `0` 到 `UINT32_MAX`，负值按 `0` 处理。`0` 关闭超时强制终止机制
 
-* **注意**
+`max_package_size` 对不同 IPC 模式的影响如下。
 
-  * `enable_message_bus`为`true`时，`max_package_size`是没有作用的，因为底层会将数据拆成小块数据，发送出去，接收数据也是一样的。
-  * `SWOOLE_IPC_MSGQUEUE`模式下，`max_package_size`也是没有作用的，底层一次最多接收`65536`的数据量。
-  * `SWOOLE_IPC_SOCKET`模式下，`enable_message_bus`为`false`时，如果获取的数据量大于`max_package_size`，底层会直接中断连接。
-  * `SWOOLE_IPC_UNIXSOCK`模式下，`enable_message_bus`为`false`时，如果数据大于`max_package_size`，超过`max_package_size`的数据会被截断。
-  * 如果开启了协程模式，`enable_message_bus`为`true`时，`max_package_size`也是没有作用的。底层会做好数据的拆分（发送）和合并（接收），否则就会根据`max_package_size`限制接收数据量
-
-!> Swoole版本 >= v4.4.4 可用
+* `SWOOLE_IPC_SOCKET` 读取长度头后，如果消息过大就关闭连接。
+* `SWOOLE_IPC_UNIXSOCK` 默认截断超出上限的部分。启用消息总线后，重组后的消息可以超过这个值，见 [sendMessage()](/process/process_pool?id=sendmessage)。
+* `SWOOLE_IPC_MSGQUEUE` 使用独立的接收上限，忽略该选项。
 
 ### on()
-
-设置进程池回调函数。
 
 ```php
 Swoole\Process\Pool->on(string $name, callable $callback): bool
 ```
 
-* **参数** 
+事件名不区分大小写。注册成功返回 `true`，未知事件会触发警告并返回 `false`。进程池启动后再注册回调会触发警告并返回 `false`。
 
-  * **`string $name`**
-    * **功能**：指定事件
-    * **默认值**：无
-    * **其它值**：无
+事件 | 回调参数 | 触发时机
+---|---|---
+`Start` | `$pool` | 管理进程启动
+`WorkerStart` | `$pool, $workerId` | Worker 启动，可读取 `$pool->workerId` 和 `$pool->workerPid`
+`Message` | `$pool, $data` | Worker 收到消息，`$data` 为字符串
+`WorkerExit` | `$pool, $workerId` | 协程模式下等待事件循环退出，可能多次调用，清理操作应可重复执行
+`WorkerStop` | `$pool, $workerId` | Worker 正常结束，强制终止时不保证执行
+`Shutdown` | `$pool` | 管理进程关闭进程池
 
-  * **`callable $callback`**
-    * **功能**：回调函数
-    * **默认值**：无
-    * **其它值**：无
+!> 在 `SWOOLE_IPC_NONE` 模式下注册 `Message` 会立即抛出 `Swoole\Exception`。未启用协程时注册 `WorkerExit`，则在调用 `start()` 时抛出 `Swoole\Exception`。
 
-* **事件**
+下面的同步示例中，Worker 0 向 Worker 1 发送一条消息。管理进程在启动和关闭时分别输出 `start` 和 `shutdown`。
 
-  * **onWorkerStart** 子进程启动
+```php
+<?php
+use Swoole\Process\Pool;
 
-  ```php
-  /**
-  * @param \Swoole\Process\Pool $pool Pool对象
-  * @param int $workerId   WorkerId当前工作进程的编号，底层会对子进程进行标号
-  */
-  $pool = new Swoole\Process\Pool(2);
-  $pool->on('WorkerStart', function(Swoole\Process\Pool $pool, int $workerId){
-    echo "Worker#{$workerId} is started\n";
-  });
-  ```
-
-  * **onWorkerStop** 子进程结束
-
-  ```php
-  /**
-  * @param \Swoole\Process\Pool $pool Pool对象
-  * @param int $workerId   WorkerId当前工作进程的编号，底层会对子进程进行标号
-  */
-  $pool = new Swoole\Process\Pool(2);
-  $pool->on('WorkerStop', function(Swoole\Process\Pool $pool, int $workerId){
-    echo "Worker#{$workerId} stop\n";
-  });
-  ```
-
-  * **onMessage** 消息接收
-
-  !> 收到外部投递的消息。 一次连接只能投递一次消息, 类似于`PHP-FPM`的短连接机制
-
-  ```php
-  /**
-    * @param \Swoole\Process\Pool $pool Pool对象
-    * @param string $data 消息数据内容
-   */
-  $pool = new Swoole\Process\Pool(2);
-  $pool->on('Message', function(Swoole\Process\Pool $pool, string $data){
-    var_dump($data);
-  });
-  ```
-
-  !> 事件名称不区分大小写，`WorkerStart`，`workerStart`或者`workerstart`都是一样的
+$pool = new Pool(2, SWOOLE_IPC_UNIXSOCK);
+$pool->on('Start', function (Pool $pool) {
+    echo "start\n";
+});
+$pool->on('WorkerStart', function (Pool $pool, int $workerId) {
+    if ($workerId === 0) {
+        $pool->sendMessage('ping', 1);
+    }
+});
+$pool->on('Message', function (Pool $pool, string $data) {
+    echo "worker {$pool->workerId}: $data\n";
+    $pool->shutdown();
+});
+$pool->on('Shutdown', function (Pool $pool) {
+    echo "shutdown\n";
+});
+$pool->start();
+```
 
 ### listen()
-
-监听`SOCKET`，必须在`$ipc_mode = SWOOLE_IPC_SOCKET`时才能使用。
 
 ```php
 Swoole\Process\Pool->listen(string $host, int $port = 0, int $backlog = 2048): bool
 ```
 
-* **参数** 
+仅支持 `SWOOLE_IPC_SOCKET`。在 `start()` 前调用一次。`$backlog` 是等待接受连接的队列长度。TCP 监听需要指定端口，Unix 套接字使用带 `unix:` 前缀的绝对路径。
 
-  * **`string $host`**
-    * **功能**：监听的地址【支持`TCP`和[unixSocket](/learn?id=什么是IPC)两种类型。`127.0.0.1`表示监听`TCP`地址，需要指定`$port`。`unix:/tmp/php.sock`监听[unixSocket](/learn?id=什么是IPC)地址】
-    * **默认值**：无
-    * **其它值**：无
+成功返回 `true`。重复监听、启动后调用或 IPC 类型不匹配时会产生警告并返回 `false`。请先检查返回值，再启动进程池。
 
-  * **`int $port`**
-    * **功能**：监听的端口【在`TCP`模式下需要指定】
-    * **默认值**：`0`
-    * **其它值**：无
-
-  * **`int $backlog`**
-    * **功能**：监听的队列长度
-    * **默认值**：`2048`
-    * **其它值**：无
-
-* **返回值**
-
-  * 成功监听返回`true`
-  * 监听失败返回`false`，可调用`swoole_errno`获取错误码。监听失败后，调用`start`时会立即返回`false`
-
-* **通信协议**
-
-    向监听端口发送数据时，客户端必须在请求前增加4字节、网络字节序的长度值。协议格式为：
+每个连接只处理一个请求。客户端在消息前加上 4 字节网络字节序的正文长度，完整的客户端和服务端示例见 [write()](/process/process_pool?id=write)。
 
 ```php
-// $msg 需要发送的数据
+$msg = 'hello';
 $packet = pack('N', strlen($msg)) . $msg;
 ```
 
-* **使用示例**
+下面的片段假定 `$pool` 已使用 `SWOOLE_IPC_SOCKET` 创建。要使用 Unix 套接字，请将 TCP 监听调用替换为 `$pool->listen('unix:/tmp/php.sock')`。
 
 ```php
-$pool->listen('127.0.0.1', 8089);
-$pool->listen('unix:/tmp/php.sock');
+if (!$pool->listen('127.0.0.1', 8089)) {
+    throw new RuntimeException('Cannot listen on port 8089');
+}
 ```
 
 ### write()
@@ -303,6 +238,8 @@ $pool->listen('unix:/tmp/php.sock');
 ```php
 Swoole\Process\Pool->write(string $data): bool
 ```
+
+写入成功返回 `true`，空字符串返回 `false`。IPC 模式不匹配时会触发警告并返回 `false`。
 
 !> 此方法为内存操作，没有`IO`消耗，发送数据操作是同步阻塞`IO`
 
@@ -353,32 +290,11 @@ try {
 
 ### sendMessage()
 
-往目标进程发送数据，必须在`$ipc_mode`为`SWOOLE_IPC_UNIXSOCK`时才能使用。
-
 ```php
 Swoole\Process\Pool->sendMessage(string $data, int $dst_worker_id): bool
 ```
 
-* **参数** 
-
-  * **`string $data`**
-    * **功能**：需要发送的数据
-    * **默认值**：无
-    * **其它值**：无
-
-  * **`int $dst_worker_id`**
-    * **功能**：目标进程id
-    * **默认值**：`必填`
-    * **其它值**：无
-
-* **返回值**
-
-  * 发送成功返回`true`
-  * 发送失败返回`false`
-
-* **注意**
-
-  * 如果发送数据大于`max_package_size`并且`enable_message_bus`为`false`的话，目标进程在接收数据的时候会对数据进行截断
+将 `$data` 发往编号为 `$dst_worker_id` 的 Worker。编号从 `0` 开始，不能使用进程 PID。成功返回 `true`，失败返回 `false`。进程池尚未启动、IPC 模式不是 `SWOOLE_IPC_UNIXSOCK` 或目标编号越界时会触发警告并返回 `false`。
 
 保存为 `pool.php`。分别运行 `php pool.php` 和 `php pool.php --bus`，比较接收长度（`2048` 和 `6000` 字节）。
 
@@ -406,116 +322,74 @@ $pool->start();
 
 ### start()
 
-启动工作进程。
-
 ```php
 Swoole\Process\Pool->start(): null|false
 ```
 
-成功启动后阻塞管理进程，正常结束返回 `null`，启动失败返回 `false`。
+启动后管理进程阻塞等待，负责回收并重新拉起退出的 Worker。正常结束返回 `null`，启动失败可返回 `false`。重复启动正在运行的进程池会触发警告并返回 `false`。启动前应注册 `WorkerStart` 或 `Message`。缺少必需的回调可能触发致命错误。
 
-!> 启动成功，当前进程进入`wait`状态，管理工作进程；  
-启动失败，返回`false`，可使用`swoole_errno`获取错误码。
+* 管理进程收到 `SIGUSR1` 时逐个重载 Worker。收到 `SIGTERM` 时停止创建 Worker，并通知现有 Worker 退出。
+* 自行实现同步循环时可使用 `pcntl_signal()` 和 `pcntl_signal_dispatch()` 处理退出信号。协程模式下可使用 [Process::signal()](/process/process?id=signal)。
 
-* **使用示例**
-
-```php
-$workerNum = 10;
-$pool = new Swoole\Process\Pool($workerNum);
-
-$pool->on("WorkerStart", function ($pool, $workerId) {
-    echo "Worker#{$workerId} is started\n";
-    $redis = new Redis();
-    $redis->pconnect('127.0.0.1', 6379);
-    $key = "key1";
-    while (true) {
-         $msg = $redis->brPop([$key], 2);
-         if ( $msg == null) continue;
-         var_dump($msg);
-     }
-});
-
-$pool->on("WorkerStop", function ($pool, $workerId) {
-    echo "Worker#{$workerId} is stopped\n";
-});
-
-$pool->start();
-```
-
-* **进程管理**
-
-  * 某个工作进程遇到致命错误、主动退出时管理器会进行回收，避免出现僵尸进程
-  * 工作进程退出后，管理器会自动拉起、创建一个新的工作进程
-  * 主进程收到`SIGTERM`信号时将停止`fork`新进程，并`kill`所有正在运行的工作进程
-  * 主进程收到`SIGUSR1`信号时将将逐个`kill`正在运行的工作进程，并重新启动新的工作进程
-
-* **信号处理**
-
-  底层仅设置了主进程（管理进程）的信号处理，并未对`Worker`工作进程设置信号，需要开发者自行实现信号的监听。
-
-  - 工作进程为异步模式，请使用 [Swoole\Process::signal](/process/process?id=signal) 监听信号
-  - 工作进程为同步模式，请使用`pcntl_signal`和`pcntl_signal_dispatch`监听信号
-
-  在工作进程中应当监听`SIGTERM`信号，当主进程需要终止该进程时，会向此进程发送`SIGTERM`信号。如果工作进程未监听`SIGTERM`信号，底层会强行终止当前进程，造成部分逻辑丢失。
+下面的示例需要 `pcntl`、`redis` 扩展和本地 Redis。启动后在另一个终端运行 `redis-cli LPUSH pool:jobs hello`。Worker 输出 `hello`。向示例打印的管理进程 PID 发送 `SIGTERM` 即可停止。
 
 ```php
-$pool->on("WorkerStart", function ($pool, $workerId) {
+<?php
+use Swoole\Process\Pool;
+
+$pool = new Pool(1);
+$pool->on('Start', function (Pool $pool) {
+    echo "manager {$pool->master_pid}\n";
+});
+$pool->on('WorkerStart', function (Pool $pool, int $workerId) {
     $running = true;
     pcntl_signal(SIGTERM, function () use (&$running) {
         $running = false;
     });
-    echo "Worker#{$workerId} is started\n";
     $redis = new Redis();
-    $redis->pconnect('127.0.0.1', 6379);
-    $key = "key1";
-    while ($running) {
-         $msg = $redis->brPop([$key], 2);
-         pcntl_signal_dispatch();
-         if ( $msg == null) continue;
-         var_dump($msg);
-     }
+    $redis->connect('127.0.0.1', 6379, 1.0);
+    try {
+        while ($running) {
+            $job = $redis->brPop(['pool:jobs'], 1);
+            pcntl_signal_dispatch();
+            if (is_array($job) && isset($job[1])) {
+                echo $job[1], PHP_EOL;
+            }
+        }
+    } finally {
+        $redis->close();
+    }
 });
+$pool->start();
 ```
 
-### stop()
+`brPop()` 的超时时间为 1 秒。队列为空时，Worker 仍会定期分发信号。`max_wait_time` 应为正在处理的任务和退出清理留出足够时间。
 
-将当前进程套接字移出事件循环，开启协程后，这个函数才有作用
+### stop()
 
 ```php
 Swoole\Process\Pool->stop(): void
 ```
 
-### shutdown()
+通知当前 Worker 停止运行。有事件循环时，会移除当前 Worker 的管道监听。自行实现的循环仍需自行结束。要关闭整个进程池，请调用 `shutdown()`。
 
-终止工作进程。
+### shutdown()
 
 ```php
 Swoole\Process\Pool->shutdown(): bool
 ```
 
+请求关闭整个进程池。成功返回 `true`，失败返回 `false`。在进程池启动前或结束后调用会抛出 `Swoole\Exception`。
+
 ### getProcess()
 
-获取当前工作进程对象。返回[Swoole\Process](/process/process)对象。
-
-!> Swoole 版本 >= `v4.2.0` 可用
+获取指定 Worker 的 [Swoole\Process](/process/process) 对象，`v4.2.0` 起可用。
 
 ```php
 Swoole\Process\Pool->getProcess(int $work_id = -1): Swoole\Process|false
 ```
 
-传入 `-1` 选择当前 Worker，获取失败返回 `false`。
-
-* **参数** 
-
-  * **`int $work_id`**
-    * **功能**：指定获取 `worker` 【可选参数,  默认当前 `worker`】
-    * **默认值**：`-1`
-    * **其它值**：无
-
-!> 必须在`start`之后，在工作进程的`onWorkerStart`或其他回调函数中调用；  
-返回的`Process`对象是单例模式，在工作进程中重复调用`getProcess()`将返回同一个对象。
-
-* **使用示例**
+在 Worker 回调中省略参数或传入负值表示当前 Worker。同一进程中按 Worker 编号缓存对象。进程池未运行时返回 `false`，编号大于等于 Worker 数量时触发警告并返回 `false`。
 
 `exec()` 替换当前 Worker 的进程映像。外部程序退出后，进程池会再次启动 Worker。测试完成后用 `Ctrl+C` 停止进程池。
 

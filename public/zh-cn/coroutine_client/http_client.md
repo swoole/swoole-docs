@@ -234,6 +234,8 @@ Swoole\Coroutine\Http\Client->getDefer(): bool
 
 `setDefer()` 开启延迟接收，`get()`、`post()` 或 `execute()` 发出请求后返回。用 `recv()` 等待响应，再读取 `statusCode` 和 `body`。`getDefer()` 返回当前设置。
 
+!> 等待延迟响应时，在同一个客户端上调用 `get()`、`post()`、`execute()`、`download()` 或 `upgrade()` 会返回 `false`，并将 `errCode` 设为 `EBUSY`。原请求仍可调用 `recv()` 接收。在发送流式请求体的过程中重入这些方法会抛出 `Error`。参见[请求冲突示例](/question/use?id=client-has-already-been-bound-to-another-coroutine)。
+
 ### setBasicAuth()
 
 ```php

@@ -216,34 +216,43 @@ struct linger
 
 ## client has already been bound to another coroutine
 
-对于一个`TCP`连接来说Swoole底层允许同时只能有一个协程进行读操作、一个协程进行写操作。也就是说不能有多个协程对一个TCP进行读/写操作，底层会抛出绑定错误:
+两个协程不能同时读取同一个套接字，也不能同时向它写入数据。并发使用同一个 `Swoole\Coroutine\Http\Client` 时，客户端还会检查请求状态。不要依赖固定的致命错误文本来判断请求是否成功。
 
-```shell
-Fatal error: Uncaught Swoole\Error: Socket#6 has already been bound to another coroutine#2, reading or writing of the same socket in coroutine#3 at the same time is not allowed 
-```
-
-重现代码：
+以下示例使用本地协程服务器。第一次请求已发送但尚未调用 `recv()` 时，第二次 `get()` 返回 `false`，`errCode` 为 `EBUSY`。随后仍可接收第一次请求的响应。
 
 ```php
+<?php
 use Swoole\Coroutine;
 use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
+use Swoole\Coroutine\Http\Server;
 
-run(function() {
-    $cli = new Client('www.xinhuanet.com', 80);
-    Coroutine::create(function () use ($cli) {
-        $cli->get('/');
+Coroutine\run(function () {
+    $server = new Server('127.0.0.1', 0);
+    $server->handle('/', function ($request, $response) {
+        $response->end($request->server['request_uri']);
     });
-    Coroutine::create(function () use ($cli) {
-        $cli->get('/');
-    });
+    Coroutine::create(fn () => $server->start());
+
+    $client = new Client('127.0.0.1', $server->port);
+    $client->set(['timeout' => 2]);
+    $client->setDefer();
+    try {
+        if (!$client->get('/first')) {
+            throw new RuntimeException($client->errMsg);
+        }
+        var_dump($client->get('/second')); // bool(false)
+        echo $client->errMsg, PHP_EOL;
+        if ($client->recv()) {
+            echo $client->body, PHP_EOL; // /first
+        }
+    } finally {
+        $client->close();
+        $server->shutdown();
+    }
 });
 ```
 
-解决方案参考：https://wenda.swoole.com/detail/107474
-
-!> 此限制对于所有多协程环境都有效，最常见的就是在[onReceive](/server/events?id=onreceive)等回调函数中去共用一个TCP连接，因为此类回调函数会自动创建一个协程，
-那有连接池需求怎么办？`Swoole`内置了[连接池](/coroutine/conn_pool)可以直接使用，或手动用`channel`封装连接池。
+需要并发发送请求时，为每个协程创建独立的客户端，或分别从[连接池](/coroutine/conn_pool)借用连接。只有收完响应后才能复用连接。参见 [setDefer()](/coroutine_client/http_client?id=setdefer)。
 
 ## Call to undefined function Co\run()
 
@@ -358,44 +367,39 @@ swoole_client::recv(): recv() failed. Error: Resource temporarily unavailable [1
 * 服务器的`$serv->send`函数需要检测是否返回了true
 * 外网通信时，耗时较多需要调大swoole_client的超时时间
 
-## worker exit timeout, forced to terminate :id=forced-to-terminate
+## worker exit timeout, forced termination :id=forced-to-terminate
 
-发现形如以下报错：
-
-```bash
-WARNING swWorker_reactor_try_to_exit (ERRNO 9012): worker exit timeout, forced to terminate
+```text
+WARNING Worker_reactor_try_to_exit() (ERRNO 9101): worker exit timeout, forced termination
 ```
 
-表示在约定的时间 ([max_wait_time](/server/setting?id=max_wait_time)秒) 内此 Worker 没有退出，Swoole底层强行终止此进程。
+`SWOOLE_ERROR_SERVER_WORKER_EXIT_TIMEOUT` 表示 Worker 未能在 [max_wait_time](/server/setting?id=max_wait_time) 指定的秒数内退出。检查仍在运行的周期性定时器、连接和协程。
 
-可使用如下代码进行复现：
+以下示例故意保留周期性定时器以复现警告。去掉 `WorkerExit` 回调前的注释后再次运行，定时器会在退出时清除。
 
 ```php
+<?php
+use Swoole\Server;
 use Swoole\Timer;
 
-$server = new Swoole\Server('127.0.0.1', 9501);
-$server->set(
-    [
-        'reload_async' => true,
-        'max_wait_time' => 4,
-    ]
-);
-
-$server->on('workerStart', function (Swoole\Server $server, int $wid) {
-    if ($wid === 0) {
-        Timer::tick(5000, function () {
-            echo 'tick';
-        });
-        Timer::after(500, function () use ($server) {
-            $server->shutdown();
-        });
-    }
+$server = new Server('127.0.0.1', 9501, SWOOLE_BASE);
+$server->set(['worker_num' => 1, 'reload_async' => true, 'max_wait_time' => 1]);
+$timerId = null;
+$server->on('WorkerStart', function (Server $server) use (&$timerId) {
+    $timerId = Timer::tick(5000, function () {
+        echo "tick\n";
+    });
+    Timer::after(500, fn () => $server->shutdown());
 });
-
-$server->on('receive', function () {
-
+// $server->on('WorkerExit', function () use (&$timerId) {
+//     if ($timerId !== null) {
+//         Timer::clear($timerId);
+//         $timerId = null;
+//     }
+// });
+$server->on('Receive', function (Server $server, int $fd) {
+    $server->close($fd);
 });
-
 $server->start();
 ```
 
@@ -442,55 +446,30 @@ WARNING swSignalfd_onSignal (ERRNO 707): Unable to find callback function for si
 
 ## Object of class Swoole\Curl\Handler could not be converted to int
 
-在使用 [SWOOLE_HOOK_CURL](/runtime?id=swoole_hook_curl) 时，发生报错：
+PHP 8 的 cURL 句柄为对象。不要将句柄强制转换为整数。旧版 SDK 如果依赖资源 ID，请升级 SDK 或修改保存句柄的逻辑。
 
-```bash
-PHP Notice:  Object of class Swoole\Curl\Handler could not be converted to int
+`SWOOLE_HOOK_CURL` 与 [SWOOLE_HOOK_NATIVE_CURL](/runtime?id=swoole_hook_native_curl) 互斥。Swoole 6.3.3 的 `SWOOLE_HOOK_ALL` 在支持原生 cURL 的构建中选择后者。要排除两者，使用 `SWOOLE_HOOK_ALL & ~(SWOOLE_HOOK_CURL | SWOOLE_HOOK_NATIVE_CURL)`。异或可能意外开启未选中的标志。
 
-PHP Warning: curl_multi_add_handle() expects parameter 2 to be resource, object given
-```
+## Guzzle 7 的响应正文直接输出到终端 :id=hook_guzzle
 
-原因是 hook 后的 curl 不再是一个 resource 类型，而是 object 类型，所以不支持转换为 int 类型。
-
-!> `int` 的问题建议联系 SDK 方修改代码，在PHP8中 curl 不再是 resource 类型，而是 object 类型。
-
-解决方法有三种：
-
-1. 不开启 [SWOOLE_HOOK_CURL](/runtime?id=swoole_hook_curl)。不过从 [v4.5.4](/version/log?id=v454) 版本开始，[SWOOLE_HOOK_ALL](/runtime?id=swoole_hook_all) 默认包含了 [SWOOLE_HOOK_CURL](/runtime?id=swoole_hook_curl)，可以设置为`SWOOLE_HOOK_ALL ^ SWOOLE_HOOK_CURL`来关闭 [SWOOLE_HOOK_CURL](/runtime?id=swoole_hook_curl)
-
-2. 使用 Guzzle 的SDK，可以替换 Handler 来实现协程化
-
-3. 从Swoole `v4.6.0` 版本开始可以使用[SWOOLE_HOOK_NATIVE_CURL](/runtime?id=swoole_hook_native_curl)来代替[SWOOLE_HOOK_CURL](/runtime?id=swoole_hook_curl)
-
-## 同时使用一键协程化和Guzzle 7.0+的时候，发起请求后将结果直接输出在终端 :id=hook_guzzle
-
-复现代码如下
+这是旧版本的兼容性问题。以下示例检查当前环境能否从响应流读取正文。先运行 `composer require guzzlehttp/guzzle:^7`，并在另一个终端启动[编程须知中的 HTTP 服务](/getting_started/notice?id=捕获server运行期致命错误)。
 
 ```php
-// composer require guzzlehttp/guzzle
-include __DIR__ . '/vendor/autoload.php';
+<?php
+require __DIR__ . '/vendor/autoload.php';
 
 use GuzzleHttp\Client;
 use Swoole\Coroutine;
 
-// v4.5.4之前的版本
-//Coroutine::set(['hook_flags' => SWOOLE_HOOK_ALL | SWOOLE_HOOK_CURL]);
 Coroutine::set(['hook_flags' => SWOOLE_HOOK_ALL]);
 Coroutine\run(function () {
-    $client = new Client();
-    $url = 'http://baidu.com';
-    $res = $client->request('GET', $url);
-    var_dump($res->getBody()->getContents());
+    $client = new Client(['timeout' => 2]);
+    $response = $client->request('GET', 'http://127.0.0.1:9501/');
+    var_dump($response->getBody()->getContents());
 });
-
-// 请求结果会直接输出，而不是打印出来的
-//<html>
-//<meta http-equiv="refresh" content="0;url=http://www.baidu.com/">
-//</html>
-//string(0) ""
 ```
 
-!> 解决方法和上一个问题一致。不过此问题已在 Swoole 版本 >= `v4.5.8` 中修复。
+预期输出为 `string(2) "ok"`。
 
 ## Error: No buffer space available[55]
 
