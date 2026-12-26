@@ -437,65 +437,52 @@ Process::wait(true);
 比较复杂的通讯例子：
 
 ```php
+<?php
 use Swoole\Process;
-use Swoole\Timer;
-use function Swoole\Coroutine\run;
+use Swoole\Coroutine;
 
-$process = new Process(function ($proc) {
-    Timer::tick(1000, function () use ($proc) {
-        $socket = $proc->exportSocket();
-        $socket->send("hello master\n");
-        echo "child timer\n";
-    });
-}, false, 1, true);
-
-$process->start();
-
-run(function() use ($process) {
-    Process::signal(SIGCHLD, static function ($sig) {
-        while ($ret = Swoole\Process::wait(false)) {
-            /* clean up then event loop will exit */
-            Process::signal(SIGCHLD, null);
-            Timer::clearAll();
-        }
-    });
-    /* your can run your other async or coroutine code here */
-    Timer::tick(500, function () {
-        echo "parent timer\n";
-    });
-
-    $socket = $process->exportSocket();
-    while (1) {
-        var_dump($socket->recv());
+$child = new Process(function (Process $child) {
+    $socket = $child->exportSocket();
+    for ($i = 1; $i <= 3; $i++) {
+        Coroutine::sleep(0.01);
+        $socket->sendAll("message $i\n");
     }
+}, false, SOCK_STREAM, true);
+$child->start();
+Coroutine\run(function () use ($child) {
+    $socket = $child->exportSocket();
+    $buffer = '';
+    while (substr_count($buffer, "\n") < 3) {
+        $chunk = $socket->recv(8192, 1.0);
+        if ($chunk === false || $chunk === '') {
+            break;
+        }
+        $buffer .= $chunk;
+    }
+    echo $buffer;
 });
+Process::wait();
 ```
 !> 注意默认类型是`SOCK_STREAM`，需要处理TCP数据包边界问题，参考[Coroutine\socket](/coroutine_client/socket)的`setProtocol()`方法。  
 
 使用`SOCK_DGRAM`类型进行IPC通讯，可以避免处理TCP数据包边界问题，参考[IPC通讯](/learn?id=什么是IPC)：
 
 ```php
+<?php
 use Swoole\Process;
-use function Swoole\Coroutine\run;
+use Swoole\Coroutine;
 
-//IPC通讯即使是 SOCK_DGRAM 类型的socket也不需要用 sendto / recvfrom 这组函数，send/recv即可。
-$proc1 = new Process(function (Process $proc) {
-    $socket = $proc->exportSocket();
-    while (1) {
-        var_dump($socket->send("hello master\n"));
-    }
-    echo "proc1 stop\n";
-}, false, 2, 1);//构造函数pipe type传为2 即SOCK_DGRAM
-
-$proc1->start();
-
-run(function() use ($proc1) {
-    $socket = $proc1->exportSocket();
-    Swoole\Coroutine::sleep(5);
-    var_dump(strlen($socket->recv()));//一次recv只会收到一个"hello master\n"字符串 不会出现多个"hello master\n"字符串
+$child = new Process(function (Process $child) {
+    $socket = $child->exportSocket();
+    $socket->send('one');
+    $socket->send('two');
+}, false, SOCK_DGRAM, true);
+$child->start();
+Coroutine\run(function () use ($child) {
+    $socket = $child->exportSocket();
+    var_dump($socket->recv(8192, 1.0), $socket->recv(8192, 1.0));
 });
-
-Process::wait(true);
+Process::wait();
 ```
 
 ### name()
@@ -541,50 +528,36 @@ Swoole\Process->exec(string $exec_file, array $args): bool
 例 1：可以在 `Swoole\Process` 创建的子进程中使用 [Swoole\Server](/server/init)，但为了安全必须在`$process->start` 创建进程后，调用 `$worker->exec()` 执行。代码如下：
 
 ```php
-$process = new Swoole\Process('callback_function', true);
-
-$pid = $process->start();
-
-function callback_function(Swoole\Process $worker)
-{
-    $worker->exec('/usr/local/bin/php', array(__DIR__.'/swoole_server.php'));
-}
-
+$process = new Swoole\Process(function (Swoole\Process $worker) {
+    $worker->exec(PHP_BINARY, ['-r', 'echo PHP_VERSION, PHP_EOL;']);
+});
+$process->start();
 Swoole\Process::wait();
 ```
 
 例 2：启动Yii程序
 
-```php
-$process = new \Swoole\Process(function (\Swoole\Process $childProcess) {
-    // 不支持这种写法
-    // $childProcess->exec('/usr/local/bin/php /var/www/project/yii-best-practice/cli/yii t/index -m=123 abc xyz');
+可执行文件和参数应分开传入。包含空格的参数也只占数组中的一项。
 
-    // 封装 exec 系统调用
-    // 绝对路径
-    // 参数必须分开放到数组中
-    $childProcess->exec('/usr/local/bin/php', ['/var/www/project/yii-best-practice/cli/yii', 't/index', '-m=123', 'abc', 'xyz']); // exec 系统调用
+```php
+$process = new Swoole\Process(function (Swoole\Process $worker) {
+    $worker->exec(PHP_BINARY, ['-r', 'echo $argv[1], PHP_EOL;', '--', 'one argument']);
 });
-$process->start(); // 启动子进程
+$process->start();
+Swoole\Process::wait();
 ```
 
 例3：父进程与`exec`子进程使用标准输入输出进行通信:
 
 ```php
-// exec - 与exec进程进行管道通信
 use Swoole\Process;
-use function Swoole\Coroutine\run;
 
 $process = new Process(function (Process $worker) {
     $worker->exec('/bin/echo', ['hello']);
-}, true, 1, true); // 需要启用标准输入输出重定向
-
+}, true, SOCK_STREAM);
 $process->start();
-
-run(function() use($process) {
-    $socket = $process->exportSocket();
-    echo "from exec: " . $socket->recv() . "\n";
-});
+echo $process->read();
+Process::wait();
 ```
 
 例4：执行 shell 命令
@@ -683,7 +656,7 @@ Swoole\Process::signal(int $signal_no, callable|int|null $callback = null): bool
     * **默认值**：无
     * **其它值**：无
 
-!> 在[Swoole\Server](/server/init)中不能设置某些信号监听，如`SIGTERM`和`SIGALAM`
+!> 在[Swoole\Server](/server/init)中不能设置某些信号监听，如`SIGTERM`和`SIGALRM`
 
 * **使用示例**
 
@@ -696,8 +669,10 @@ Swoole\Process::signal(SIGTERM, function($signo) {
 !> 在`v4.4.0`版本中如果进程的[EventLoop](/learn?id=什么是eventloop)中只有信号监听的事件，没有其他事件(例如Timer定时器等)，进程会直接退出。
 
 ```php
-Swoole\Process::signal(SIGTERM, function($signo) {
-     echo "shutdown.";
+swoole_async_set(['wait_signal' => true]);
+Swoole\Process::signal(SIGTERM, function ($signo) {
+    echo "shutdown\n";
+    Swoole\Process::signal(SIGTERM, null);
 });
 Swoole\Event::wait();
 ```
@@ -790,8 +765,8 @@ Swoole\Process::alarm(int $usec, int $type = 0): bool
 
 定时器类型 | 说明
 ---|---
-0 | 表示为真实时间，触发`SIGALAM`信号
-1 | 表示用户态CPU时间，触发`SIGVTALAM`信号
+0 | 表示为真实时间，触发`SIGALRM`信号
+1 | 表示用户态CPU时间，触发`SIGVTALRM`信号
 2 | 表示用户态+内核态时间，触发`SIGPROF`信号
 
 * **返回值**
@@ -801,28 +776,25 @@ Swoole\Process::alarm(int $usec, int $type = 0): bool
 
 * **使用示例**
 
+此例需要 `pcntl`，在协程外每隔 100 毫秒等待一次信号，收到三次后取消定时器并恢复信号掩码。
+
 ```php
+<?php
 use Swoole\Process;
-use function Swoole\Coroutine\run;
 
-run(function () {
-    Process::signal(SIGALRM, function () {
-        static $i = 0;
-        echo "#{$i}\talarm\n";
-        $i++;
-        if ($i > 20) {
-            Process::alarm(-1);
-            Process::kill(getmypid());
+pcntl_sigprocmask(SIG_BLOCK, [SIGALRM], $oldMask);
+try {
+    Process::alarm(100000);
+    for ($i = 1; $i <= 3; $i++) {
+        if (pcntl_sigtimedwait([SIGALRM], $info, 1) !== SIGALRM) {
+            break;
         }
-    });
-
-    //100ms
-    Process::alarm(100 * 1000);
-
-    while(true) {
-        sleep(0.5);
+        echo $i, PHP_EOL;
     }
-});
+} finally {
+    Process::alarm(-1);
+    pcntl_sigprocmask(SIG_SETMASK, $oldMask);
+}
 ```
 
 ### setAffinity()

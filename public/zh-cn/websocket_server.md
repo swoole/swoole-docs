@@ -3,7 +3,7 @@
 ?> 通过内置的`WebSocket`服务器支持，通过几行`PHP`代码就可以写出一个[异步IO](/learn?id=同步io异步io)的多进程的`WebSocket`服务器。
 
 ```php
-$server = new Swoole\WebSocket\Server("0.0.0.0", 9501);
+$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
 
 $server->on('open', function (Swoole\WebSocket\Server $server, $request) {
     echo "server: handshake success with fd{$request->fd}\n";
@@ -33,7 +33,7 @@ $server->start();
 
 ?> 通过使用 [下面的示例](/server/methods?id=getclientinfo) 获取连接信息，返回的数组中有一项为 [websocket_status](/websocket_server?id=连接状态)，根据此状态可以判断是否为`WebSocket`客户端。
 ```php
-$server = new Swoole\WebSocket\Server("0.0.0.0", 9501);
+$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
 $server->on('message', function (Swoole\WebSocket\Server $server, $frame) {
     $client = $server->getClientInfo($frame->fd);
     // 或者 $client = $server->connection_info($frame->fd);
@@ -188,7 +188,7 @@ onMessage(Swoole\WebSocket\Server $server, Swoole\WebSocket\Frame $frame)
 #### 面向过程风格代码
 
 ```php
-$server = new Swoole\WebSocket\Server("0.0.0.0", 9501);
+$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
 $server->on('open', function (Swoole\WebSocket\Server $server, $request) {
     echo "server: handshake success with fd{$request->fd}\n";
 });
@@ -221,7 +221,7 @@ class WebSocketServer
 
     public function __construct()
     {
-        $this->server = new Swoole\WebSocket\Server("0.0.0.0", 9501);
+        $this->server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
         $this->server->on('open', function (Swoole\WebSocket\Server $server, $request) {
             echo "server: handshake success with fd{$request->fd}\n";
         });
@@ -487,7 +487,7 @@ $server->set([
 ?> 开启后，可在`Swoole\WebSocket\Server`中的`onMessage`回调中接收到客户端或服务端发送的关闭帧，开发者可自行对其进行处理。
 
 ```php
-$server = new Swoole\WebSocket\Server("0.0.0.0", 9501);
+$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
 $server->set(array("open_websocket_close_frame" => true));
 $server->on('open', function (Swoole\WebSocket\Server $server, $request) {
 });
@@ -525,7 +525,7 @@ $server->set([
 * **示例**
 
 ```php
-$server = new Swoole\WebSocket\Server("0.0.0.0", 9501);
+$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
 $server->set(array("open_websocket_ping_frame" => true));
 $server->on('open', function (Swoole\WebSocket\Server $server, $request) {
 });
@@ -565,7 +565,7 @@ $server->set([
 * **示例**
 
 ```php
-$server = new Swoole\WebSocket\Server("0.0.0.0", 9501);
+$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
 $server->set(array("open_websocket_pong_frame" => true));
 $server->on('open', function (Swoole\WebSocket\Server $server, $request) {
 });
@@ -648,36 +648,43 @@ run(function () {
 
 * **服务端**
 
+服务端默认自动回复 Ping。先启动以下服务，再运行客户端。
+
 ```php
-use Swoole\WebSocket\Frame;
+<?php
 use Swoole\WebSocket\Server;
 
 $server = new Server('127.0.0.1', 9501);
-$server->on('message', function (Server $server, Frame $frame) {
-    $pingFrame = new Frame;
-    $pingFrame->opcode = WEBSOCKET_OPCODE_PING;
-    $server->push($frame->fd, $pingFrame);
+$server->set(['worker_num' => 1]);
+$server->on('message', function (Server $server, $frame) {
+    $server->push($frame->fd, $frame->data);
 });
 $server->start();
 ```
 
 * **客户端**
 
-```php
-use Swoole\WebSocket\Frame;
-use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
+启用 `open_websocket_pong_frame` 才能通过 `recv()` 读取 Pong 帧。成功时输出 `bool(true)`。
 
-run(function () {
-    $cli = new Client('127.0.0.1', 9501);
-    $cli->upgrade('/');
-    $pingFrame = new Frame;
-    $pingFrame->opcode = WEBSOCKET_OPCODE_PING;
-    // 发送 PING
-    $cli->push($pingFrame);
-    
-    // 接收 PONG
-    $pongFrame = $cli->recv();
-    var_dump($pongFrame->opcode === WEBSOCKET_OPCODE_PONG);
+```php
+<?php
+use Swoole\Coroutine\Http\Client;
+use Swoole\WebSocket\Frame;
+
+Swoole\Coroutine\run(function () {
+    $client = new Client('127.0.0.1', 9501);
+    $client->set(['open_websocket_pong_frame' => true]);
+    try {
+        if (!$client->upgrade('/')) {
+            throw new RuntimeException('Handshake failed');
+        }
+        $ping = new Frame();
+        $ping->opcode = WEBSOCKET_OPCODE_PING;
+        $client->push($ping);
+        $pong = $client->recv(2.0);
+        var_dump($pong instanceof Frame && $pong->opcode === WEBSOCKET_OPCODE_PONG);
+    } finally {
+        $client->close();
+    }
 });
 ```

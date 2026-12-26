@@ -1,5 +1,7 @@
 # Function Alias Summary
 
+`SWOOLE_USE_SHORTNAME` is a boolean constant. With `swoole.use_shortname=Off` in `php.ini`, the constant still exists and evaluates to `false`. Check its value.
+
 ## Coroutine Short Name
 
 Simplify the writing of coroutine related APIs. You can modify the `php.ini` setting `swoole.use_shortname=On/Off` to enable/disable short names, with the default being enabled.

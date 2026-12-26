@@ -5,8 +5,8 @@
 请将以下代码写入websocketServer.php。
 
 ```php
-//创建WebSocket Server对象，监听0.0.0.0:9502端口。
-$ws = new Swoole\WebSocket\Server('0.0.0.0', 9502);
+//创建WebSocket Server对象，监听127.0.0.1:9502端口。
+$ws = new Swoole\WebSocket\Server('127.0.0.1', 9502);
 
 //监听WebSocket连接打开事件。
 $ws->on('Open', function ($ws, $request) {

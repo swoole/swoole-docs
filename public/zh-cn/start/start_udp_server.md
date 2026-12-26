@@ -5,21 +5,18 @@
 请将以下代码写入udpServer.php。
 
 ```php
+<?php
 $server = new Swoole\Server('127.0.0.1', 9502, SWOOLE_PROCESS, SWOOLE_SOCK_UDP);
-
-//监听数据接收事件。
-$server->on('Packet', function ($server, $data, $clientInfo) {
-    var_dump($clientInfo);
-    $server->sendto($clientInfo['address'], $clientInfo['port'], "Server：{$data}");
+$server->set(['worker_num' => 1]);
+$server->on('packet', function ($server, $data, $peer) {
+    $server->sendto($peer['address'], $peer['port'], "Server: {$data}");
 });
-
-//启动服务器
 $server->start();
 ```
 
 UDP服务器与TCP服务器不同，UDP没有连接的概念。启动Server后，客户端无需Connect，直接可以向Server监听的9502端口发送数据包。对应的事件为onPacket。
 
-* `$clientInfo`是客户端的相关信息，是一个数组，有客户端的IP和端口等内容。
+* `$peer`是客户端的相关信息，是一个数组，有客户端的IP和端口等内容。
 * 调用 `$server->sendto` 方法向客户端发送数据。
 !> Docker 默认使用 TCP 协议来通信，如果你需要使用 UDP 协议，你需要通过配置 Docker 网络来实现。  
 ```shell

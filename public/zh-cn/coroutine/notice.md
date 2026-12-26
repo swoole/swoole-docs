@@ -180,6 +180,7 @@ Swoole\Coroutine::create(function () {
 
 ```php
 $server = new Swoole\Http\Server('127.0.0.1', 9501);
+$server->set(['worker_num' => 1]);
 
 $_array = [];
 $server->on('request', function ($request, $response) {
@@ -215,76 +216,23 @@ curl http://127.0.0.1:9501/b
 
 ![](../_images/coroutine/notice-1.png)
 
-#### 正确示例：使用Context管理上下文
+#### 使用当前协程的上下文
 
-可以使用一个`Context`类来管理协程上下文，在`Context`类中，使用`Coroutine::getuid`获取了协程`ID`，然后隔离不同协程之间的全局变量，协程退出时清理上下文数据
+每个请求协程通过 [Coroutine::getContext()](/coroutine/coroutine?id=getcontext) 存放自己的数据。启动服务后，在 `/a` 等待期间请求 `/b`，两个响应仍分别是 `a` 和 `b`。上下文随协程退出释放，无需手动维护以协程 ID 为键的全局数组。
 
 ```php
+<?php
 use Swoole\Coroutine;
 
-class Context
-{
-    protected static $pool = [];
-
-    static function get($key)
-    {
-        $cid = Coroutine::getuid();
-        if ($cid < 0)
-        {
-            return null;
-        }
-        if(isset(self::$pool[$cid][$key])){
-            return self::$pool[$cid][$key];
-        }
-        return null;
-    }
-
-    static function put($key, $item)
-    {
-        $cid = Coroutine::getuid();
-        if ($cid > 0)
-        {
-            self::$pool[$cid][$key] = $item;
-        }
-
-    }
-
-    static function delete($key = null)
-    {
-        $cid = Coroutine::getuid();
-        if ($cid > 0)
-        {
-            if($key){
-                unset(self::$pool[$cid][$key]);
-            }else{
-                unset(self::$pool[$cid]);
-            }
-        }
-    }
-}
-```
-
-使用：
-
-```php
-use Swoole\Coroutine\Context;
-
 $server = new Swoole\Http\Server('127.0.0.1', 9501);
-
+$server->set(['worker_num' => 1]);
 $server->on('request', function ($request, $response) {
-    if ($request->server['request_uri'] == '/a') {
-        Context::put('name', 'a');
-        co::sleep(1.0);
-        echo Context::get('name');
-        $response->end(Context::get('name'));
-        //退出协程时清理
-        Context::delete('name');
-    } else {
-        Context::put('name', 'b');
-        $response->end();
-        //退出协程时清理
-        Context::delete();
+    $context = Coroutine::getContext();
+    $context['name'] = $request->server['request_uri'] === '/a' ? 'a' : 'b';
+    if ($context['name'] === 'a') {
+        Coroutine::sleep(1.0);
     }
+    $response->end($context['name']);
 });
 $server->start();
 ```

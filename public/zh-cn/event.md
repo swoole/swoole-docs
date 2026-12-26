@@ -65,16 +65,19 @@ object | `Swoole\Process`或`Swoole\Client`，底层自动转换为[UnixSocket](
 * **使用示例**
 
 ```php
-$fp = stream_socket_client("tcp://www.qq.com:80", $errno, $errstr, 30);
-fwrite($fp,"GET / HTTP/1.1\r\nHost: www.qq.com\r\n\r\n");
+<?php
+use Swoole\Event;
 
-Swoole\Event::add($fp, function($fp) {
-    $resp = fread($fp, 8192);
-    //socket处理完成后，从epoll事件中移除socket
-    Swoole\Event::del($fp);
-    fclose($fp);
+[$reader, $writer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+Event::add($reader, function ($reader) {
+    echo fread($reader, 8192);
+    Event::del($reader);
+    fclose($reader);
 });
-echo "Finish\n";  //Swoole\Event::add 不会阻塞进程，这行代码会顺序执行
+fwrite($writer, "hello\n");
+echo "Finish\n";
+Event::wait();
+fclose($writer);
 ```
 
 * **回调函数**
@@ -144,19 +147,20 @@ Swoole\Event::isset(mixed $fd, int $events = SWOOLE_EVENT_READ | SWOOLE_EVENT_WR
 * **使用示例**
 
 ```php
+<?php
 use Swoole\Event;
 
-$fp = stream_socket_client("tcp://www.qq.com:80", $errno, $errstr, 30);
-fwrite($fp,"GET / HTTP/1.1\r\nHost: www.qq.com\r\n\r\n");
-
-Event::add($fp, function($fp) {
-    $resp = fread($fp, 8192);
-    Swoole\Event::del($fp);
-    fclose($fp);
-}, null, SWOOLE_EVENT_READ);
-var_dump(Event::isset($fp, SWOOLE_EVENT_READ)); //返回 true
-var_dump(Event::isset($fp, SWOOLE_EVENT_WRITE)); //返回 false
-var_dump(Event::isset($fp, SWOOLE_EVENT_READ | SWOOLE_EVENT_WRITE)); //返回 true
+[$reader, $writer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+Event::add($reader, function ($reader) {
+    echo fread($reader, 8192);
+    Event::del($reader);
+    fclose($reader);
+});
+var_dump(Event::isset($reader, SWOOLE_EVENT_READ));
+var_dump(Event::isset($reader, SWOOLE_EVENT_WRITE));
+fwrite($writer, "hello\n");
+Event::wait();
+fclose($writer);
 ```
 
 ### write()
@@ -176,7 +180,7 @@ Swoole\Event::write(mixed $fd, string $data): bool
     * **默认值**：无
     * **其它值**：无
 
-  * **`miexd $data`**
+  * **`string $data`**
     * **功能**：要发送的数据 【发送数据的长度不得超过`Socket`缓存区尺寸】
     * **默认值**：无
     * **其它值**：无
@@ -186,17 +190,25 @@ Swoole\Event::write(mixed $fd, string $data): bool
 
 * **使用示例**
 
+先用 `Event::add()` 注册写入端。示例使用本地套接字对，读取完成后移除两端的监听。
+
 ```php
+<?php
 use Swoole\Event;
 
-$fp = stream_socket_client('tcp://127.0.0.1:9501');
-$data = str_repeat('A', 1024 * 1024*2);
-
-Event::add($fp, function($fp) {
-     echo fread($fp);
+[$reader, $writer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+Event::add($writer, function ($writer) {
+    Event::del($writer);
 });
-
-Event::write($fp, $data);
+Event::add($reader, function ($reader) use ($writer) {
+    echo fread($reader, 8192);
+    Event::del($reader);
+    Event::del($writer);
+});
+Event::write($writer, "hello\n");
+Event::wait();
+fclose($reader);
+fclose($writer);
 ```
 
 #### socket缓存区已满后，Swoole的底层逻辑
@@ -257,6 +269,7 @@ Swoole\Event::defer(callable $callback): bool
 Swoole\Event::defer(function(){
     echo "After EventLoop\n";
 });
+Swoole\Event::wait();
 ```
 
 ### cycle()
@@ -284,10 +297,8 @@ Swoole\Event::cycle(?callable $callback, bool $before = false): bool
   * **使用示例**
 
 ```php
-Swoole\Timer::tick(2000, function ($id) {
-    var_dump($id);
-});
-
+Swoole\Timer::after(10, function () {});
+Swoole\Timer::after(30, function () {});
 Swoole\Event::cycle(function () {
     echo "hello [1]\n";
     Swoole\Event::cycle(function () {
@@ -295,6 +306,7 @@ Swoole\Event::cycle(function () {
         Swoole\Event::cycle(null);
     });
 });
+Swoole\Event::wait();
 ```
 
 ### wait()
@@ -310,10 +322,9 @@ Swoole\Event::wait();
 * **使用示例**
 
 ```php
-Swoole\Timer::tick(1000, function () {
+Swoole\Timer::after(10, function () {
     echo "hello\n";
 });
-
 Swoole\Event::wait();
 ```
 
@@ -330,10 +341,16 @@ Swoole\Event::dispatch(): bool
 * **使用示例**
 
 ```php
-while(true)
-{
+use Swoole\Event;
+
+$done = false;
+Swoole\Timer::after(10, function () use (&$done) {
+    $done = true;
+});
+while (!$done) {
     Event::dispatch();
 }
+Event::wait();
 ```
 
 此函数的目的是兼容一些框架，如`amp`，它在框架内部自行控制`reactor`的循环，而使用`Event::wait`，Swoole底层维持了控制权，就无法让出给框架方。

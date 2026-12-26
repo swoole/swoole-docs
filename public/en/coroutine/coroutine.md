@@ -109,10 +109,13 @@ defer(callable $function); // Short API
   * **Example**
 
 ```php
-go(function () {
-    defer(function () use ($db) {
-        $db->close();
+Swoole\Coroutine\run(function () {
+    $fp = fopen('php://temp', 'w+');
+    Swoole\Coroutine::defer(function () use ($fp) {
+        fclose($fp);
+        echo "closed\n";
     });
+    fwrite($fp, "hello\n");
 });
 ```
 ### exists()
@@ -256,73 +259,22 @@ Swoole\Coroutine::getContext(int $cid = 0): Swoole\Coroutine\Context|null
 
   * **Example**
 
+Use array offsets to access the current coroutine's context. Each coroutine has its own context, so this prints `child` and then `parent`.
+
 ```php
-function func(callable $fn, ...$args)
-{
-    go(function () use ($fn, $args) {
-        $fn(...$args);
-        echo 'Coroutine#' . Co::getCid() . ' exit' . PHP_EOL;
+<?php
+use Swoole\Coroutine;
+
+Coroutine\run(function () {
+    $parent = Coroutine::getContext();
+    $parent['name'] = 'parent';
+    Coroutine::create(function () {
+        $child = Coroutine::getContext();
+        $child['name'] = 'child';
+        echo $child['name'], PHP_EOL;
     });
-}
-
-/**
-* Compatibility for lower version
-* @param object|Resource $object
-* @return int
-*/
-function php_object_id($object)
-{
-    static $id = 0;
-    static $map = [];
-    $hash = spl_object_hash($object);
-    return $map[$hash] ?? ($map[$hash] = ++$id);
-}
-
-class Resource
-{
-    public function __construct()
-    {
-        echo __CLASS__ . '#' . php_object_id((object)$this) . ' constructed' . PHP_EOL;
-    }
-
-    public function __destruct()
-    {
-        echo __CLASS__ . '#' . php_object_id((object)$this) . ' destructed' . PHP_EOL;
-    }
-}
-
-$context = new Co\Context();
-assert($context instanceof ArrayObject);
-assert(Co::getContext() === null);
-func(function () {
-    $context = Co::getContext();
-    assert($context instanceof Co\Context);
-    $context['resource1'] = new Resource;
-    $context->resource2 = new Resource;
-    func(function () {
-        Co::getContext()['resource3'] = new Resource;
-        Co::yield();
-        Co::getContext()['resource3']->resource4 = new Resource;
-        Co::getContext()->resource5 = new Resource;
-    });
+    echo $parent['name'], PHP_EOL;
 });
-Co::resume(2);
-
-Swoole\Event::wait();
-
-// --EXPECT--
-// Resource#1 constructed
-// Resource#2 constructed
-// Resource#3 constructed
-// Coroutine#1 exit
-// Resource#2 destructed
-// Resource#1 destructed
-// Resource#4 constructed
-// Resource#5 constructed
-// Coroutine#2 exit
-// Resource#5 destructed
-// Resource#3 destructed
-// Resource#4 destructed
 ```
 ### yield()
 
@@ -490,31 +442,15 @@ Swoole\Coroutine::getBackTrace(int $cid = 0, int $options = DEBUG_BACKTRACE_PROV
   * **Example**
 
 ```php
-function test1() {
-    test2();
-}
-
-function test2() {
-    while(true) {
-        Co::sleep(10);
-        echo __FUNCTION__." \n";
+Swoole\Coroutine\run(function () {
+    $cid = Swoole\Coroutine::create(function () {
+        Swoole\Coroutine::sleep(0.1);
+    });
+    $trace = Swoole\Coroutine::getBackTrace($cid);
+    if ($trace !== false) {
+        print_r(array_column($trace, 'function'));
     }
-}
-\Co\run(function () {
-    $cid = go(function () {
-        test1();
-    });
-
-    go(function () use ($cid) {
-        while(true) {
-            echo "BackTrace[$cid]:\n-----------------------------------------------\n";
-            // Returns an array, needs to be manually formatted for output
-            var_dump(Co::getBackTrace($cid))."\n";
-            Co::sleep(3);
-        }
-    });
 });
-Swoole\Event::wait();
 ```
 ### printBackTrace()
 
@@ -527,24 +463,12 @@ Swoole\Coroutine::printBackTrace(int $cid = 0, int $options = 0, int $limit = 0)
 ```
 ### getElapsed()
 
-Get the running time of the coroutine for analysis, statistics, or finding zombie coroutines.
-
-!> Available for Swoole version >= `v4.5.0`
-
 ```php
 Swoole\Coroutine::getElapsed(int $cid = 0): int
 ```
 
-* **Parameters**
+Returns the integer number of milliseconds since the coroutine was created, including time spent suspended. A `$cid` of `0` selects the current coroutine. Returns `-1` if the coroutine cannot be found. For execution time alone use [getExecuteTime()](/coroutine/coroutine?id=getexecutetime), which returns microseconds.
 
-    * **`int $cid`**
-      * **Description**: Optional parameter, the `CID` of the coroutine
-      * **Default Value**: Current coroutine `CID`
-      * **Other Values**: None
-
-* **Return Value**
-
-    * Float number representing the time the coroutine has been running, with millisecond precision.
 ### cancel()
 
 Request cancellation of a coroutine.
@@ -615,29 +539,22 @@ Swoole\Coroutine::isCanceled(): bool
     * If manually canceled and ended properly, `true` will be returned. If failed, `false` will be returned.
 #### Example
 
+Cancellation interrupts the second push while it waits for space. The output is `false`, `true`, `true`.
+
 ```php
+<?php
 use Swoole\Coroutine;
-use Swoole\Coroutine\System;
-use function Swoole\Coroutine\run;
-use function Swoole\Coroutine\go;
 
-run(function () {
-    $chan = new Coroutine\Channel(1);
+Coroutine\run(function () {
+    $channel = new Coroutine\Channel(1);
+    $channel->push('first');
     $cid = Coroutine::getCid();
-    go(function () use ($cid) {
-        System::sleep(0.002);
-        assert(Coroutine::cancel($cid) === true);
+    Coroutine::create(function () use ($cid) {
+        Coroutine::sleep(0.01);
+        Coroutine::cancel($cid);
     });
-
-    assert($chan->push("hello world [1]", 100) === true);
-    assert(Coroutine::isCanceled() === false);
-    assert($chan->errCode === SWOOLE_CHANNEL_OK);
-
-    assert($chan->push("hello world [2]", 100) === false);
-    assert(Coroutine::isCanceled() === true);
-    assert($chan->errCode === SWOOLE_CHANNEL_CANCELED);
-
-    echo "Done\n";
+    $ok = $channel->push('second', 1.0);
+    var_dump($ok, Coroutine::isCanceled(), $channel->errCode === SWOOLE_CHANNEL_CANCELED);
 });
 ```
 ### enableScheduler()
@@ -810,4 +727,26 @@ You can disable it by setting `enable_deadlock_check` in [Coroutine::set](/corou
 
 ```php
 Swoole\Coroutine\deadlock_check();
+```
+
+### getExecuteTime()
+
+```php
+Swoole\Coroutine::getExecuteTime(): int
+```
+
+Build with `--enable-swoole-coro-time`. Returns the current coroutine's cumulative execution time in microseconds, excluding time spent suspended. Returns `-1` outside a coroutine. Use [getElapsed()](/coroutine/coroutine?id=getelapsed) for elapsed time including waits.
+
+```php
+<?php
+use Swoole\Coroutine;
+
+if (!method_exists(Coroutine::class, 'getExecuteTime')) {
+    exit("Build with --enable-swoole-coro-time\n");
+}
+Coroutine\run(function () {
+    $start = Coroutine::getExecuteTime();
+    Coroutine::sleep(0.05);
+    echo Coroutine::getExecuteTime() - $start, " us\n";
+});
 ```

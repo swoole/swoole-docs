@@ -6,8 +6,12 @@ These notes highlight changes that affect applications. Check the [support polic
 
 [2026-12-25](https://github.com/swoole/swoole-src/releases/tag/v6.3.3)
 
-* Both HTTP server styles share static file handling. `static_handler_locations` matches path boundaries
+* [Swoole\Http\Server](/http_server?id=enable_static_handler) matches `static_handler_locations` at path boundaries. Static file handling remains disabled on the coroutine HTTP server in `6.3.3`.
 * Fixed negotiation across repeated `Accept-Encoding` fields, compression level handling and bracketed IPv6 addresses in the coroutine HTTP client
+* The [coroutine HTTP client](/coroutine_client/http_client) omits the `Cookie` header when no cookies remain and brackets IPv6 literals in generated authorities
+* [Socket::import()](/coroutine_client/socket?id=import) duplicates the descriptor of an imported PHP stream. Closing the original stream leaves the imported socket usable
+* Fixed cancellation while waiting for socket events. Preemptive scheduling is suspended during class autoloading
+* [SSH2](/ssh2) handles EOF and exit status with unread stdout or stderr. Reconnect after abandoning an SFTP request
 
 ## v6.3.2
 

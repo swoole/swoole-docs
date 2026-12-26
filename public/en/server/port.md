@@ -60,7 +60,7 @@ If the main function of the server is `RPC`, but you also want to provide a simp
 ### Example
 
 ```php
-$http_server = new Swoole\Http\Server('0.0.0.0', 9998);
+$http_server = new Swoole\Http\Server('127.0.0.1', 9998);
 $http_server->set(['daemonize' => false]);
 $http_server->on('request', function ($request, $response) {
     $response->header("Content-Type", "text/html; charset=utf-8");
@@ -68,7 +68,7 @@ $http_server->on('request', function ($request, $response) {
 });
 
 // Listen to an additional TCP port, provide TCP service externally, and set a callback for the TCP server
-$tcp_server = $http_server->listen('0.0.0.0', 9999, SWOOLE_SOCK_TCP);
+$tcp_server = $http_server->listen('127.0.0.1', 9999, SWOOLE_SOCK_TCP);
 // The newly listened port 9999 will inherit the settings of the main server by default, also using the HTTP protocol.
 // Need to call the set method to override the settings of the main server
 $tcp_server->set([]);
@@ -135,9 +135,9 @@ If `port` does not call the `on` method to set a callback function for the liste
 ## Connection traversal under multiple ports
 
 ```php
-$server = new Swoole\WebSocket\Server("0.0.0.0", 9514, SWOOLE_BASE);
+$server = new Swoole\WebSocket\Server("127.0.0.1", 9514, SWOOLE_BASE);
 
-$tcp = $server->listen("0.0.0.0", 9515, SWOOLE_SOCK_TCP);
+$tcp = $server->listen("127.0.0.1", 9515, SWOOLE_SOCK_TCP);
 $tcp->set([]);
 
 $server->on("open", function ($serv, $req) {

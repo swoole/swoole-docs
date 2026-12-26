@@ -120,11 +120,12 @@ $server->set([
 ?> Domain name resolution timeout. If the coroutines client is enabled on the server side, this parameter can control the domain name resolution timeout of the client, in seconds.
 ### socket_connect_timeout
 
+The default connection timeout is 10 seconds. Read and write timeouts each default to 60 seconds. See [client timeout rules](/coroutine_client/init?id=timeout-rules).
+
 ?> Client connection timeout, if the server enables coroutine client, this parameter can control the client's connection timeout, in seconds.
 ### socket_write_timeout / socket_send_timeout
 
 ?> Client write timeout, if you enable coroutine client on the server side, this parameter can control the client's write timeout time, the unit is in seconds.  
-This configuration can also be used to control the execution timeout of `shell_exec` after `coroutines` or [Swoole\Coroutine\System::exec()](/coroutine/system?id=exec).
 ### socket_read_timeout / socket_recv_timeout
 
 ?> Client read timeout, if coroutine client is enabled on the server, this parameter can control the client's read timeout, in seconds.
@@ -152,37 +153,14 @@ $server->set([
 ```
 ### hook_flags
 
-?> **Set the function scope for `Coroutine Hook`.** 【Default value: Do not hook】
-
-!> Swoole version `v4.5+` or [4.4LTS](https://github.com/swoole/swoole-src/tree/v4.4.x) is available, for more details please refer to [Coroutine](/runtime)
+Configure [runtime hooks](/runtime) before starting the server. Combine flags with bitwise OR. `SWOOLE_HOOK_ALL` excludes `SWOOLE_HOOK_MONGODB`. The two cURL hooks are mutually exclusive.
 
 ```php
 $server->set([
-    'hook_flags' => SWOOLE_HOOK_SLEEP,
+    'hook_flags' => SWOOLE_HOOK_SLEEP | SWOOLE_HOOK_NET_FUNCTION,
 ]);
 ```
-The underlying supports the following coroutine items, using `SWOOLE_HOOK_ALL` to indicate all coroutines:
 
-* `SWOOLE_HOOK_TCP`
-* `SWOOLE_HOOK_UNIX`
-* `SWOOLE_HOOK_UDP`
-* `SWOOLE_HOOK_UDG`
-* `SWOOLE_HOOK_SSL`
-* `SWOOLE_HOOK_TLS`
-* `SWOOLE_HOOK_SLEEP`
-* `SWOOLE_HOOK_FILE`
-* `SWOOLE_HOOK_STREAM_FUNCTION`
-* `SWOOLE_HOOK_BLOCKING_FUNCTION`
-* `SWOOLE_HOOK_PROC`
-* `SWOOLE_HOOK_CURL`
-* `SWOOLE_HOOK_NATIVE_CURL`
-* `SWOOLE_HOOK_SOCKETS`
-* `SWOOLE_HOOK_STDIO`
-* `SWOOLE_HOOK_PDO_PGSQL`
-* `SWOOLE_HOOK_PDO_ODBC`
-* `SWOOLE_HOOK_PDO_ORACLE`
-* `SWOOLE_HOOK_PDO_SQLITE`
-* `SWOOLE_HOOK_ALL`
 ### enable_preemptive_scheduler
 
 ?> Enable preemptive scheduling of coroutines to prevent starvation of other coroutines when one coroutine takes too long to execute. The maximum execution time for a coroutine is `10ms`.
@@ -253,6 +231,18 @@ However, the more processes that are started, the significantly more memory will
     * Under [SWOOLE_BASE](/learn?id=swoole_base), restarting the process when reaching `max_request` can cause client connections to disconnect.
 
   !> When a fatal error occurs within the `worker` process or `exit` is manually executed, the process will exit automatically. The `master` process will start a new `worker` process to continue handling requests.
+### max_request_grace
+
+Set this together with `max_request` in the same `set()` call. If both values are positive, each worker adds a random number from `1` through `max_request_grace` to its request limit at startup to stagger restarts. Set it to `0` to disable the increment.
+
+If omitted, the default is half of `max_request` rounded down when `max_request` exceeds `10`, and `0` otherwise.
+
+```php
+$server->set(['max_request' => 1000, 'max_request_grace' => 100]);
+```
+
+Each worker in this example handles between `1001` and `1100` requests before reaching its limit.
+
 ### max_conn / max_connection
 
 ?> **Server program, maximum allowed number of connections.**【Default value: `ulimit -n`】
@@ -349,6 +339,10 @@ Mode | Description
 ?> **Set the maximum number of tasks for [task processes](/learn?id=taskworker-process).** 【Default value: `0`】
 
 Set the maximum number of tasks for task processes. A task process will automatically exit after processing more tasks than this number. This parameter is to prevent PHP process memory overflow. If you do not want the process to exit automatically, you can set it to 0.
+### task_max_request_grace
+
+Set this together with `task_max_request`. It applies only to task workers and uses the same defaults and random increment as [max_request_grace](/server/setting?id=max_request_grace). Set `task_max_request` to `100` and `task_max_request_grace` to `0` for a fixed limit of `100` tasks.
+
 ### task_tmpdir
 
 ?> **Set the temporary directory for task data.** 【Default value: Linux `/tmp` directory】
@@ -610,7 +604,7 @@ For example, `backlog => 128`, this parameter will determine how many connection
   * **Example**
 
 ```php
-$serv = new Swoole\Server("192.168.2.194", 6666, SWOOLE_PROCESS);
+$serv = new Swoole\Server("127.0.0.1", 6666, SWOOLE_PROCESS);
 $serv->set(array(
     'worker_num' => 1,
     'open_tcp_keepalive' => true,
@@ -733,7 +727,7 @@ For length-checking protocols, only the length needs to be calculated once, and 
 
         ?> A field in the package header serves as the package length value, supporting 10 types of length values. Please refer to [package_length_type](/server/setting?id=package_length_type)
 
-      * **package_body_offset**
+      * **package_body_offset** (alias `package_body_start`)
 
         ?> Indicates from which byte to start calculating length, generally with two scenarios:
 
@@ -921,7 +915,7 @@ Receiving frames with `opcode` `0x08` in the `onMessage` callback.
 After enabling this option, you can receive closing frames sent by clients or servers in the `onMessage` callback of `WebSocketServer`, and developers can handle them as needed.
 
 ```php
-$server = new Swoole\WebSocket\Server("0.0.0.0", 9501);
+$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
 
 $server->set(array("open_websocket_close_frame" => true));
 
@@ -1048,7 +1042,7 @@ $server->set(array(
     Swoole 6.3 includes OpenSSL support by default.
 
     ```php
-    $server = new Swoole\Server('0.0.0.0', 9501, SWOOLE_PROCESS, SWOOLE_SOCK_TCP | SWOOLE_SSL);
+    $server = new Swoole\Server('127.0.0.1', 9501, SWOOLE_PROCESS, SWOOLE_SOCK_TCP | SWOOLE_SSL);
     $server->set(array(
         'ssl_cert_file' => __DIR__.'/config/ssl.crt',
         'ssl_key_file' => __DIR__.'/config/ssl.key',
@@ -1131,7 +1125,7 @@ $server->set(array(
 ?> **Root certificate used to verify client certificate.**
 
 ```php
-$server = new Swoole\Server('0.0.0.0', 9501, SWOOLE_PROCESS, SWOOLE_SOCK_TCP | SWOOLE_SSL);
+$server = new Swoole\Server('127.0.0.1', 9501, SWOOLE_PROCESS, SWOOLE_SOCK_TCP | SWOOLE_SSL);
 $server->set(array(
     'ssl_cert_file'         => __DIR__ . '/config/ssl.crt',
     'ssl_key_file'          => __DIR__ . '/config/ssl.key',
@@ -1159,7 +1153,7 @@ $server->set(array(
 ?> **Specify the `curve` used in ECDH key exchange.**
 
 ```php
-$server = new Swoole\Server('0.0.0.0', 9501, SWOOLE_PROCESS, SWOOLE_SOCK_TCP | SWOOLE_SSL);
+$server = new Swoole\Server('127.0.0.1', 9501, SWOOLE_PROCESS, SWOOLE_SOCK_TCP | SWOOLE_SSL);
 $server->set([
     'ssl_compress'                => true,
     'ssl_verify_depth'            => 10,

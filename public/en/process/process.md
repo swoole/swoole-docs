@@ -408,65 +408,52 @@ Process::wait(true);
 A more complex communication example:
 
 ```php
+<?php
 use Swoole\Process;
-use Swoole\Timer;
-use function Swoole\Coroutine\run;
+use Swoole\Coroutine;
 
-$process = new Process(function ($proc) {
-    Timer::tick(1000, function () use ($proc) {
-        $socket = $proc->exportSocket();
-        $socket->send("hello master\n");
-        echo "child timer\n";
-    });
-}, false, 1, true);
-
-$process->start();
-
-run(function() use ($process) {
-    Process::signal(SIGCHLD, static function ($sig) {
-        while ($ret = Swoole\Process::wait(false)) {
-            /* clean up then event loop will exit */
-            Process::signal(SIGCHLD, null);
-            Timer::clearAll();
-        }
-    });
-    /* your can run your other async or coroutine code here */
-    Timer::tick(500, function () {
-        echo "parent timer\n";
-    });
-
-    $socket = $process->exportSocket();
-    while (1) {
-        var_dump($socket->recv());
+$child = new Process(function (Process $child) {
+    $socket = $child->exportSocket();
+    for ($i = 1; $i <= 3; $i++) {
+        Coroutine::sleep(0.01);
+        $socket->sendAll("message $i\n");
     }
+}, false, SOCK_STREAM, true);
+$child->start();
+Coroutine\run(function () use ($child) {
+    $socket = $child->exportSocket();
+    $buffer = '';
+    while (substr_count($buffer, "\n") < 3) {
+        $chunk = $socket->recv(8192, 1.0);
+        if ($chunk === false || $chunk === '') {
+            break;
+        }
+        $buffer .= $chunk;
+    }
+    echo $buffer;
 });
+Process::wait();
 ```
 !> Note that the default type is `SOCK_STREAM`, and you need to handle TCP data packet boundary issues, refer to the `setProtocol()` method in [Coroutine\socket](/coroutine_client/socket).
 
 Using `SOCK_DGRAM` type for IPC communication can avoid dealing with TCP data packet boundary issues, refer to [IPC communication](/learn?id=what-is-ipc):
 
 ```php
+<?php
 use Swoole\Process;
-use function Swoole\Coroutine\run;
+use Swoole\Coroutine;
 
-//Even if it is a SOCK_DGRAM type socket for IPC communication, you do not need to use sendto/recvfrom functions, send/recv will suffice.
-$proc1 = new Process(function (Process $proc) {
-    $socket = $proc->exportSocket();
-    while (1) {
-        var_dump($socket->send("hello master\n"));
-    }
-    echo "proc1 stop\n";
-}, false, 2, 1);//passing 2 as the pipe type parameter for SOCK_DGRAM
-
-$proc1->start();
-
-run(function() use ($proc1) {
-    $socket = $proc1->exportSocket();
-    Swoole\Coroutine::sleep(5);
-    var_dump(strlen($socket->recv()));//only receives one "hello master\n" string in one recv, will not receive multiple "hello master\n" strings
+$child = new Process(function (Process $child) {
+    $socket = $child->exportSocket();
+    $socket->send('one');
+    $socket->send('two');
+}, false, SOCK_DGRAM, true);
+$child->start();
+Coroutine\run(function () use ($child) {
+    $socket = $child->exportSocket();
+    var_dump($socket->recv(8192, 1.0), $socket->recv(8192, 1.0));
 });
-
-Process::wait(true);
+Process::wait();
 ```
 ### name()
 
@@ -510,50 +497,36 @@ If `redirect_stdin_stdout = true` is not specified, communication between the ch
 Example 1: You can use [Swoole\Server](/server/init) in a child process created by `Swoole\Process`, but for security reasons, you must call `$worker->exec()` after creating the process with `$process->start`. The code is as follows:
 
 ```php
-$process = new Swoole\Process('callback_function', true);
-
-$pid = $process->start();
-
-function callback_function(Swoole\Process $worker)
-{
-    $worker->exec('/usr/local/bin/php', array(__DIR__.'/swoole_server.php'));
-}
-
+$process = new Swoole\Process(function (Swoole\Process $worker) {
+    $worker->exec(PHP_BINARY, ['-r', 'echo PHP_VERSION, PHP_EOL;']);
+});
+$process->start();
 Swoole\Process::wait();
 ```
 
 Example 2: Starting a Yii program
 
-```php
-$process = new \Swoole\Process(function (\Swoole\Process $childProcess) {
-    // This format is not supported
-    // $childProcess->exec('/usr/local/bin/php /var/www/project/yii-best-practice/cli/yii t/index -m=123 abc xyz');
+Pass the executable and its arguments separately. An argument containing spaces occupies one array element.
 
-    // Encapsulating the exec system call
-    // Absolute path
-    // Parameters must be separately put into an array
-    $childProcess->exec('/usr/local/bin/php', ['/var/www/project/yii-best-practice/cli/yii', 't/index', '-m=123', 'abc', 'xyz']); // exec system call
+```php
+$process = new Swoole\Process(function (Swoole\Process $worker) {
+    $worker->exec(PHP_BINARY, ['-r', 'echo $argv[1], PHP_EOL;', '--', 'one argument']);
 });
-$process->start(); // Start the child process
+$process->start();
+Swoole\Process::wait();
 ```
 
 Example 3: Communication between parent process and `exec` child process using standard input/output:
 
 ```php
-// exec - Communication with exec process using pipes
 use Swoole\Process;
-use function Swoole\Coroutine\run;
 
 $process = new Process(function (Process $worker) {
     $worker->exec('/bin/echo', ['hello']);
-}, true, 1, true); // Standard input/output redirection is required
-
+}, true, SOCK_STREAM);
 $process->start();
-
-run(function() use($process) {
-    $socket = $process->exportSocket();
-    echo "from exec: " . $socket->recv() . "\n";
-});
+echo $process->read();
+Process::wait();
 ```
 
 Example 4: Executing a shell command
@@ -661,8 +634,10 @@ Swoole\Process::signal(SIGTERM, function($signo) {
 !> In version `v4.4.0`, if an Swoole process's [EventLoop](/learn?id=what-is-eventloop) only has signal monitoring events and no other events (e.g., Timer timers, etc.), the process will exit directly.
 
 ```php
-Swoole\Process::signal(SIGTERM, function($signo) {
-     echo "shutdown.";
+swoole_async_set(['wait_signal' => true]);
+Swoole\Process::signal(SIGTERM, function ($signo) {
+    echo "shutdown\n";
+    Swoole\Process::signal(SIGTERM, null);
 });
 Swoole\Event::wait();
 ```
@@ -752,8 +727,8 @@ Swoole\Process::alarm(int $usec, int $type = 0): bool
 
 Timer Type | Description
 ---|---
-0 | Represents real time, triggers `SIGALAM` signal
-1 | Represents user mode CPU time, triggers `SIGVTALAM` signal
+0 | Represents real time, triggers `SIGALRM` signal
+1 | Represents user mode CPU time, triggers `SIGVTALRM` signal
 2 | Represents user mode + kernel mode time, triggers `SIGPROF` signal
 
 * **Return Value**
@@ -763,28 +738,25 @@ Timer Type | Description
 
 * **Usage Example**
 
+This example requires `pcntl`. Outside a coroutine, wait for a signal every 100 ms. After three signals, cancel the timer and restore the signal mask.
+
 ```php
+<?php
 use Swoole\Process;
-use function Swoole\Coroutine\run;
 
-run(function () {
-    Process::signal(SIGALRM, function () {
-        static $i = 0;
-        echo "#{$i}\talarm\n";
-        $i++;
-        if ($i > 20) {
-            Process::alarm(-1);
-            Process::kill(getmypid());
+pcntl_sigprocmask(SIG_BLOCK, [SIGALRM], $oldMask);
+try {
+    Process::alarm(100000);
+    for ($i = 1; $i <= 3; $i++) {
+        if (pcntl_sigtimedwait([SIGALRM], $info, 1) !== SIGALRM) {
+            break;
         }
-    });
-
-    //100ms
-    Process::alarm(100 * 1000);
-
-    while(true) {
-        sleep(0.5);
+        echo $i, PHP_EOL;
     }
-});
+} finally {
+    Process::alarm(-1);
+    pcntl_sigprocmask(SIG_SETMASK, $oldMask);
+}
 ```
 ### setAffinity()
 

@@ -131,12 +131,13 @@ $server->set([
 
 ### socket_connect_timeout
 
+全局连接超时默认为 10 秒，读写超时各 60 秒。另见[客户端超时规则](/coroutine_client/init?id=超时规则)。
+
 ?> 客户端连接超时时间，如果在服务端启用协程客户端，该参数可以控制客户端的连接超时时间，单位为秒。
 
 ### socket_write_timeout / socket_send_timeout
 
 ?> 客户端写超时时间，如果在服务端启用协程客户端，该参数可以控制客户端的写超时时间，单位为秒。   
-该配置也能用于控制`协程化`之后的`shell_exec`或者[Swoole\Coroutine\System::exec()](/coroutine/system?id=exec)的执行超时时间。   
 
 ### socket_read_timeout / socket_recv_timeout
 
@@ -270,6 +271,18 @@ $server->set([
 
   !> 当`worker`进程内发生致命错误或者人工执行`exit`时，进程会自动退出。`master`进程会重新启动一个新的`worker`进程来继续处理请求
 
+### max_request_grace
+
+在同一次 `set()` 中与 `max_request` 配合使用。两者都为正数时，每个 Worker 启动时会在请求上限上额外增加 `1` 到 `max_request_grace` 之间的随机数，错开重启时间。设为 `0` 可关闭随机增量。
+
+省略时，若 `max_request` 大于 `10`，增量上限默认为 `max_request` 的一半，向下取整。否则默认为 `0`。
+
+```php
+$server->set(['max_request' => 1000, 'max_request_grace' => 100]);
+```
+
+此例中每个 Worker 的上限为 `1001` 至 `1100` 次请求。
+
 ### max_conn / max_connection
 
 ?> **服务器程序，最大允许的连接数。**【默认值：`ulimit -n`】
@@ -366,6 +379,10 @@ $server->set([
 ?> **设置 [task进程](/learn?id=taskworker进程)的最大任务数。**【默认值：`0`】
 
 设置task进程的最大任务数。一个task进程在处理完超过此数值的任务后将自动退出。这个参数是为了防止PHP进程内存溢出。如果不希望进程自动退出可以设置为0。
+
+### task_max_request_grace
+
+与 `task_max_request` 一起配置。只影响 Task Worker。默认值与随机增量规则和 [max_request_grace](/server/setting?id=max_request_grace) 相同。例如设置 `task_max_request` 为 `100`、`task_max_request_grace` 为 `0`，则任务上限固定为 `100`。
 
 ### task_tmpdir
 
@@ -636,7 +653,7 @@ ipcrm -Q [msgkey]
   * **示例**
 
 ```php
-$serv = new Swoole\Server("192.168.2.194", 6666, SWOOLE_PROCESS);
+$serv = new Swoole\Server("127.0.0.1", 6666, SWOOLE_PROCESS);
 $serv->set(array(
     'worker_num' => 1,
     'open_tcp_keepalive' => true,
@@ -764,7 +781,7 @@ array(
 
         ?> 包头中某个字段作为包长度的值，底层支持了10种长度类型。请参考 [package_length_type](/server/setting?id=package_length_type)
 
-      * **package_body_offset**
+      * **package_body_offset** （别名 `package_body_start`）
 
         ?> 从第几个字节开始计算长度，一般有2种情况：
 
@@ -961,7 +978,7 @@ $server->set(array(
 ?> 开启后，可在`WebSocketServer`中的`onMessage`回调中接收到客户端或服务端发送的关闭帧，开发者可自行对其进行处理。
 
 ```php
-$server = new Swoole\WebSocket\Server("0.0.0.0", 9501);
+$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
 
 $server->set(array("open_websocket_close_frame" => true));
 
@@ -1103,7 +1120,7 @@ $server->set(array(
     Swoole 6.3 默认包含 OpenSSL 支持。
 
     ```php
-    $server = new Swoole\Server('0.0.0.0', 9501, SWOOLE_PROCESS, SWOOLE_SOCK_TCP | SWOOLE_SSL);
+    $server = new Swoole\Server('127.0.0.1', 9501, SWOOLE_PROCESS, SWOOLE_SOCK_TCP | SWOOLE_SSL);
     $server->set(array(
         'ssl_cert_file' => __DIR__.'/config/ssl.crt',
         'ssl_key_file' => __DIR__.'/config/ssl.key',
@@ -1193,7 +1210,7 @@ $server->set(array(
 ?> **根证书，用于验证客户端证书。**
 
 ```php
-$server = new Swoole\Server('0.0.0.0', 9501, SWOOLE_PROCESS, SWOOLE_SOCK_TCP | SWOOLE_SSL);
+$server = new Swoole\Server('127.0.0.1', 9501, SWOOLE_PROCESS, SWOOLE_SOCK_TCP | SWOOLE_SSL);
 $server->set(array(
     'ssl_cert_file'         => __DIR__ . '/config/ssl.crt',
     'ssl_key_file'          => __DIR__ . '/config/ssl.key',
@@ -1226,7 +1243,7 @@ $server->set(array(
 ?> **指定用在ECDH密钥交换中的`curve`。**
 
 ```php
-$server = new Swoole\Server('0.0.0.0', 9501, SWOOLE_PROCESS, SWOOLE_SOCK_TCP | SWOOLE_SSL);
+$server = new Swoole\Server('127.0.0.1', 9501, SWOOLE_PROCESS, SWOOLE_SOCK_TCP | SWOOLE_SSL);
 $server->set([
     'ssl_compress'                => true,
     'ssl_verify_depth'            => 10,
@@ -1545,37 +1562,13 @@ $server->start();
 
 ### hook_flags
 
-?> **设置`一键协程化`Hook的函数范围。**【默认值：不hook】
-
-!> Swoole版本为 `v4.5+` 或 [4.4LTS](https://github.com/swoole/swoole-src/tree/v4.4.x) 可用，详情参考[一键协程化](/runtime)
+在服务器启动前设置 [Runtime Hook](/runtime)。通过按位或组合所需标志。`SWOOLE_HOOK_ALL` 不包含 `SWOOLE_HOOK_MONGODB`，两种 cURL Hook 也不能同时启用。
 
 ```php
 $server->set([
-    'hook_flags' => SWOOLE_HOOK_SLEEP,
+    'hook_flags' => SWOOLE_HOOK_SLEEP | SWOOLE_HOOK_NET_FUNCTION,
 ]);
 ```
-底层支持以下协程化项，可使用`SWOOLE_HOOK_ALL`表示协程化全部：
-
-* `SWOOLE_HOOK_TCP`
-* `SWOOLE_HOOK_UNIX`
-* `SWOOLE_HOOK_UDP`
-* `SWOOLE_HOOK_UDG`
-* `SWOOLE_HOOK_SSL`
-* `SWOOLE_HOOK_TLS`
-* `SWOOLE_HOOK_SLEEP`
-* `SWOOLE_HOOK_FILE`
-* `SWOOLE_HOOK_STREAM_FUNCTION`
-* `SWOOLE_HOOK_BLOCKING_FUNCTION`
-* `SWOOLE_HOOK_PROC`
-* `SWOOLE_HOOK_CURL`
-* `SWOOLE_HOOK_NATIVE_CURL`
-* `SWOOLE_HOOK_SOCKETS`
-* `SWOOLE_HOOK_STDIO`
-* `SWOOLE_HOOK_PDO_PGSQL`
-* `SWOOLE_HOOK_PDO_ODBC`
-* `SWOOLE_HOOK_PDO_ORACLE`
-* `SWOOLE_HOOK_PDO_SQLITE`
-* `SWOOLE_HOOK_ALL`
 
 ### send_yield
 

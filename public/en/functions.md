@@ -57,13 +57,9 @@ function swoole_version(): string
 Usage example:
 
 ```php
-var_dump(SWOOLE_VERSION); // The global variable SWOOLE_VERSION also represents the Swoole extension version
-var_dump(swoole_version());
-/**
-Returns:
-string(6) "1.9.23"
-string(6) "1.9.23"
-**/
+var_dump(SWOOLE_VERSION, swoole_version());
+// string(5) "6.3.3"
+// string(5) "6.3.3"
 ```
 ## swoole_errno()
 
@@ -261,16 +257,17 @@ function swoole_coroutine_socketpair(int $domain, int $type, int $protocol): arr
 ```
 ## swoole_async_set
 
-This function can set options related to asynchronous I/O.
+Configure asynchronous I/O on the main thread before creating the event loop. Returns `true` on success. Throws an exception if the loop already exists.
 
 ```php
 function swoole_async_set(array $settings): bool
 ```
 
-- enable_signalfd: enable or disable the use of `signalfd` feature
-- enable_coroutine: switch built-in coroutine, [see details here](/server/setting?id=enable_coroutine)
-- aio_core_worker_num: set the minimum number of AIO processes
-- aio_worker_num: set the maximum number of AIO processes
+* `aio_core_worker_num` and `aio_worker_num` set the core and maximum thread counts of the [AIO pool](/file/setting). This function also accepts `thread_num` or `min_thread_num` for the core count and `max_thread_num` for the maximum. Avoid combining the aliases.
+* `dns_cache_refresh_time` sets the [dnsLookup()](/coroutine/system?id=dnslookup) cache lifetime in seconds, defaulting to `60`. `dns_lookup_random` enables random selection when a lookup returns multiple addresses.
+* `wait_signal` controls whether to keep waiting when only signal listeners remain. `enable_signalfd` and `enable_kqueue` depend on platform support.
+* `enable_coroutine` controls coroutine support for callbacks. See [enable_coroutine](/server/setting?id=enable_coroutine).
+
 ## swoole_error_log_ex()
 
 Write logs with specified level and error code.

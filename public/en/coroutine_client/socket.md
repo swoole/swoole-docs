@@ -5,32 +5,30 @@ The `Swoole\Coroutine\Socket` module can achieve finer-grained `IO` operations c
 !> You can use `Co\Socket` as a shorthand to simplify the class name. This module is relatively low-level, users are advised to have socket programming experience.
 ## Complete Example
 
+Start the [TCP server](/start/start_tcp_server) first. This example reads once. If TCP splits the response, continue reading until the message is complete.
+
 ```php
+<?php
 use Swoole\Coroutine;
-use function Swoole\Coroutine\run;
+use Swoole\Coroutine\Socket;
 
-run(function () {
-    $socket = new Coroutine\Socket(AF_INET, SOCK_STREAM, 0);
-
-    $retval = $socket->connect('127.0.0.1', 9601);
-    while ($retval) {
-        $n = $socket->send('hello');
-        var_dump($n);
-
-        $data = $socket->recv();
-        var_dump($data);
-
-        // If an error occurs or the peer closes the connection, the local end also needs to be closed
-        if ($data === '' || $data === false) {
-            echo "errCode: {$socket->errCode}\n";
-            $socket->close();
-            break;
+Coroutine\run(function () {
+    $socket = new Socket(AF_INET, SOCK_STREAM, 0);
+    try {
+        if (!$socket->connect('127.0.0.1', 9501, 1.0)) {
+            throw new RuntimeException($socket->errMsg, $socket->errCode);
         }
-
-        Coroutine::sleep(1.0);
+        if ($socket->sendAll("hello\n", 1.0) === false) {
+            throw new RuntimeException($socket->errMsg, $socket->errCode);
+        }
+        $reply = $socket->recv(8192, 1.0);
+        if ($reply === false) {
+            throw new RuntimeException($socket->errMsg, $socket->errCode);
+        }
+        echo $reply;
+    } finally {
+        $socket->close();
     }
-
-    var_dump($retval, $socket->errCode, $socket->errMsg);
 });
 ```
 ## Coroutine Scheduling
@@ -161,8 +159,9 @@ package_length_offset | int
 package_body_offset | int
 package_length_func | callable
 package_max_length | int
+ssl_grease | int
 
-!> The meanings of all the above parameters are completely consistent with [Server->set()](/server/setting?id=open_eof_check), and will not be repeated here.
+For framing options see [server settings](/server/setting?id=open_eof_check). `ssl_grease` applies only to builds using BoringSSL. Values are clamped to `0–255`.
 
   * **Example**
 
@@ -263,22 +262,19 @@ Swoole\Coroutine\Socket->accept(float $timeout = 0): Swoole\Coroutine\Socket|fal
 
 ```php
 use Swoole\Coroutine;
-use function Swoole\Coroutine\run;
+use Swoole\Coroutine\Socket;
 
-run(function () {
-$socket = new Coroutine\Socket(AF_INET, SOCK_STREAM, 0);
-$socket->bind('127.0.0.1', 9601);
-$socket->listen(128);
-
-    while(true) {
-        echo "Accept: \n";
-        $client = $socket->accept();
-        if ($client === false) {
-            var_dump($socket->errCode);
-        } else {
-            var_dump($client);
-        }
+Coroutine\run(function () {
+    $server = new Socket(AF_INET, SOCK_STREAM, 0);
+    if (!$server->bind('127.0.0.1', 9601) || !$server->listen(128)) {
+        throw new RuntimeException($server->errMsg, $server->errCode);
     }
+    $client = $server->accept(5.0);
+    if ($client !== false) {
+        $client->sendAll("hello\n");
+        $client->close();
+    }
+    $server->close();
 });
 ```  
 ### connect()
@@ -527,10 +523,21 @@ Swoole\Coroutine\Socket->readVector(array $io_vector, float $timeout = 0): false
   * **Example** 
 
 ```php
-$socket = new Swoole\Coroutine\Socket(AF_INET, SOCK_STREAM, 0);
-// If the peer sends 'helloworld'
-$ret = $socket->readVector([5, 5]);
-// Then, $ret will be ['hello', 'world']
+<?php
+Swoole\Coroutine\run(function () {
+    $pair = swoole_coroutine_socketpair(AF_UNIX, SOCK_STREAM, 0);
+    if ($pair === false) {
+        throw new RuntimeException('socketpair failed');
+    }
+    [$writer, $reader] = $pair;
+    try {
+        $writer->sendAll('helloworld', 1.0);
+        var_dump($reader->readVector([5, 5], 1.0));
+    } finally {
+        $writer->close();
+        $reader->close();
+    }
+});
 ```
 ### readVectorAll()
 
@@ -597,9 +604,23 @@ Swoole\Coroutine\Socket->writeVector(array $io_vector, float $timeout = 0): fals
   * **Example** 
 
 ```php
-$socket = new Swoole\Coroutine\Socket(AF_INET, SOCK_STREAM, 0);
-// At this point, it will send 'helloworld' to the peer in the order specified in the array
-$socket->writeVector(['hello', 'world']);
+<?php
+Swoole\Coroutine\run(function () {
+    $pair = swoole_coroutine_socketpair(AF_UNIX, SOCK_STREAM, 0);
+    if ($pair === false) {
+        throw new RuntimeException('socketpair failed');
+    }
+    [$writer, $reader] = $pair;
+    try {
+        $sent = $writer->writeVector(['hello', 'world'], 1.0);
+        if ($sent > 0) {
+            echo $reader->recvAll($sent, 1.0), PHP_EOL;
+        }
+    } finally {
+        $writer->close();
+        $reader->close();
+    }
+});
 ```
 ### writeVectorAll()
 
@@ -635,9 +656,23 @@ Swoole\Coroutine\Socket->writeVectorAll(array $io_vector, float $timeout = 0): f
   * **Example**
 
 ```php
-$socket = new Swoole\Coroutine\Socket(AF_INET, SOCK_STREAM, 0);
-// This will send 'helloworld' to the peer according to the order in the array
-$socket->writeVectorAll(['hello', 'world']);
+<?php
+Swoole\Coroutine\run(function () {
+    $pair = swoole_coroutine_socketpair(AF_UNIX, SOCK_STREAM, 0);
+    if ($pair === false) {
+        throw new RuntimeException('socketpair failed');
+    }
+    [$writer, $reader] = $pair;
+    try {
+        $sent = $writer->writeVectorAll(['hello', 'world'], 1.0);
+        if ($sent === 10) {
+            var_dump($reader->readVectorAll([5, 5], 1.0));
+        }
+    } finally {
+        $writer->close();
+        $reader->close();
+    }
+});
 ```
 ### recvPacket()
 

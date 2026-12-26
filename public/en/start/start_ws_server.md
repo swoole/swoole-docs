@@ -5,8 +5,8 @@
 Please write the following code into `websocketServer.php`.
 
 ```php
-// Create a WebSocket Server object and listen on 0.0.0.0:9502.
-$ws = new Swoole\WebSocket\Server('0.0.0.0', 9502);
+// Create a WebSocket Server object and listen on 127.0.0.1:9502.
+$ws = new Swoole\WebSocket\Server('127.0.0.1', 9502);
 
 // Listen to the WebSocket connection open event.
 $ws->on('Open', function ($ws, $request) {

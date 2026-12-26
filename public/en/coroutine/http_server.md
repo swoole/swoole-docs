@@ -55,7 +55,7 @@ Apply the settings array before `start()`. Returns `true` on success or `false` 
 
 ### handle()
 
-?> Since `v6.3.3` see [Http\Server static files](/http_server?id=enable_static_handler). Configure `document_root` and `enable_static_handler` with `set()` to serve matching GET and HEAD requests.
+!> In `v6.3.3`, `Swoole\Coroutine\Http\Server` does not serve static files automatically. Requests still reach `handle()` even with `enable_static_handler`, `document_root` or `url_rewrite_rules` configured. Use [Swoole\Http\Server](/http_server?id=enable_static_handler) for built-in static file serving.
 
 
 Registers a callback function to handle HTTP requests under the path indicated by the parameter `$pattern`.

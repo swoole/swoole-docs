@@ -101,9 +101,9 @@ $http->set([
     'worker_num' => 4,
 ]);
 
-$http->on('request', function ($request, Swoole\Http\Server $response) {
+$http->on('request', function ($request, Swoole\Http\Response $response) {
     $response->header('Last-Modified', 'Thu, 18 Jun 2015 10:24:27 GMT');
-    $response->header('E-Tag', '55829c5b-17');
+    $response->header('ETag', '"55829c5b-17"');
     $response->header('Accept-Ranges', 'bytes');    
     $response->end("<h1>\nHello Swoole.\n</h1>");
 });
@@ -145,7 +145,7 @@ Swoole领跑**动态语言第一**
 
 ```php
 <?php
-$serv = new Swoole\Server('0.0.0.0', 9501, SWOOLE_PROCESS);
+$serv = new Swoole\Server('127.0.0.1', 9501, SWOOLE_PROCESS);
 $serv->set(array(
     'worker_num' => 1,
     'max_wait_time' => 60,
@@ -154,9 +154,9 @@ $serv->set(array(
 $serv->on('receive', function (Swoole\Server $serv, $fd, $reactor_id, $data) {
 
     echo "[#" . $serv->worker_id . "]\tClient[$fd] receive data: $data\n";
-    
-    Swoole\Timer::tick(5000, function () {
-        echo 'tick';
+
+    Swoole\Timer::after(500, function () {
+        echo 'done';
     });
 });
 
@@ -169,12 +169,19 @@ $serv->start();
 
 为了支持异步重启特性，底层新增了一个[onWorkerExit](/server/events?id=onWorkerExit)事件，当旧的`Worker`即将退出时，会触发`onWorkerExit`事件，在此事件回调函数中，应用层可以尝试清理某些长连接`Socket`，直到[事件循环](/learn?id=什么是eventloop)中没有fd或者达到了[max_wait_time](/server/setting?id=max_wait_time)退出进程。
 
+将下列回调注册在 `$serv->start()` 之前，退出时清除周期性定时器，避免一直等待。
+
 ```php
-$serv->on('WorkerExit', function (Swoole\Server $serv, $worker_id) {
-    $redisState = $serv->redis->getState();
-    if ($redisState == Swoole\Redis::STATE_READY or $redisState == Swoole\Redis::STATE_SUBSCRIBE)
-    {
-        $serv->redis->close();
+$timerId = null;
+$serv->on('WorkerStart', function () use (&$timerId) {
+    $timerId = Swoole\Timer::tick(1000, function () {
+        echo "tick\n";
+    });
+});
+$serv->on('WorkerExit', function () use (&$timerId) {
+    if ($timerId !== null) {
+        Swoole\Timer::clear($timerId);
+        $timerId = null;
     }
 });
 ```
@@ -269,21 +276,19 @@ PHP Fatal error:  Uncaught Error: Call to undefined function go()
 
 示例：
 
+此处使用同步 Worker 演示每个进程单独创建连接。并发协程请使用[连接池](/coroutine/conn_pool)。
+
 ```php
-$server = new Swoole\Server('0.0.0.0', 9502);
-
-//必须在onWorkerStart回调中创建redis/mysql连接
-$server->on('workerstart', function($server, $id) {
+$server = new Swoole\Server('127.0.0.1', 9502);
+$server->set(['worker_num' => 1, 'enable_coroutine' => false]);
+$redis = null;
+$server->on('WorkerStart', function () use (&$redis) {
     $redis = new Redis();
-	$redis->connect('127.0.0.1', 6379);
-	$server->redis = $redis;
+    $redis->connect('127.0.0.1', 6379, 1.0);
 });
-
-$server->on('receive', function (Swoole\Server $server, $fd, $reactor_id, $data) {	
-	$value = $server->redis->get("key");
-	$server->send($fd, "Swoole: ".$value);
+$server->on('receive', function ($server, $fd, $reactorId, $data) use (&$redis) {
+    $server->send($fd, 'Swoole: ' . $redis->get('key'));
 });
-
 $server->start();
 ```
 

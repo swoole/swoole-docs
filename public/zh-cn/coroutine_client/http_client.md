@@ -8,6 +8,8 @@
 * `gzip`压缩格式支持需要依赖`zlib`库
 * 客户端仅实现核心的功能，实际项目建议使用 [Saber](https://github.com/swlib/saber)
 
+本页 HTTP 示例使用[本地 HTTP 服务器](/start/start_http_server)（`127.0.0.1:9501`）。测试 `upgrade()` 时请另外启动 [WebSocket 服务器](/start/start_ws_server)（端口 `9502`）。
+
 ## 属性
 
 ### errCode
@@ -43,7 +45,7 @@ use Swoole\Coroutine\Http\Client;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $cli = new Client('httpbin.org', 80);
+    $cli = new Client('127.0.0.1', 9501);
     $cli->get('/get');
     echo $cli->body;
     $cli->close();
@@ -92,7 +94,7 @@ use Swoole\Coroutine\Http\Client;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $client = new Client('127.0.0.1', 80);
+    $client = new Client('127.0.0.1', 9501);
     $client->setHeaders([
         'Host' => 'localhost',
         'User-Agent' => 'Chrome/49.0.2587.3',
@@ -133,6 +135,17 @@ $http->set(['timeout' => 3.0]);
 * 请求超时后底层会自动切断连接
 * 参考[客户端超时规则](/coroutine_client/init?id=超时规则)
 
+##### max_retries
+
+默认 `0`，表示不重试。负值会抛出异常，大于 `255` 的值按 `255` 处理。建立连接失败时，最多额外尝试 `max_retries` 次。
+
+* 非延迟模式收到 `502` 或 `503` 响应时可以重发请求。启用 [setDefer()](/coroutine_client/http_client?id=setdefer) 后不会根据响应状态自动重发。
+* 请求体是流时，重发前会回到发送开始时的偏移量。管道等不可定位的流不会重发。只为允许重复执行的操作开启重试。
+
+```php
+$http->set(['max_retries' => 2]);
+```
+
 ##### keep_alive
 
 设置`keep_alive`选项，启用或关闭HTTP长连接。
@@ -164,20 +177,19 @@ $http->set(['websocket_compression' => true]);
 ```
 
 ##### write_func
-> 需要`v5.1.0`或更高版本
 
-设置`write_func`回调函数，类似于 `CURL` 的 `WRITE_FUNCTION` 选项，可以用于处理流式响应内容，
-例如 `OpenAI ChatGPT` 的 `Event Stream` 输出内容。
-
-> 设置 `write_func` 之后，将无法使用 `getContent()` 方法获取响应内容，并且 `$client->body` 也将为空  
-> 在 `write_func` 回调函数中，可以使用 `$client->close()` 停止接收响应内容，并关闭连接
+`v5.1.0` 起可以通过回调逐块处理响应体。`$data` 是本次收到的字节，不保证对应一行或一个完整消息。设置回调后，客户端不再将响应体累积到 `$client->body`。
 
 ```php
-$cli = new Swoole\Coroutine\Http\Client('127.0.0.1', 80);
-$cli->set(['write_func' => function ($client, $data) {
-    var_dump($data);
-}]);
-$cli->get('/');
+<?php
+Swoole\Coroutine\run(function () {
+    $client = new Swoole\Coroutine\Http\Client('127.0.0.1', 9501);
+    $client->set(['write_func' => function ($client, string $data) {
+        echo $data;
+    }]);
+    $client->get('/');
+    $client->close();
+});
 ```
 
 ### setDefer()
@@ -375,11 +387,11 @@ use Swoole\Coroutine\Http\Client;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $cli = new Client('httpbin.org', 80);
+    $cli = new Client('127.0.0.1', 9501);
     $cli->setHeaders([
-        'Host' => 'httpbin.org'
+        'Host' => '127.0.0.1:9501'
     ]);
-    $cli->set(['timeout' => -1]);
+    $cli->set(['timeout' => 2.0]);
     $cli->addFile(__FILE__, 'file1', 'text/plain');
     $cli->post('/post', ['foo' => 'bar']);
     echo $cli->body;
@@ -426,12 +438,12 @@ use Swoole\Coroutine\Http\Client;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $client = new Client('httpbin.org', 80);
+    $client = new Client('127.0.0.1', 9501);
     $client->setHeaders([
-        'Host' => 'httpbin.org'
+        'Host' => '127.0.0.1:9501'
     ]);
-    $client->set(['timeout' => -1]);
-    $client->addData(Co::readFile(__FILE__), 'file1', 'text/plain');
+    $client->set(['timeout' => 2.0]);
+    $client->addData('hello', 'file1', 'text/plain');
     $client->post('/post', ['foo' => 'bar']);
     echo $client->body;
     $client->close();
@@ -460,7 +472,7 @@ use Swoole\Coroutine\Http\Client;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $client = new Client('127.0.0.1', 80);
+    $client = new Client('127.0.0.1', 9501);
     $client->setHeaders([
         'Host' => 'localhost',
         'User-Agent' => 'Chrome/49.0.2587.3',
@@ -510,8 +522,8 @@ use Swoole\Coroutine\Http\Client;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $client = new Client('127.0.0.1', 80);
-    $client->post('/post.php', array('a' => '123', 'b' => '456'));
+    $client = new Client('127.0.0.1', 9501);
+    $client->post('/upload', ['a' => '123', 'b' => '456']);
     echo $client->body;
     $client->close();
 });
@@ -541,19 +553,25 @@ Swoole\Coroutine\Http\Client->upgrade(string $path): bool
   * **示例**
 
 ```php
-use Swoole\Coroutine;
+<?php
 use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
 
-run(function () {
-    $client = new Client('127.0.0.1', 9501);
-    $ret = $client->upgrade('/');
-    if ($ret) {
-        while(true) {
-            $client->push('hello');
-            var_dump($client->recv());
-            Coroutine::sleep(0.1);
+Swoole\Coroutine\run(function () {
+    $client = new Client('127.0.0.1', 9502);
+    try {
+        if (!$client->upgrade('/')) {
+            throw new RuntimeException('Handshake failed');
         }
+        $welcome = $client->recv(2.0);
+        if (!$welcome || !$client->push('hello')) {
+            return;
+        }
+        $reply = $client->recv(2.0);
+        if ($reply) {
+            echo $reply->data, PHP_EOL;
+        }
+    } finally {
+        $client->close();
     }
 });
 ```
@@ -643,20 +661,21 @@ Swoole\Coroutine\Http\Client->download(string $path, string $file, int $offset =
   * **示例**
 
 ```php
-use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
-
-run(function () {
-    $host = 'cdn.jsdelivr.net';
-    $client = new Client($host, 443, true);
-    $client->set(['timeout' => -1]);
-    $client->setHeaders([
-        'Host' => $host,
-        'User-Agent' => 'Chrome/49.0.2587.3',
-        'Accept' => '*',
-        'Accept-Encoding' => 'gzip'
-    ]);
-    $client->download('/gh/swoole/swoole-src/mascot.png', __DIR__ . '/logo.png');
+<?php
+Swoole\Coroutine\run(function () {
+    $client = new Swoole\Coroutine\Http\Client('127.0.0.1', 9501);
+    $path = tempnam(sys_get_temp_dir(), 'download-');
+    if ($path === false) {
+        throw new RuntimeException('tempnam failed');
+    }
+    try {
+        if ($client->download('/', $path) && $client->statusCode === 200) {
+            echo file_get_contents($path);
+        }
+    } finally {
+        $client->close();
+        unlink($path);
+    }
 });
 ```
 
@@ -738,10 +757,10 @@ use Swoole\Coroutine\Http\Client;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $httpClient = new Client('httpbin.org', 80);
+    $httpClient = new Client('127.0.0.1', 9501);
     $httpClient->setMethod('POST');
     $httpClient->setData('swoole');
-    $status = $httpClient->execute('/post');
+    $status = $httpClient->execute('/upload');
     var_dump($status);
     var_dump($httpClient->getBody());
 });

@@ -117,10 +117,13 @@ defer(callable $function); // 短名API
   * **示例**
 
 ```php
-go(function () {
-    defer(function () use ($db) {
-        $db->close();
+Swoole\Coroutine\run(function () {
+    $fp = fopen('php://temp', 'w+');
+    Swoole\Coroutine::defer(function () use ($fp) {
+        fclose($fp);
+        echo "closed\n";
     });
+    fwrite($fp, "hello\n");
 });
 ```
 
@@ -269,73 +272,22 @@ Swoole\Coroutine::getContext(int $cid = 0): Swoole\Coroutine\Context|null
 
   * **示例**
 
+使用数组下标读写当前协程的上下文。子协程有独立的上下文，因此依次输出 `child`、`parent`。
+
 ```php
-function func(callable $fn, ...$args)
-{
-    go(function () use ($fn, $args) {
-        $fn(...$args);
-        echo 'Coroutine#' . Co::getCid() . ' exit' . PHP_EOL;
+<?php
+use Swoole\Coroutine;
+
+Coroutine\run(function () {
+    $parent = Coroutine::getContext();
+    $parent['name'] = 'parent';
+    Coroutine::create(function () {
+        $child = Coroutine::getContext();
+        $child['name'] = 'child';
+        echo $child['name'], PHP_EOL;
     });
-}
-
-/**
-* Compatibility for lower version
-* @param object|Resource $object
-* @return int
-*/
-function php_object_id($object)
-{
-    static $id = 0;
-    static $map = [];
-    $hash = spl_object_hash($object);
-    return $map[$hash] ?? ($map[$hash] = ++$id);
-}
-
-class Resource
-{
-    public function __construct()
-    {
-        echo __CLASS__ . '#' . php_object_id((object)$this) . ' constructed' . PHP_EOL;
-    }
-
-    public function __destruct()
-    {
-        echo __CLASS__ . '#' . php_object_id((object)$this) . ' destructed' . PHP_EOL;
-    }
-}
-
-$context = new Co\Context();
-assert($context instanceof ArrayObject);
-assert(Co::getContext() === null);
-func(function () {
-    $context = Co::getContext();
-    assert($context instanceof Co\Context);
-    $context['resource1'] = new Resource;
-    $context->resource2 = new Resource;
-    func(function () {
-        Co::getContext()['resource3'] = new Resource;
-        Co::yield();
-        Co::getContext()['resource3']->resource4 = new Resource;
-        Co::getContext()->resource5 = new Resource;
-    });
+    echo $parent['name'], PHP_EOL;
 });
-Co::resume(2);
-
-Swoole\Event::wait();
-
-// --EXPECT--
-// Resource#1 constructed
-// Resource#2 constructed
-// Resource#3 constructed
-// Coroutine#1 exit
-// Resource#2 destructed
-// Resource#1 destructed
-// Resource#4 constructed
-// Resource#5 constructed
-// Coroutine#2 exit
-// Resource#5 destructed
-// Resource#3 destructed
-// Resource#4 destructed
 ```
 
 ### yield()
@@ -508,31 +460,15 @@ Swoole\Coroutine::getBackTrace(int $cid = 0, int $options = DEBUG_BACKTRACE_PROV
   * **示例**
 
 ```php
-function test1() {
-    test2();
-}
-
-function test2() {
-    while(true) {
-        Co::sleep(10);
-        echo __FUNCTION__." \n";
+Swoole\Coroutine\run(function () {
+    $cid = Swoole\Coroutine::create(function () {
+        Swoole\Coroutine::sleep(0.1);
+    });
+    $trace = Swoole\Coroutine::getBackTrace($cid);
+    if ($trace !== false) {
+        print_r(array_column($trace, 'function'));
     }
-}
-\Co\run(function () {
-    $cid = go(function () {
-        test1();
-    });
-
-    go(function () use ($cid) {
-        while(true) {
-            echo "BackTrace[$cid]:\n-----------------------------------------------\n";
-            //返回数组，需要自行格式化输出
-            var_dump(Co::getBackTrace($cid))."\n";
-            Co::sleep(3);
-        }
-    });
 });
-Swoole\Event::wait();
 ```
 
 ### printBackTrace()
@@ -547,23 +483,11 @@ Swoole\Coroutine::printBackTrace(int $cid = 0, int $options = 0, int $limit = 0)
 
 ### getElapsed()
 
-获取协程运行的时间以便于分析统计或找出僵尸协程
-
-!> Swoole版本 >= `v4.5.0` 可用
-
 ```php
 Swoole\Coroutine::getElapsed(int $cid = 0): int
 ```
-* **参数**
 
-    * **`int $cid`**
-      * **功能**：可选参数，协程的 `CID`
-      * **默认值**：当前协程 `CID`
-      * **其它值**：无
-
-* **返回值**
-
-    * 协程已运行的时间浮点数, 毫秒级精度
+返回协程自创建以来经过的毫秒数，包含挂起等待时间。`$cid` 为 `0` 时表示当前协程，找不到对应协程时返回 `-1`。只统计执行时间可用 [getExecuteTime()](/coroutine/coroutine?id=getexecutetime)，注意它的单位为微秒。
 
 ### cancel()
 
@@ -636,29 +560,22 @@ Swoole\Coroutine::isCanceled(): bool
 
 #### 示例
 
+第二次写入等待空位时被取消，依次输出 `false`、`true`、`true`。
+
 ```php
+<?php
 use Swoole\Coroutine;
-use Swoole\Coroutine\System;
-use function Swoole\Coroutine\run;
-use function Swoole\Coroutine\go;
 
-run(function () {
-    $chan = new Coroutine\Channel(1);
+Coroutine\run(function () {
+    $channel = new Coroutine\Channel(1);
+    $channel->push('first');
     $cid = Coroutine::getCid();
-    go(function () use ($cid) {
-        System::sleep(0.002);
-        assert(Coroutine::cancel($cid) === true);
+    Coroutine::create(function () use ($cid) {
+        Coroutine::sleep(0.01);
+        Coroutine::cancel($cid);
     });
-
-    assert($chan->push("hello world [1]", 100) === true);
-    assert(Coroutine::isCanceled() === false);
-    assert($chan->errCode === SWOOLE_CHANNEL_OK);
-
-    assert($chan->push("hello world [2]", 100) === false);
-    assert(Coroutine::isCanceled() === true);
-    assert($chan->errCode === SWOOLE_CHANNEL_CANCELED);
-
-    echo "Done\n";
+    $ok = $channel->push('second', 1.0);
+    var_dump($ok, Coroutine::isCanceled(), $channel->errCode === SWOOLE_CHANNEL_CANCELED);
 });
 ```
 
@@ -838,4 +755,26 @@ Coroutine\run(function () {
 
 ```php
 Swoole\Coroutine\deadlock_check();
+```
+
+### getExecuteTime()
+
+```php
+Swoole\Coroutine::getExecuteTime(): int
+```
+
+需要在编译时启用 `--enable-swoole-coro-time`。返回当前协程的累计执行时间，单位为微秒。协程挂起等待的时间不计入其中。在协程外返回 `-1`。用 [getElapsed()](/coroutine/coroutine?id=getelapsed) 查看包含等待时间的存活时长。
+
+```php
+<?php
+use Swoole\Coroutine;
+
+if (!method_exists(Coroutine::class, 'getExecuteTime')) {
+    exit("Build with --enable-swoole-coro-time\n");
+}
+Coroutine\run(function () {
+    $start = Coroutine::getExecuteTime();
+    Coroutine::sleep(0.05);
+    echo Coroutine::getExecuteTime() - $start, " us\n";
+});
 ```

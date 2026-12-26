@@ -1,93 +1,49 @@
-# MQTT (Internet of Things) Server
+# MQTT server
 
-By setting the [open_mqtt_protocol](/server/setting?id=open_mqtt_protocol) option, the `MQTT` packet header will be parsed when enabled, and the `onReceive` event of the Worker process will return a complete `MQTT` data packet each time.
+With [open_mqtt_protocol](/server/setting?id=open_mqtt_protocol) enabled, Swoole delivers a complete MQTT packet, including its fixed header, to [onReceive](/server/events?id=onreceive). The Remaining Length field takes one to four bytes, so the variable header can start at different offsets.
 
-Swoole can be used as an MQTT server or client to implement a complete Internet of Things (IOT) solution.
+This local MQTT 3.1.1 example acknowledges CONNECT and reads QoS 0 PUBLISH packets. It omits full connection validation, authentication, subscriptions and session management.
 
-> For complete MQTT protocol parsing and coroutine client, you can use [simps/mqtt](https://github.com/simps/mqtt)
+## Program code
 
-## Program Code
-
-Please write the following code into mqttServer.php
+Save as `mqttServer.php` and run `php mqttServer.php`.
 
 ```php
-function decodeValue($data)
-{
-    return 256 * ord($data[0]) + ord($data[1]);
-}
-
-function decodeString($data)
-{
-    $length = decodeValue($data);
-    return substr($data, 2, $length);
-}
-
-function mqttGetHeader($data)
-{
-    $byte = ord($data[0]);
-
-    $header['type'] = ($byte & 0xF0) >> 4;
-    $header['dup'] = ($byte & 0x08) >> 3;
-    $header['qos'] = ($byte & 0x06) >> 1;
-    $header['retain'] = $byte & 0x01;
-
-    return $header;
-}
-
-function eventConnect($header, $data)
-{
-    $connect_info['protocol_name'] = decodeString($data);
-    $offset = strlen($connect_info['protocol_name']) + 2;
-
-    $connect_info['version'] = ord(substr($data, $offset, 1));
-    $offset += 1;
-
-    $byte = ord($data[$offset]);
-    $connect_info['willRetain'] = ($byte & 0x20 == 0x20);
-    $connect_info['willQos'] = ($byte & 0x18 >> 3);
-    $connect_info['willFlag'] = ($byte & 0x04 == 0x04);
-    $connect_info['cleanStart'] = ($byte & 0x02 == 0x02);
-    $offset += 1;
-
-    $connect_info['keepalive'] = decodeValue(substr($data, $offset, 2));
-    $offset += 2;
-    $connect_info['clientId'] = decodeString(substr($data, $offset));
-    return $connect_info;
-}
-
+<?php
 $server = new Swoole\Server('127.0.0.1', 9501, SWOOLE_BASE);
+$server->set(['open_mqtt_protocol' => true, 'worker_num' => 1]);
+$server->on('receive', function ($server, $fd, $reactorId, $packet) {
+    $header = ord($packet[0]);
+    $offset = 1;
+    do {
+        if ($offset > 4 || !isset($packet[$offset])) {
+            $server->close($fd);
+            return;
+        }
+        $byte = ord($packet[$offset++]);
+    } while ($byte & 0x80);
 
-$server->set([
-    'open_mqtt_protocol' => true, // Enable MQTT protocol
-    'worker_num' => 1,
-]);
-
-$server->on('Connect', function ($server, $fd) {
-    echo "Client:Connect.\n";
-});
-
-$server->on('Receive', function ($server, $fd, $reactor_id, $data) {
-    $header = mqttGetHeader($data);
-    var_dump($header);
-
-    if ($header['type'] == 1) {
-        $resp = chr(32) . chr(2) . chr(0) . chr(0);
-        eventConnect($header, substr($data, 2));
-        $server->send($fd, $resp);
-    } elseif ($header['type'] == 3) {
-        $offset = 2;
-        $topic = decodeString(substr($data, $offset));
-        $offset += strlen($topic) + 2;
-        $msg = substr($data, $offset);
-        echo "client msg: {$topic}\n----------\n{$msg}\n";
-        //file_put_contents(__DIR__.'/data.log', $data);
+    $body = substr($packet, $offset);
+    if ($header === 0x10 && str_starts_with($body, "\x00\x04MQTT\x04")) {
+        $server->send($fd, "\x20\x02\x00\x00");
+    } elseif (($header & 0xfe) === 0x30 && strlen($body) >= 2) {
+        $size = unpack('n', $body)[1];
+        if ($size === 0 || strlen($body) < 2 + $size) {
+            $server->close($fd);
+            return;
+        }
+        $topic = substr($body, 2, $size);
+        $payload = substr($body, 2 + $size);
+        echo $topic, ' ', $payload, PHP_EOL;
+    } else {
+        $server->close($fd);
     }
-    echo "received length=" . strlen($data) . "\n";
 });
-
-$server->on('Close', function ($server, $fd) {
-    echo "Client: Close.\n";
-});
-
 $server->start();
+```
+
+If the Mosquitto client is installed, publish a message in a second terminal. The server prints `demo hello`.
+
+```shell
+mosquitto_pub -h 127.0.0.1 -p 9501 -V mqttv311 -q 0 -t demo -m hello
 ```

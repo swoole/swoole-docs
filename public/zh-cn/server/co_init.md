@@ -6,31 +6,28 @@
 
 - 不需要设置事件回调函数。建立连接、接收数据、发送数据、关闭连接都是顺序的，没有 [异步风格](/server/init) 的并发问题，例如：
 
+下面的反例需要 `phpredis` 和本地 Redis。连接后立即发送数据，可能读到 `false`。在同一连接上等待一秒再发送，可以读到 `connected`。每次启动使用独立的键前缀，避免上次运行留下的值干扰结果。
+
 ```php
-$serv = new Swoole\Server("127.0.0.1", 9501);
+<?php
+$server = new Swoole\Server('127.0.0.1', 9501);
+$server->set(['worker_num' => 1, 'hook_flags' => SWOOLE_HOOK_TCP]);
+$prefix = 'demo:' . bin2hex(random_bytes(8)) . ':';
 
-//监听连接进入事件
-$serv->on('Connect', function ($serv, $fd) {
+$server->on('connect', function ($server, $fd) use ($prefix) {
     $redis = new Redis();
-    $redis->connect("127.0.0.1",6379);//此处OnConnect的协程会挂起
-    Co::sleep(5);//此处sleep模拟connect比较慢的情况
-    $redis->set($fd,"fd $fd connected");
+    $redis->connect('127.0.0.1', 6379, 1.0);
+    Swoole\Coroutine::sleep(0.2);
+    $redis->setex($prefix . $fd, 30, 'connected');
+    $redis->close();
 });
-
-//监听数据接收事件
-$serv->on('Receive', function ($serv, $fd, $reactor_id, $data) {
+$server->on('receive', function ($server, $fd, $reactorId, $data) use ($prefix) {
     $redis = new Redis();
-    $redis->connect("127.0.0.1",6379);//此处onReceive的协程会挂起
-    var_dump($redis->get($fd));//有可能onReceive的协程的redis连接先建立好了，上面的set还没有执行，此处get会是false，产生逻辑错误
+    $redis->connect('127.0.0.1', 6379, 1.0);
+    var_dump($redis->get($prefix . $fd));
+    $redis->close();
 });
-
-//监听连接关闭事件
-$serv->on('Close', function ($serv, $fd) {
-    echo "Client: Close.\n";
-});
-
-//启动服务器
-$serv->start();
+$server->start();
 ```
 
 上述`异步风格`的服务器，无法保证事件的顺序，即无法保证`onConnect`执行结束后才进入`onReceive`，因为在开启协程化后，`onConnect`和`onReceive`回调都会自动创建协程，遇到IO会产生[协程调度](/coroutine?id=协程调度)，异步风格的无法保证调度顺序，而协程风格的服务端没有这个问题。  

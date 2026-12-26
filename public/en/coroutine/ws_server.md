@@ -89,6 +89,7 @@ run(function () {
                 $ws->close();
                 break;
             } else if ($frame === false) {
+                unset($wsObjects[$objectId]);
                 echo 'errorCode: ' . swoole_last_error() . "\n";
                 $ws->close();
                 break;

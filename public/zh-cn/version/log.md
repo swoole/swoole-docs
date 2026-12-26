@@ -6,8 +6,12 @@
 
 [2026-12-25](https://github.com/swoole/swoole-src/releases/tag/v6.3.3)
 
-* 协程和异步 HTTP 服务器共用静态文件处理逻辑。`static_handler_locations` 按路径边界匹配
+* [Swoole\Http\Server](/http_server?id=enable_static_handler) 的 `static_handler_locations` 按路径边界匹配。`6.3.3` 尚未在协程 HTTP 服务器中启用静态文件处理。
 * 修复重复 `Accept-Encoding` 的协商、压缩级别处理以及协程 HTTP 客户端访问带方括号的 IPv6 地址时的问题
+* [协程 HTTP 客户端](/coroutine_client/http_client)在没有有效 Cookie 时省略 `Cookie` 头，生成 IPv6 请求地址时补全方括号
+* [Socket::import()](/coroutine_client/socket?id=import) 导入 PHP 流时复制文件描述符。关闭原流后，导入的 Socket 仍可使用
+* 修复协程等待套接字事件时的取消处理，类自动加载期间暂停抢占式调度
+* [SSH2](/ssh2) 修正标准输出或错误输出尚未读完时的 EOF 和退出状态处理。中途放弃 SFTP 请求后应重新连接
 
 ## v6.3.2
 

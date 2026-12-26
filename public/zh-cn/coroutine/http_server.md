@@ -55,7 +55,7 @@ Swoole\Coroutine\Http\Server->set(array $settings): bool
 
 ### handle()
 
-?> `v6.3.3` 起可参考 [Http\Server 的静态文件配置](/http_server?id=enable_static_handler)。通过 `set()` 设置 `document_root` 和 `enable_static_handler` 后，内置处理器响应匹配的 GET、HEAD 请求。
+!> `v6.3.3` 的 `Swoole\Coroutine\Http\Server` 不支持内置静态文件处理。配置 `enable_static_handler`、`document_root` 或 `url_rewrite_rules` 后，请求仍交给 `handle()` 回调。需要内置静态文件服务时，请使用 [Swoole\Http\Server](/http_server?id=enable_static_handler)。
 
 
 注册回调函数以处理参数`$pattern`所指示路径下的HTTP请求。

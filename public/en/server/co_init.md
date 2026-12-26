@@ -6,31 +6,28 @@ The difference between `Swoole\Coroutine\Server` and the [asynchronous style](/s
 
 - No need to set event callback functions. Establishing connections, receiving data, sending data, and closing connections all happen sequentially without the concurrency issues of [asynchronous style](/server/init), for example:
 
+This counterexample requires `phpredis` and a local Redis instance. Send data immediately after connecting and the lookup may return `false`. Wait a second and send again on the same connection to read `connected`. A fresh key prefix isolates each run.
+
 ```php
-$serv = new Swoole\Server("127.0.0.1", 9501);
+<?php
+$server = new Swoole\Server('127.0.0.1', 9501);
+$server->set(['worker_num' => 1, 'hook_flags' => SWOOLE_HOOK_TCP]);
+$prefix = 'demo:' . bin2hex(random_bytes(8)) . ':';
 
-// Listen for connection events
-$serv->on('Connect', function ($serv, $fd) {
+$server->on('connect', function ($server, $fd) use ($prefix) {
     $redis = new Redis();
-    $redis->connect("127.0.0.1",6379); // The Coroutine of OnConnect will suspend here
-    Co::sleep(5); // Simulating a slow connect situation
-    $redis->set($fd, "fd $fd connected");
+    $redis->connect('127.0.0.1', 6379, 1.0);
+    Swoole\Coroutine::sleep(0.2);
+    $redis->setex($prefix . $fd, 30, 'connected');
+    $redis->close();
 });
-
-// Listen for data receive events
-$serv->on('Receive', function ($serv, $fd, $reactor_id, $data) {
+$server->on('receive', function ($server, $fd, $reactorId, $data) use ($prefix) {
     $redis = new Redis();
-    $redis->connect("127.0.0.1",6379); // The Coroutine of OnReceive will suspend here
-    var_dump($redis->get($fd)); // It is possible that the Redis connection of the OnReceive coroutine is established before the set above is executed, resulting in a logical error
+    $redis->connect('127.0.0.1', 6379, 1.0);
+    var_dump($redis->get($prefix . $fd));
+    $redis->close();
 });
-
-// Listen for connection close events
-$serv->on('Close', function ($serv, $fd) {
-    echo "Client: Close.\n";
-});
-
-// Start the server
-$serv->start();
+$server->start();
 ```
 
 In the asynchronous style server above, it cannot guarantee the order of events, meaning it cannot ensure that `onConnect` is executed before entering `onReceive`. This is because after enabling coroutine, both `onConnect` and `onReceive` callbacks will automatically create coroutines, leading to coroutine scheduling when encountering IO operations, causing an issue with the scheduling order, which is not a problem in the coroutine style server.

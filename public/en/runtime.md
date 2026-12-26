@@ -2,20 +2,8 @@
 
 !> Since `v6.3.0`, the active coroutine runtime also disables `pcntl_signal()`, `pcntl_sigprocmask()`, `pcntl_alarm()`, `pcntl_waitid()` and `pcntl_forkx()`. Use [Process::signal()](/process/process?id=signal) for callbacks, [Timer](/timer) for timers and [Coroutine\System](/coroutine/system) to wait for children.
 
+Runtime hooks let supported PHP functions suspend a coroutine during I/O so other coroutines can run. Select the hooks before starting a [coroutine scheduler](/coroutine/scheduler) or [server](/server/setting?id=hook_flags). Enabling hooks does not create a coroutine for ordinary PHP code.
 
-Compared to `Swoole 1.x`, `Swoole 4+` introduces the coroutine feature, making all business logic synchronous while the underlying I/O operations are asynchronous. This ensures concurrency while avoiding the scattered code logic and code maintenance challenges that traditional asynchronous callbacks bring. To achieve this effect, all `IO` requests must be [asynchronous IO](/learn?id=synchronous-ioasynchronous-io). In the `Swoole 1.x` era, clients such as `MySQL` and `Redis` provided asynchronous IO, but they used asynchronous callback programming instead of coroutine programming. Therefore, in the `Swoole 4` era, these clients were removed.
-
-To address the lack of coroutine support for these clients, the Swoole development team did a lot of work:
-
-- Initially, a coroutine client was created for each type of client, as detailed in [Coroutine Client](/coroutine_client/init). However, this approach had three issues:
-
-  * Complex implementation: Each client's specific protocol is complex, making it challenging to support all scenarios perfectly.
-  * Users needed to make significant code changes. For example, if the original `MySQL` queries were using PHP's native `PDO`, now they needed to use the methods of [Swoole\Coroutine\MySQL](/coroutine_client/mysql).
-  * It was difficult to cover all operations; functions like `proc_open()` and `sleep()` could block and turn the program into a synchronous, blocking one.
-
-- To tackle the above problems, the Swoole development team changed their implementation approach and adopted the `Hook` method to turn PHP native functions into coroutine clients. With just one line of code, synchronous IO code could be transformed into [asynchronous IO](/learn?id=synchronous-ioasynchronous-io) that can be scheduled using coroutines – a concept known as `One-Click Coroutine`.
-
-!> This feature became stable starting from version `v4.3`. As the number of functions that can be made coroutine-aware continues to grow, some coroutine clients previously created may no longer be recommended. For more details, refer to the [Coroutine Client](/coroutine_client/init). For example, in `v4.3+`, file operations (`file_get_contents`, `fread`, etc.) were made coroutine-friendly. If you are using version `v4.3+`, you can directly use coroutine operations instead of using Swoole's provided [coroutine file operations](/coroutine/system).
 ## Function Prototype
 
 ```php
@@ -35,7 +23,7 @@ Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_TCP | SWOOLE_HOOK_SLEEP]);
 The options supported by `flags` are:
 ### SWOOLE_HOOK_ALL
 
-Enable the hooks supported by this build. Native cURL hooks require the corresponding build option. To exclude a hook, clear its bit.
+The default mask excludes `SWOOLE_HOOK_MONGODB`. It selects `SWOOLE_HOOK_NATIVE_CURL` when compiled with native cURL support and `SWOOLE_HOOK_CURL` otherwise. To exclude one flag, clear its bit.
 
 ```php
 Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL & ~SWOOLE_HOOK_SLEEP);
@@ -43,40 +31,48 @@ Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL & ~SWOOLE_HOOK_SLEEP);
 
 ### SWOOLE_HOOK_TCP
 
-Supported since `v4.1`, the TCP Socket type stream, including the most common ones like `Redis`, `PDO`, `Mysqli`, and operations on TCP connections using PHP's [streams](https://www.php.net/streams) series functions can all be `Hooked`. Example:
+This flag allows TCP operations on PHP streams to yield inside coroutines. Both examples require `phpredis` and a local Redis instance listening on `127.0.0.1:6379`. Run `SET key hello` in Redis before testing.
 
 ```php
-Co::set(['hook_flags' => SWOOLE_HOOK_TCP]);
+<?php
+use Swoole\Coroutine;
 
-Co\run(function() {
-    for ($c = 100; $c--;) {
-        go(function () {//creating 100 coroutines
+Coroutine::set(['hook_flags' => SWOOLE_HOOK_TCP]);
+Coroutine\run(function () {
+    for ($i = 0; $i < 2; $i++) {
+        Coroutine::create(function () {
             $redis = new Redis();
-            $redis->connect('127.0.0.1', 6379);//at this point coroutine scheduling occurs, CPU switches to the next coroutine, does not block the process
-            $redis->get('key');//at this point coroutine scheduling occurs, CPU switches to the next coroutine, does not block the process
+            $redis->connect('127.0.0.1', 6379, 1.0);
+            echo $redis->get('key'), PHP_EOL;
+            $redis->close();
         });
     }
 });
 ```
 
-The above code uses the native `Redis` class, but it has actually become `asynchronous IO`. `Co\run()` creates a [coroutine container](/coroutine/scheduler), and `go()` creates a coroutine. These two operations are automatically performed in the [Swoole\Server class family](/server/init) provided by Swoole, and do not need to be done manually, refer to [enable_coroutine](/server/setting?id=enable_coroutine).
-
-In other words, traditional `PHP` programmers can write high-concurrency, high-performance programs using the most familiar logic code, as shown below:
+With `enable_coroutine` enabled on the [HTTP server](/http_server), each request callback runs in its own coroutine. Here each request opens a separate Redis connection. Visit `http://127.0.0.1:9501/` to receive `hello`.
 
 ```php
-Co::set(['hook_flags' => SWOOLE_HOOK_TCP]);
-
-$http = new Swoole\Http\Server("0.0.0.0", 9501);
-$http->set(['enable_coroutine' => true]);
-
+<?php
+$http = new Swoole\Http\Server('127.0.0.1', 9501);
+$http->set([
+    'worker_num' => 1,
+    'enable_coroutine' => true,
+    'hook_flags' => SWOOLE_HOOK_TCP,
+]);
 $http->on('request', function ($request, $response) {
-      $redis = new Redis();
-      $redis->connect('127.0.0.1', 6379);//at this point coroutine scheduling occurs, CPU switches to the next coroutine (next request), does not block the process
-      $redis->get('key');//at this point coroutine scheduling occurs, CPU switches to the next coroutine (next request), does not block the process
+    $redis = new Redis();
+    $redis->connect('127.0.0.1', 6379, 1.0);
+    try {
+        $value = $redis->get('key');
+        $response->end($value === false ? 'missing' : $value);
+    } finally {
+        $redis->close();
+    }
 });
-
 $http->start();
 ```
+
 ### SWOOLE_HOOK_UNIX
 
 Supported since `v4.2`. Example of stream for `Unix Stream Socket` type:
@@ -108,7 +104,7 @@ Co::set(['hook_flags' => SWOOLE_HOOK_UDP]);
 
 Co\run(function () {
     $socket = stream_socket_server(
-        'udp://0.0.0.0:6666',
+        'udp://127.0.0.1:6666',
         $errno,
         $errstr,
         STREAM_SERVER_BIND
@@ -147,33 +143,23 @@ Co\run(function () {
 
 Support since `v4.2`. Example of stream with SSL Socket type:
 
-```php
-Co::set(['hook_flags' => SWOOLE_HOOK_SSL]);
+This example connects to a local TLS service on port `9443`. Use a certificate valid for `localhost` and save the issuing CA certificate as `ca.pem` beside the script.
 
-Co\run(function () {
-    $host = 'host.domain.tld';
-    $port = 1234;
-    $timeout = 10;
-    $cert = '/path/to/your/certchain/certchain.pem';
-    $context = stream_context_create(
-        array(
-            'ssl' => array(
-                'local_cert' => $cert,
-            )
-        )
-    );
-    if ($fp = stream_socket_client(
-        'ssl://' . $host . ':' . $port,
-        $errno,
-        $errstr,
-        30,
-        STREAM_CLIENT_CONNECT,
-        $context
-    )) {
-        echo "connected\n";
-    } else {
-        echo "ERROR: $errno - $errstr \n";
+```php
+<?php
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_SSL]);
+Swoole\Coroutine\run(function () {
+    $context = stream_context_create(['ssl' => [
+        'cafile' => __DIR__ . '/ca.pem',
+        'peer_name' => 'localhost',
+    ]]);
+    $fp = stream_socket_client('ssl://127.0.0.1:9443', $errno, $errstr, 2,
+        STREAM_CLIENT_CONNECT, $context);
+    if (!$fp) {
+        throw new RuntimeException($errstr, $errno);
     }
+    echo "connected\n";
+    fclose($fp);
 });
 ```
 ### SWOOLE_HOOK_TLS
@@ -207,95 +193,119 @@ Co\run(function () {
 ```
 ### SWOOLE_HOOK_FILE
 
-Supported since `v4.3`.
-
-* **Coroutine handling for file operations, functions supported include:**
-
-    * `fopen`
-    * `fread`/`fgets`
-    * `fwrite`/`fputs`
-    * `file_get_contents`, `file_put_contents`
-    * `unlink`
-    * `mkdir`
-    * `rmdir`
-
-Example:
+Allows local file operations such as `fopen()`, `fread()`, `fwrite()`, `file_get_contents()` and `file_put_contents()` to yield in a coroutine. This example reads its own source.
 
 ```php
-Co::set(['hook_flags' => SWOOLE_HOOK_FILE]);
-
-Co\run(function () {
-    $fp = fopen("test.log", "a+");
-    fwrite($fp, str_repeat('A', 2048));
-    fwrite($fp, str_repeat('B', 2048));
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_FILE]);
+Swoole\Coroutine\run(function () {
+    var_dump(file_get_contents(__FILE__) !== false);
 });
 ```
-### SWOOLE_HOOK_STREAM_FUNCTION
 
-Introduced since version `v4.4`. `Hook` for `stream_select()`, example:
+Autoloading and `include` can also trigger file I/O. To keep file operations synchronous, exclude this flag before starting coroutines.
 
 ```php
-Co::set(['hook_flags' => SWOOLE_HOOK_STREAM_FUNCTION]);
+Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL & ~SWOOLE_HOOK_FILE);
+```
 
-Co\run(function () {
-    $fp1 = stream_socket_client("tcp://www.baidu.com:80", $errno, $errstr, 30);
-    $fp2 = stream_socket_client("tcp://www.qq.com:80", $errno, $errstr, 30);
-    if (!$fp1) {
-        echo "$errstr ($errno) \n";
-    } else {
-        fwrite($fp1, "GET / HTTP/1.0\r\nHost: www.baidu.com\r\nUser-Agent: curl/7.58.0\r\nAccept: */*\r\n\r\n");
-        $r_array = [$fp1, $fp2];
-        $w_array = $e_array = null;
-        $n = stream_select($r_array, $w_array, $e_array, 10);
-        $html = '';
-        while (!feof($fp1)) {
-            $html .= fgets($fp1, 1024);
-        }
-        fclose($fp1);
+To use asynchronous I/O only for selected files, use the `async.file://` stream wrapper with an absolute path.
+
+```php
+Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL & ~SWOOLE_HOOK_FILE);
+Swoole\Coroutine\run(function () {
+    $fp = fopen('async.file://' . __FILE__, 'r');
+    if ($fp !== false) {
+        echo fread($fp, 5), PHP_EOL;
+        fclose($fp);
     }
 });
 ```
-### SWOOLE_HOOK_BLOCKING_FUNCTION
 
-Support started from `v4.4`. The `blocking function` here includes: `gethostbyname`, `exec`, `shell_exec`, for example:
+#### flock()
+
+`SWOOLE_HOOK_STDIO` controls `flock()`. Locking can still yield when `SWOOLE_HOOK_FILE` is disabled.
 
 ```php
-Co::set(['hook_flags' => SWOOLE_HOOK_BLOCKING_FUNCTION]);
-
-Co\run(function () {
-    echo shell_exec('ls');
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_STDIO]);
+Swoole\Coroutine\run(function () {
+    $fp = tmpfile();
+    if ($fp !== false) {
+        if (flock($fp, LOCK_EX)) {
+            fwrite($fp, "hello\n");
+            fflush($fp);
+            flock($fp, LOCK_UN);
+            echo "written\n";
+        }
+        fclose($fp);
+    }
 });
 ```
+
+To disable both file and standard I/O hooks, use the following flags.
+
+```php
+Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL & ~SWOOLE_HOOK_FILE & ~SWOOLE_HOOK_STDIO);
+```
+
+### SWOOLE_HOOK_STREAM_FUNCTION
+
+Enables coroutine support for `stream_select()`. It returns the number of ready streams, `0` on timeout or `false` on error.
+
+```php
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_STREAM_FUNCTION]);
+Swoole\Coroutine\run(function () {
+    [$reader, $writer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+    fwrite($writer, "hello\n");
+    $read = [$reader];
+    $write = $except = null;
+    if (stream_select($read, $write, $except, 1) === 1) {
+        echo fread($read[0], 8192);
+    }
+    fclose($reader);
+    fclose($writer);
+});
+```
+
+### SWOOLE_HOOK_NET_FUNCTION
+
+In `6.3.3` this flag covers networking functions including `gethostbyname()`, `gethostbynamel()`, `gethostbyaddr()`, `dns_get_record()`, `checkdnsrr()` and `getmxrr()`. The old `SWOOLE_HOOK_BLOCKING_FUNCTION` constant is undefined in this version. Use [System::exec()](/coroutine/system?id=exec) or [proc_open()](/coroutine/proc_open) to run external commands.
+
+```php
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_NET_FUNCTION]);
+Swoole\Coroutine\run(function () {
+    echo gethostbyname('localhost'), PHP_EOL;
+});
+```
+
 ### SWOOLE_HOOK_PROC
 
 Supported since `v4.4`. Coroutine `proc*` functions, including: `proc_open`, `proc_close`, `proc_get_status`, `proc_terminate`.
 
 Example:
 
+Close the input pipe to signal EOF to the child, then read its output to the end. Expect `HELLO` followed by `exit 0`.
+
 ```php
-Co::set(['hook_flags' => SWOOLE_HOOK_PROC]);
-
-Co\run(function () {
-    $descriptorspec = array(
-        0 => array("pipe", "r"),  // stdin, child process reads from it
-        1 => array("pipe", "w"),  // stdout, child process writes to it
-    );
-    $process = proc_open('php', $descriptorspec, $pipes);
-    if (is_resource($process)) {
-        fwrite($pipes[0], '<?php echo "I am process\n" ?>');
-        fclose($pipes[0]);
-
-        while (true) {
-            echo fread($pipes[1], 1024);
-        }
-
-        fclose($pipes[1]);
-        $return_value = proc_close($process);
-        echo "command returned $return_value" . PHP_EOL;
+<?php
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_PROC]);
+Swoole\Coroutine\run(function () {
+    $process = proc_open([PHP_BINARY, '-r', 'echo strtoupper(stream_get_contents(STDIN));'], [
+        0 => ['pipe', 'r'],
+        1 => ['pipe', 'w'],
+    ], $pipes);
+    if (!is_resource($process)) {
+        throw new RuntimeException('proc_open failed');
     }
+    fwrite($pipes[0], "hello\n");
+    fclose($pipes[0]);
+    echo stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    echo 'exit ', proc_close($process), PHP_EOL;
 });
 ```
 ### SWOOLE_HOOK_CURL
+
+Start the [local HTTP server](/start/start_http_server) before running this example.
 
 Supported since [v4.4LTS](https://github.com/swoole/swoole-src/tree/v4.4.x) or officially starting from `v4.5`.
 
@@ -319,7 +329,7 @@ Co::set(['hook_flags' => SWOOLE_HOOK_CURL]);
 
 Co\run(function () {
     $ch = curl_init();  
-    curl_setopt($ch, CURLOPT_URL, "http://www.xinhuanet.com/");  
+    curl_setopt($ch, CURLOPT_URL, "http://127.0.0.1:9501/");
     curl_setopt($ch, CURLOPT_HEADER, false);  
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
     $result = curl_exec($ch);  
@@ -432,41 +442,24 @@ Swoole\Coroutine\run(function () {
 
 ### SWOOLE_HOOK_PDO_ORACLE
 
-Coroutine processing for `pdo_oci`.
+Build with Oracle support and configure an Oracle database. Set `ORACLE_DSN` to a PDO OCI data source and provide `ORACLE_USER` and `ORACLE_PASSWORD`. This example reads a constant without modifying data.
 
-!> Available in Swoole version >= `v5.1.0`
-
-```php
-Co::set(['hook_flags' => SWOOLE_HOOK_PDO_ORACLE]);
-```
-
-Example:
 ```php
 <?php
-function test()
-{
-	$tsn = 'oci:dbname=127.0.0.1:1521/xe;charset=AL32UTF8';
-	$username = "test";
-	$password = "test";
-    try {
-        $dbh = new PDO($tsn, $username, $password);
-        $dbh->exec('create table test (id int)');
-        $dbh->exec('insert into test values(1)');
-        $dbh->exec('insert into test values(2)');
-        $res = $dbh->query("select * from test");
-        var_dump($res->fetchAll());
-        $dbh = null;
-    } catch (PDOException $exception) {
-        echo $exception->getMessage();
-        exit;
-    }
+if (!defined('SWOOLE_HOOK_PDO_ORACLE')) {
+    exit("Oracle support is required\n");
 }
-
-Co::set(['hook_flags' => SWOOLE_HOOK_PDO_ORACLE]);
-Co\run(function () {
-    test();
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_PDO_ORACLE]);
+Swoole\Coroutine\run(function () {
+    $dsn = getenv('ORACLE_DSN');
+    if (!$dsn) {
+        throw new RuntimeException('Set ORACLE_DSN first');
+    }
+    $db = new PDO($dsn, getenv('ORACLE_USER'), getenv('ORACLE_PASSWORD'));
+    echo $db->query('SELECT 42 FROM dual')->fetchColumn(), PHP_EOL;
 });
 ```
+
 ### SWOOLE_HOOK_PDO_SQLITE
 
 Requires PHP PDO and `--enable-swoole-sqlite`. Use a thread-safe SQLite library and create connections inside a coroutine. This example uses an in-memory database and prints `42`.
@@ -488,6 +481,14 @@ Swoole\Coroutine\run(function () {
 * With the Swoole SQLite driver, `Pdo\Sqlite` methods that register PHP callbacks, such as `createFunction()`, `createAggregate()` and `createCollation()`, throw `Error`
 
 ## Methods
+### SWOOLE_HOOK_PDO_FIREBIRD
+
+Build with `--with-swoole-firebird[=DIR]`. The constant is defined only in builds with Firebird support. This flag enables coroutine support for the PDO Firebird driver.
+
+### SWOOLE_HOOK_MONGODB
+
+`SWOOLE_HOOK_ALL` excludes this flag. To use the bundled MongoDB client, enable it before loading `MongoDB\Client`. The hook registers the `MongoDB\Client` alias only if `Swoole\MongoDB\Client` is available and the external client class is not loaded. It cannot replace an existing class.
+
 ### setHookFlags()
 
 Set the scope of functions to be hooked through `flags`.
@@ -506,30 +507,17 @@ Get the current `flags` of the `Hook` content, which may not be consistent with 
 ```php
 Swoole\Runtime::getHookFlags(): int
 ```
-## Common Hook List
-### Available List
+## Common hook list
 
-  * `redis` extension
-  * Use `pdo_mysql`, `mysqli` extensions with `mysqlnd` mode. Coroutine support will not be available if `mysqlnd` is not enabled
-  * `soap` extension
-  * `file_get_contents`, `fopen`
-  * `stream_socket_client` (`predis`, `php-amqplib`)
-  * `stream_socket_server`
-  * `stream_select` (requires version `4.3.2` or above)
-  * `fsockopen`
-  * `proc_open` (requires version `4.4.0` or above)
-  * `curl`
-### Unavailable List
+| Operation | Requirements |
+| --- | --- |
+| Redis and MySQL | `phpredis` uses streams. `mysqli` and `pdo_mysql` require `mysqlnd`. Choose TCP or Unix socket hooks according to the connection |
+| cURL | [Native cURL](/runtime?id=swoole_hook_native_curl) or `SWOOLE_HOOK_CURL`. The two are mutually exclusive |
+| PostgreSQL, ODBC, Oracle, SQLite and Firebird | Enable the corresponding PDO support at build time. Check the hook constant with `defined()` |
+| FTP and SSH2 | Use the optional Swoole implementations. See [build options](/environment) and [SSH2](/ssh2) |
 
-!> **Does not support coroutines** means that coroutines will degrade to blocking mode, in which case using coroutines has no practical meaning.
+A TCP hook alone cannot make a third-party extension yield when it calls a blocking C library directly.
 
-  * `mysql`: underlying library `libmysqlclient` used
-  * `mongo`: underlying library `mongo-c-client` used
-  * `pdo_pgsql`: starting from Swoole version `v5.1.0`, `pdo_pgsql` can be used for coroutine processing
-  * `pdo_oci`: starting from Swoole version `v5.1.0`, `pdo_oci` can be used for coroutine processing
-  * `pdo_odbc`: starting from Swoole version `v5.1.0`, `pdo_odbc` can be used for coroutine processing
-  * `pdo_firebird`
-  * `php-amqp`
 ## API Changes
 
 Remove the first boolean argument when migrating older code. Replace `enableCoroutine(true, $flags)` with `enableCoroutine($flags)` and `enableCoroutine(false)` with `enableCoroutine(0)`.

@@ -26,26 +26,24 @@ run(function () {
     });
     $server->start();
 });
-echo 1;//得不到执行
+echo 1; // 服务关闭后才执行
 ```
 
 * **添加2个协程并发的做一些事情**
 
 ```php
 use Swoole\Coroutine;
-use function Swoole\Coroutine\run;
 
-run(function () {
-    Coroutine::create(function() {
-        var_dump(file_get_contents("http://www.xinhuanet.com/"));
+Coroutine\run(function () {
+    Coroutine::create(function () {
+        echo trim(file_get_contents(__FILE__)) !== '' ? "read\n" : "empty\n";
     });
-
-    Coroutine::create(function() {
-        Coroutine::sleep(1);
+    Coroutine::create(function () {
+        Coroutine::sleep(0.01);
         echo "done\n";
     });
 });
-echo 1;//可以得到执行
+echo "finished\n";
 ```
 
 !> 在`Swoole v4.4+`版本可用。

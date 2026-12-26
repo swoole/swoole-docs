@@ -17,14 +17,12 @@
 use Swoole\Process\Manager;
 use Swoole\Process\Pool;
 
-$pm = new Manager();
-
-for ($i = 0; $i < 2; $i++) {
-    $pm->add(function (Pool $pool, int $workerId) {
-    });
-}
-
-$pm->start();
+$manager = new Manager();
+$manager->add(function (Pool $pool, int $workerId) {
+    echo "worker $workerId\n";
+    $pool->shutdown();
+});
+$manager->start();
 ```
 
 ## 方法

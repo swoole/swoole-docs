@@ -63,7 +63,7 @@ $port2->on('packet', function ($serv, $data, $addr) {
 ### 示例
 
 ```php
-$http_server = new Swoole\Http\Server('0.0.0.0',9998);
+$http_server = new Swoole\Http\Server('127.0.0.1',9998);
 $http_server->set(['daemonize'=> false]);
 $http_server->on('request', function ($request, $response) {
     $response->header("Content-Type", "text/html; charset=utf-8");
@@ -71,7 +71,7 @@ $http_server->on('request', function ($request, $response) {
 });
 
 //多监听一个TCP端口，对外开启TCP服务，并设置TCP服务器的回调
-$tcp_server = $http_server->listen('0.0.0.0', 9999, SWOOLE_SOCK_TCP);
+$tcp_server = $http_server->listen('127.0.0.1', 9999, SWOOLE_SOCK_TCP);
 //默认新监听的端口 9999 会继承主服务器的设置，也是 HTTP 协议
 //需要调用 set 方法覆盖主服务器的设置
 $tcp_server->set([]);
@@ -146,9 +146,9 @@ $port1->set([
 ## 多端口下的连接遍历
 
 ```php
-$server = new Swoole\WebSocket\Server("0.0.0.0", 9514, SWOOLE_BASE);
+$server = new Swoole\WebSocket\Server("127.0.0.1", 9514, SWOOLE_BASE);
 
-$tcp = $server->listen("0.0.0.0", 9515, SWOOLE_SOCK_TCP);
+$tcp = $server->listen("127.0.0.1", 9515, SWOOLE_SOCK_TCP);
 $tcp->set([]);
 
 $server->on("open", function ($serv, $req) {

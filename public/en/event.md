@@ -62,16 +62,19 @@ object | `Swoole\Process` or `Swoole\Client`, automatically converted to [UnixSo
 * **Usage Example**
 
 ```php
-$fp = stream_socket_client("tcp://www.qq.com:80", $errno, $errstr, 30);
-fwrite($fp,"GET / HTTP/1.1\r\nHost: www.qq.com\r\n\r\n");
+<?php
+use Swoole\Event;
 
-Swoole\Event::add($fp, function($fp) {
-    $resp = fread($fp, 8192);
-    // Remove the socket from the epoll event after socket processing is complete
-    Swoole\Event::del($fp);
-    fclose($fp);
+[$reader, $writer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+Event::add($reader, function ($reader) {
+    echo fread($reader, 8192);
+    Event::del($reader);
+    fclose($reader);
 });
-echo "Finish\n";  // Swoole\Event::add does not block the process, this line will be executed sequentially
+fwrite($writer, "hello\n");
+echo "Finish\n";
+Event::wait();
+fclose($writer);
 ```
 
 * **Callback Functions**
@@ -138,19 +141,20 @@ Event Type | Description
 * **Usage Example**
 
 ```php
+<?php
 use Swoole\Event;
 
-$fp = stream_socket_client("tcp://www.qq.com:80", $errno, $errstr, 30);
-fwrite($fp,"GET / HTTP/1.1\r\nHost: www.qq.com\r\n\r\n");
-
-Event::add($fp, function($fp) {
-    $resp = fread($fp, 8192);
-    Swoole\Event::del($fp);
-    fclose($fp);
-}, null, SWOOLE_EVENT_READ);
-var_dump(Event::isset($fp, SWOOLE_EVENT_READ)); //returns true
-var_dump(Event::isset($fp, SWOOLE_EVENT_WRITE)); //returns false
-var_dump(Event::isset($fp, SWOOLE_EVENT_READ | SWOOLE_EVENT_WRITE)); //returns true
+[$reader, $writer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+Event::add($reader, function ($reader) {
+    echo fread($reader, 8192);
+    Event::del($reader);
+    fclose($reader);
+});
+var_dump(Event::isset($reader, SWOOLE_EVENT_READ));
+var_dump(Event::isset($reader, SWOOLE_EVENT_WRITE));
+fwrite($writer, "hello\n");
+Event::wait();
+fclose($writer);
 ```
 ### write()
 
@@ -179,17 +183,25 @@ After a successful `Event::write` operation, the `$socket` will automatically be
 
 * **Usage Example**
 
+Register the writing end with `Event::add()` first. This example uses a local socket pair and removes both watchers after reading.
+
 ```php
+<?php
 use Swoole\Event;
 
-$fp = stream_socket_client('tcp://127.0.0.1:9501');
-$data = str_repeat('A', 1024 * 1024*2);
-
-Event::add($fp, function ($fp) {
-     echo fread($fp);
+[$reader, $writer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+Event::add($writer, function ($writer) {
+    Event::del($writer);
 });
-
-Event::write($fp, $data);
+Event::add($reader, function ($reader) use ($writer) {
+    echo fread($reader, 8192);
+    Event::del($reader);
+    Event::del($writer);
+});
+Event::write($writer, "hello\n");
+Event::wait();
+fclose($reader);
+fclose($writer);
 ```
 #### Swoole's underlying logic when the SOCKET buffer is full
 
@@ -246,6 +258,7 @@ Swoole\Event::defer(callable $callback): bool
 Swoole\Event::defer(function(){
     echo "After EventLoop\n";
 });
+Swoole\Event::wait();
 ```
 ### cycle()
 
@@ -272,10 +285,8 @@ Swoole\Event::cycle(?callable $callback, bool $before = false): bool
   * **Usage Example**
 
 ```php
-Swoole\Timer::tick(2000, function ($id) {
-    var_dump($id);
-});
-
+Swoole\Timer::after(10, function () {});
+Swoole\Timer::after(30, function () {});
 Swoole\Event::cycle(function () {
     echo "hello [1]\n";
     Swoole\Event::cycle(function () {
@@ -283,6 +294,7 @@ Swoole\Event::cycle(function () {
         Swoole\Event::cycle(null);
     });
 });
+Swoole\Event::wait();
 ```
 ### wait()
 
@@ -297,10 +309,9 @@ Swoole\Event::wait();
 * **Usage Example**
 
 ```php
-Swoole\Timer::tick(1000, function () {
+Swoole\Timer::after(10, function () {
     echo "hello\n";
 });
-
 Swoole\Event::wait();
 ```
 ### dispatch()
@@ -316,10 +327,16 @@ Swoole\Event::dispatch(): bool
 * **Usage Example**
 
 ```php
-while(true)
-{
+use Swoole\Event;
+
+$done = false;
+Swoole\Timer::after(10, function () use (&$done) {
+    $done = true;
+});
+while (!$done) {
     Event::dispatch();
 }
+Event::wait();
 ```
 
 The purpose of this function is to be compatible with some frameworks, such as `amp`, which internally controls the `reactor` loop in the framework. Using `Event::wait`, Swoole maintains control at the bottom, so it cannot be yielded to the framework.

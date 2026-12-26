@@ -24,6 +24,7 @@ run(function () {
     if (!$client->connect('127.0.0.1', 9501, 0.5))
     {
         echo "connect failed. Error: {$client->errCode}\n";
+        return;
     }
     $client->send("hello world\n");
     echo $client->recv();
@@ -36,14 +37,16 @@ run(function () {
 The coroutine client also supports length and `EOF` protocol handling, and the setup method is completely consistent with [Swoole\Client](/client?id=configuration).
 
 ```php
-$client = new Swoole\Coroutine\Client(SWOOLE_SOCK_TCP);
-$client->set(array(
-    'open_length_check'     => true,
-    'package_length_type'   => 'N',
-    'package_length_offset' => 0, //Byte N is the value of the package length
-    'package_body_offset'   => 4, //Calculate the length starting from the Nth byte
-    'package_max_length'    => 2000000, //Maximum length of the protocol
-));
+Swoole\Coroutine\run(function () {
+    $client = new Swoole\Coroutine\Client(SWOOLE_SOCK_TCP);
+    $client->set([
+        'open_length_check' => true,
+        'package_length_type' => 'N',
+        'package_length_offset' => 0,
+        'package_body_offset' => 4,
+        'package_max_length' => 2000000,
+    ]);
+});
 ```
 ### __construct()
 
@@ -281,6 +284,7 @@ run(function () {
 
     if (!$client->connect('127.0.0.1', 9501, 0.5)) {
         echo "connect failed. Error: {$client->errCode}\n";
+        return;
     }
     $client->send("hello world\n");
     echo $client->recv();
@@ -297,6 +301,7 @@ run(function () {
     $client = new Client(SWOOLE_SOCK_TCP);
     if (!$client->connect('127.0.0.1', 9501, 0.5)) {
         echo "connect failed. Error: {$client->errCode}\n";
+        return;
     }
     $client->send("hello world\n");
     while (true) {

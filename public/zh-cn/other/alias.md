@@ -1,5 +1,7 @@
 # 函数别名汇总
 
+`SWOOLE_USE_SHORTNAME` 是布尔常量。即使在 `php.ini` 中设置 `swoole.use_shortname=Off`，该常量仍存在，值为 `false`。请检查它的值。
+
 ## 协程短名称
 
 简化协程相关`API`的名称书写。可修改`php.ini`设置`swoole.use_shortname=On/Off`来开启/关闭短名，默认为开启。

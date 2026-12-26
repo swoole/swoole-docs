@@ -565,7 +565,7 @@ Swoole\Http\Response->redirect(string $location, int $http_code = 302): bool
 * **示例**
 
 ```php
-$http = new Swoole\Http\Server("0.0.0.0", 9501, SWOOLE_BASE);
+$http = new Swoole\Http\Server("127.0.0.1", 9501, SWOOLE_BASE);
 
 $http->on('request', function ($req, Swoole\Http\Response $resp) {
     $resp->redirect("http://www.baidu.com/", 301);
@@ -662,40 +662,40 @@ Swoole\Http\Response->detach(): bool
 
   ?> 某些情况下，需要在 [Task进程](/learn?id=taskworker进程)中对客户端发出响应。这时可以利用`detach`使`$response`对象独立。在 [Task进程](/learn?id=taskworker进程)可以重新构建`$response`，发起`Http`请求响应。 
 
-  ```php
-  $http = new Swoole\Http\Server("0.0.0.0", 9501);
+显式使用 `SWOOLE_PROCESS` 模式，以便 Task Worker 通过会话 ID 找到连接。客户端可能已断开，先检查 `create()` 的返回值。
 
-  $http->set(['task_worker_num' => 1, 'worker_num' => 1]);
+```php
+<?php
+use Swoole\Http\Response;
+use Swoole\Http\Server;
 
-  $http->on('request', function ($req, Swoole\Http\Response $resp) use ($http) {
-      $resp->detach();
-      $http->task(strval($resp->fd));
-  });
-
-  $http->on('finish', function () {
-      echo "task finish";
-  });
-
-  $http->on('task', function ($serv, $task_id, $worker_id, $data) {
-      var_dump($data);
-      $resp = Swoole\Http\Response::create($data);
-      $resp->end("in task");
-      echo "async task\n";
-  });
-
-  $http->start();
-  ```
+$http = new Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$http->set(['worker_num' => 1, 'task_worker_num' => 1]);
+$http->on('request', function ($request, Response $response) use ($http) {
+    $fd = $response->fd;
+    if ($response->detach() && $http->task($fd) === false) {
+        $http->close($fd);
+    }
+});
+$http->on('task', function (Server $server, $taskId, $workerId, $fd) {
+    $response = Response::create($server, $fd);
+    if ($response !== false) {
+        $response->end("in task\n");
+    }
+});
+$http->start();
+```
 
   * **发送任意内容**
 
   ?> 某些特殊的场景下，需要对客户端发送特殊的响应内容。`Http\Response`对象自带的`end`方法无法满足需求，可以使用`detach`分离响应对象，然后自行组装HTTP协议响应数据，并使用`Server->send`发送数据。
 
   ```php
-  $http = new Swoole\Http\Server("0.0.0.0", 9501);
+  $http = new Swoole\Http\Server("127.0.0.1", 9501);
 
   $http->on('request', function ($req, Swoole\Http\Response $resp) use ($http) {
       $resp->detach();
-      $http->send($resp->fd, "HTTP/1.1 200 OK\r\nServer: server\r\n\r\nHello World\n");
+      $http->send($resp->fd, "HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\nHello World\n");
   });
 
   $http->start();
@@ -752,13 +752,15 @@ use Swoole\Http\Server;
 use Swoole\Http\Request;
 use Swoole\Http\Response;
 
-$http = new Server('0.0.0.0', 9501);
+$http = new Server('127.0.0.1', 9501);
 
 $http->on('request', function (Request $req, Response $resp) {
     var_dump($resp->isWritable()); // true
     $resp->end('hello');
     var_dump($resp->isWritable()); // false
-    $resp->setStatusCode(403); // http response is unavailable (maybe it has been ended or detached)
+    if ($resp->isWritable()) {
+        $resp->status(403);
+    }
 });
 
 $http->start();
@@ -870,7 +872,7 @@ $server->set([
 默认 `false`，需设置 [document_root](/http_server?id=document_root)。在 `v6.3.0` 中，内置处理器仅响应 `GET` 和 `HEAD`。其他方法交给应用回调，如 `POST /images/logo.png`。访问目录路径缺少末尾的 `/` 时会重定向并保留查询字符串。
 
 * 支持 `ETag` 和条件请求。`HEAD` 只发送响应头。多段范围请求最多处理 16 段，所选字节总数超过文件大小时回退为完整响应
-* `v6.3.3` 起，[协程 HTTP 服务器](/coroutine/http_server)共用静态文件处理逻辑。`static_handler_locations` 按路径边界匹配，`/static` 可匹配 `/static/app.js`，不会匹配 `/static-old/app.js`
+* `v6.3.3` 中此功能仅适用于 `Swoole\Http\Server`。[协程 HTTP 服务器](/coroutine/http_server)不支持该功能。`static_handler_locations` 按路径边界匹配，`/static` 可匹配 `/static/app.js`，不会匹配 `/static-old/app.js`。
 
 ### http_autoindex
 
@@ -904,6 +906,27 @@ $server->set([
 
 !> Swoole版本 >= `v4.8.12` 可用
 
+
+### url_rewrite_rules
+
+静态文件处理器按数组顺序尝试改写请求路径。键和值均为字符串。普通键匹配路径前缀，保留后面的部分。用 `~` 包围的键按 C++ `std::regex` 处理，替换字符串可引用 `$1` 等捕获组。无效正则会被忽略。
+
+例如，将 `public/static/42.html` 放在脚本所在目录下。以下两个 URL 都映射到该文件，浏览器地址保持不变。
+
+```php
+$server->set([
+    'document_root' => __DIR__ . '/public',
+    'enable_static_handler' => true,
+    'static_handler_locations' => ['/static'],
+    'url_rewrite_rules' => [
+        '/article/' => '/static/',
+        '~^/post/(\d+)$~' => '/static/$1.html',
+    ],
+]);
+```
+
+* `/article/42.html`
+* `/post/42`
 
 ### static_handler_locations
 

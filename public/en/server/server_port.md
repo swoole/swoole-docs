@@ -46,8 +46,6 @@ Returns the settings for this port, this property is an `array`.
 Swoole\Server\Port->setting
 ```
 
-Since `v6.3.1` calls after startup are rejected without changing settings. Thread workers can still register their local `package_length_func`.
-
 ### $connections
 Returns all connections to this port, this property is an iterator.
 
@@ -59,11 +57,13 @@ Swoole\Server\Port->connections
 
 ### set()
 
-Used to set various parameters for `Swoole\Server\Port` at runtime, usage is the same as [Swoole\Server->set()](/server/methods?id=set).
+Configure the listening port before calling [Server->start()](/server/methods?id=start). Returns `true` on success. See [server settings](/server/setting) for available options.
 
 ```php
 Swoole\Server\Port->set(array $settings): bool
 ```
+
+Since `v6.3.1`, calling this method after startup throws an exception and leaves the settings unchanged. A worker thread may still register its local `package_length_func`. This path returns `false` and does not change the shared port settings.
 
 ### on()
 

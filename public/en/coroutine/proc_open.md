@@ -2,7 +2,7 @@
 
 Because forking a process within a coroutine space will bring along other coroutine contexts, the underlying layer prohibits using the `Process` module in the `Coroutine`. You can use:
 
-* `System::exec()` or `Runtime Hook` + `shell_exec` to run external programs
+* Run a command with [System::exec()](/coroutine/system?id=exec) to get its exit status and output
 * `Runtime Hook` + `proc_open` for parent-child process communication
 
 ## Usage Example
@@ -10,26 +10,22 @@ Because forking a process within a coroutine space will bring along other corout
 ### main.php
 
 ```php
-use Swoole\Runtime;
-use function Swoole\Coroutine\run;
-
-Runtime::enableCoroutine(SWOOLE_HOOK_ALL);
-run(function () {
-    $descriptorspec = array(
-        0 => array("pipe", "r"),
-        1 => array("pipe", "w"),
-        2 => array("file", "/tmp/error-output.txt", "a")
-    );
-
-    $process = proc_open('php ' . __DIR__ . '/read_stdin.php', $descriptorspec, $pipes);
-
-    $n = 10;
-    while ($n--) {
-        fwrite($pipes[0], "hello #$n \n");
-        echo fread($pipes[1], 8192);
+<?php
+Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL);
+Swoole\Coroutine\run(function () {
+    $process = proc_open([PHP_BINARY, __DIR__ . '/read_stdin.php'], [
+        0 => ['pipe', 'r'],
+        1 => ['pipe', 'w'],
+    ], $pipes);
+    if (!is_resource($process)) {
+        throw new RuntimeException('proc_open failed');
     }
-
+    for ($i = 0; $i < 10; $i++) {
+        fwrite($pipes[0], "hello #$i\n");
+        echo fgets($pipes[1]);
+    }
     fclose($pipes[0]);
+    fclose($pipes[1]);
     proc_close($process);
 });
 ```
@@ -37,12 +33,8 @@ run(function () {
 ### read_stdin.php
 
 ```php
-while(true) {
-    $line = fgets(STDIN);
-    if ($line) {
-        echo $line;
-    } else {
-        break;
-    }
+<?php
+while (($line = fgets(STDIN)) !== false) {
+    echo $line;
 }
 ```

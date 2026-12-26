@@ -117,14 +117,14 @@ Swoole\Coroutine\System::readFile(string $filename, int $flag = 0): false|string
 
   * **使用示例**  
 
-    ```php
-    $filename = __DIR__ . "/defer_client.php";
-    Swoole\Coroutine\run(function () use ($filename)
-    {
-        $r = Swoole\Coroutine\System::readFile($filename);
-        var_dump($r);
-    });
-    ```
+```php
+Swoole\Coroutine\run(function () {
+    $contents = Swoole\Coroutine\System::readFile(__FILE__);
+    if ($contents !== false) {
+        echo strlen($contents), PHP_EOL;
+    }
+});
+```
 
 ### writeFile()
 
@@ -158,14 +158,19 @@ Swoole\Coroutine\System::writeFile(string $filename, string $fileContent, int $f
 
   * **使用示例**  
 
-    ```php
-    $filename = __DIR__ . "/defer_client.php";
-    Swoole\Coroutine\run(function () use ($filename) 
-    {
-        $w = Swoole\Coroutine\System::writeFile($filename, "hello swoole!");
-        var_dump($w);
-    });
-    ```
+```php
+Swoole\Coroutine\run(function () {
+    $path = tempnam(sys_get_temp_dir(), 'swoole-');
+    if ($path === false) {
+        throw new RuntimeException('tempnam failed');
+    }
+    try {
+        var_dump(Swoole\Coroutine\System::writeFile($path, "hello\n"));
+    } finally {
+        unlink($path);
+    }
+});
+```
 
 ### sleep()
 
@@ -290,7 +295,7 @@ Swoole\Coroutine\System::gethostbyname(string $domain_name, int $type = AF_INET,
 
     ```php
     Swoole\Coroutine\run(function () {
-        $ip = Swoole\Coroutine\System::gethostbyname("www.baidu.com", AF_INET, 0.5);
+        $ip = Swoole\Coroutine\System::gethostbyname("localhost", AF_INET, 0.5);
         echo $ip;
     });
     ```
@@ -348,7 +353,7 @@ Swoole\Coroutine\System::getaddrinfo(string $domain, int $family = AF_INET, int 
 
     ```php
     Swoole\Coroutine\run(function () {
-        $ips = Swoole\Coroutine\System::getaddrinfo("www.baidu.com");
+        $ips = Swoole\Coroutine\System::getaddrinfo("localhost");
         var_dump($ips);
     });
     ```
@@ -556,16 +561,18 @@ Swoole\Coroutine\System::waitEvent(mixed $socket, int $events = SWOOLE_EVENT_REA
 > 同步阻塞的代码通过该API即可变为协程非阻塞
 
 ```php
+<?php
 use Swoole\Coroutine;
+use Swoole\Coroutine\System;
 
 Coroutine\run(function () {
-    $client = stream_socket_client('tcp://www.qq.com:80', $errno, $errstr, 30);
-    $events = Coroutine::waitEvent($client, SWOOLE_EVENT_READ | SWOOLE_EVENT_WRITE);
-    assert($events === SWOOLE_EVENT_WRITE);
-    fwrite($client, "GET / HTTP/1.1\r\nHost: www.qq.com\r\n\r\n");
-    $events = Coroutine::waitEvent($client, SWOOLE_EVENT_READ);
-    assert($events === SWOOLE_EVENT_READ);
-    $response = fread($client, 8192);
-    echo $response;
+    [$reader, $writer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+    fwrite($writer, "ready\n");
+    $events = System::waitEvent($reader, SWOOLE_EVENT_READ, 1.0);
+    if ($events !== false && ($events & SWOOLE_EVENT_READ)) {
+        echo fread($reader, 8192);
+    }
+    fclose($reader);
+    fclose($writer);
 });
 ```

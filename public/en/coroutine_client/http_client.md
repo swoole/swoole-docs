@@ -7,6 +7,8 @@ The underlying of coroutine version of the `HTTP` client is written in pure `C` 
 * Supports upgrading to a `WebSocket` client
 * Support for `gzip` compression format requires dependency on the `zlib` library
 * The client only implements core features, it is recommended to use [Saber](https://github.com/swlib/saber) in actual projects
+The HTTP examples use the [local HTTP server](/start/start_http_server) on `127.0.0.1:9501`. For `upgrade()`, start the [WebSocket server](/start/start_ws_server) on port `9502` as well.
+
 ## Properties
 ### errCode
 
@@ -40,7 +42,7 @@ use Swoole\Coroutine\Http\Client;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $cli = new Client('httpbin.org', 80);
+    $cli = new Client('127.0.0.1', 9501);
     $cli->get('/get');
     echo $cli->body;
     $cli->close();
@@ -86,7 +88,7 @@ use Swoole\Coroutine\Http\Client;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $client = new Client('127.0.0.1', 80);
+    $client = new Client('127.0.0.1', 9501);
     $client->setHeaders([
         'Host' => 'localhost',
         'User-Agent' => 'Chrome/49.0.2587.3',
@@ -123,6 +125,17 @@ $http->set(['timeout' => 3.0]);
 - If the server fails to respond within the specified time, the request times out, and the `statusCode` will be set to `-2`.
 - After a request times out, the underlying connection will be automatically severed.
 - Refer to the [client timeout rules](/coroutine_client/init?id=timeout-rules)
+##### max_retries
+
+Defaults to `0` (no retries). Negative values throw an exception. Values above `255` are capped at `255`. A failed connection attempt can be retried up to `max_retries` times.
+
+* In normal mode, a `502` or `503` response can trigger a new request. With [setDefer()](/coroutine_client/http_client?id=setdefer), response status codes do not trigger automatic retries.
+* Before replaying a stream body, the client seeks back to its original offset. Non-seekable streams such as pipes are never replayed. Enable retries only for operations that can safely run more than once.
+
+```php
+$http->set(['max_retries' => 2]);
+```
+
 ##### keep_alive
 
 Set the `keep_alive` option to enable or disable HTTP persistent connections.
@@ -150,6 +163,22 @@ To actually compress a specific frame, it is necessary to use the `SWOOLE_WEBSOC
 ```php
 $http->set(['websocket_compression' => true]);
 ```
+##### write_func
+
+Since `v5.1.0`, a callback can handle the response body in chunks. Each `$data` contains the bytes received in this chunk, which may span message or line boundaries. With this callback, the client no longer accumulates the body in `$client->body`.
+
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    $client = new Swoole\Coroutine\Http\Client('127.0.0.1', 9501);
+    $client->set(['write_func' => function ($client, string $data) {
+        echo $data;
+    }]);
+    $client->get('/');
+    $client->close();
+});
+```
+
 ### setDefer()
 
 ```php
@@ -342,11 +371,11 @@ use Swoole\Coroutine\Http\Client;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $cli = new Client('httpbin.org', 80);
+    $cli = new Client('127.0.0.1', 9501);
     $cli->setHeaders([
-        'Host' => 'httpbin.org'
+        'Host' => '127.0.0.1:9501'
     ]);
-    $cli->set(['timeout' => -1]);
+    $cli->set(['timeout' => 2.0]);
     $cli->addFile(__FILE__, 'file1', 'text/plain');
     $cli->post('/post', ['foo' => 'bar']);
     echo $cli->body;
@@ -392,12 +421,12 @@ use Swoole\Coroutine\Http\Client;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $client = new Client('httpbin.org', 80);
+    $client = new Client('127.0.0.1', 9501);
     $client->setHeaders([
-        'Host' => 'httpbin.org'
+        'Host' => '127.0.0.1:9501'
     ]);
-    $client->set(['timeout' => -1]);
-    $client->addData(Co::readFile(__FILE__), 'file1', 'text/plain');
+    $client->set(['timeout' => 2.0]);
+    $client->addData('hello', 'file1', 'text/plain');
     $client->post('/post', ['foo' => 'bar']);
     echo $client->body;
     $client->close();
@@ -425,7 +454,7 @@ use Swoole\Coroutine\Http\Client;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $client = new Client('127.0.0.1', 80);
+    $client = new Client('127.0.0.1', 9501);
     $client->setHeaders([
         'Host' => 'localhost',
         'User-Agent' => 'Chrome/49.0.2587.3',
@@ -474,8 +503,8 @@ use Swoole\Coroutine\Http\Client;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $client = new Client('127.0.0.1', 80);
-    $client->post('/post.php', array('a' => '123', 'b' => '456'));
+    $client = new Client('127.0.0.1', 9501);
+    $client->post('/upload', ['a' => '123', 'b' => '456']);
     echo $client->body;
     $client->close();
 });
@@ -504,19 +533,25 @@ Swoole\Coroutine\Http\Client->upgrade(string $path): bool
   * **Example**
 
 ```php
-use Swoole\Coroutine;
+<?php
 use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
 
-run(function () {
-    $client = new Client('127.0.0.1', 9501);
-    $ret = $client->upgrade('/');
-    if ($ret) {
-        while(true) {
-            $client->push('hello');
-            var_dump($client->recv());
-            Coroutine::sleep(0.1);
+Swoole\Coroutine\run(function () {
+    $client = new Client('127.0.0.1', 9502);
+    try {
+        if (!$client->upgrade('/')) {
+            throw new RuntimeException('Handshake failed');
         }
+        $welcome = $client->recv(2.0);
+        if (!$welcome || !$client->push('hello')) {
+            return;
+        }
+        $reply = $client->recv(2.0);
+        if ($reply) {
+            echo $reply->data, PHP_EOL;
+        }
+    } finally {
+        $client->close();
     }
 });
 ```
@@ -605,20 +640,21 @@ Swoole\Coroutine\Http\Client->download(string $path, string $file, int $offset =
   * **Example**
 
 ```php
-use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
-
-run(function () {
-    $host = 'cdn.jsdelivr.net';
-    $client = new Client($host, 443, true);
-    $client->set(['timeout' => -1]);
-    $client->setHeaders([
-        'Host' => $host,
-        'User-Agent' => 'Chrome/49.0.2587.3',
-        'Accept' => '*',
-        'Accept-Encoding' => 'gzip'
-    ]);
-    $client->download('/gh/swoole/swoole-src/mascot.png', __DIR__ . '/logo.png');
+<?php
+Swoole\Coroutine\run(function () {
+    $client = new Swoole\Coroutine\Http\Client('127.0.0.1', 9501);
+    $path = tempnam(sys_get_temp_dir(), 'download-');
+    if ($path === false) {
+        throw new RuntimeException('tempnam failed');
+    }
+    try {
+        if ($client->download('/', $path) && $client->statusCode === 200) {
+            echo file_get_contents($path);
+        }
+    } finally {
+        $client->close();
+        unlink($path);
+    }
 });
 ```
 ### getCookies()
@@ -695,10 +731,10 @@ use Swoole\Coroutine\Http\Client;
 use function Swoole\Coroutine\run;
 
 run(function () {
-    $httpClient = new Client('httpbin.org', 80);
+    $httpClient = new Client('127.0.0.1', 9501);
     $httpClient->setMethod('POST');
     $httpClient->setData('swoole');
-    $status = $httpClient->execute('/post');
+    $status = $httpClient->execute('/upload');
     var_dump($status);
     var_dump($httpClient->getBody());
 });

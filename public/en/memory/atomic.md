@@ -12,31 +12,28 @@
 !> `64`-bit signed long integer atomic counting is supported with `new Swoole\Atomic\Long`. `Atomic\Long` does not support `wait` and `wakeup` methods.
 ## Complete example
 
-```php
-$atomic = new Swoole\Atomic();
+Allocate the counter before starting the two child processes. Each increments it 1,000 times. The parent waits for both to exit and prints `2000`.
 
-$serv = new Swoole\Server('127.0.0.1', '9501');
-$serv->set([
-    'worker_num' => 1,
-    'log_file' => '/dev/null'
-]);
-$serv->on("start", function ($serv) use ($atomic) {
-    if ($atomic->add() == 2) {
-        $serv->shutdown();
-    }
-});
-$serv->on("ManagerStart", function ($serv) use ($atomic) {
-    if ($atomic->add() == 2) {
-        $serv->shutdown();
-    }
-});
-$serv->on("ManagerStop", function ($serv) {
-    echo "shutdown\n";
-});
-$serv->on("Receive", function () {
-    
-});
-$serv->start();
+```php
+<?php
+use Swoole\Atomic;
+use Swoole\Process;
+
+$counter = new Atomic(0);
+$workers = [];
+for ($i = 0; $i < 2; $i++) {
+    $worker = new Process(function () use ($counter) {
+        for ($j = 0; $j < 1000; $j++) {
+            $counter->add();
+        }
+    });
+    $worker->start();
+    $workers[] = $worker;
+}
+foreach ($workers as $worker) {
+    Process::wait();
+}
+echo $counter->get(), PHP_EOL;
 ```  
 ## Methods
 ### __construct()

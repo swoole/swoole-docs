@@ -5,9 +5,13 @@
 ```php
 <?php
 $http = new Swoole\Http\Server('127.0.0.1', 9501);
-$http->set(['worker_num' => 1]);
+$http->set(['worker_num' => 1, 'open_http2_protocol' => true]);
 $http->on('Request', function (Swoole\Http\Request $request, Swoole\Http\Response $response) {
     $response->header('Content-Type', 'text/plain; charset=utf-8');
+    if (isset($request->files['file1'])) {
+        $response->end('uploaded ' . $request->files['file1']['size'] . ' bytes');
+        return;
+    }
     if ($request->server['request_uri'] === '/upload') {
         $response->end($request->rawContent());
         return;

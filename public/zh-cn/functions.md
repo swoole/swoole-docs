@@ -61,13 +61,9 @@ function swoole_version(): string
 使用示例：
 
 ```php
-var_dump(SWOOLE_VERSION); //全局变量SWOOLE_VERSION同样表示swoole扩展版本
-var_dump(swoole_version());
-/**
-返回值：
-string(6) "1.9.23"
-string(6) "1.9.23"
-**/
+var_dump(SWOOLE_VERSION, swoole_version());
+// string(5) "6.3.3"
+// string(5) "6.3.3"
 ```
 
 ## swoole_errno()
@@ -276,16 +272,16 @@ function swoole_coroutine_socketpair(int $domain, int $type, int $protocol): arr
 
 ## swoole_async_set
 
-此函数可以设置异步`IO`相关的选项。
+在主线程、创建事件循环之前设置异步 I/O 相关选项。成功返回 `true`。事件循环已经创建时会抛出异常。
 
 ```php
 function swoole_async_set(array $settings): bool
 ```
 
-- enable_signalfd 开启和关闭`signalfd`特性的使用
-- enable_coroutine 开关内置协程，[详见](/server/setting?id=enable_coroutine)
-- aio_core_worker_num 设置 AIO 最小进程数
-- aio_worker_num 设置 AIO 最大进程数
+* `aio_core_worker_num` 与 `aio_worker_num` 控制 [AIO 线程池](/file/setting)的常驻线程数和线程上限。使用此函数时，`thread_num` 或 `min_thread_num` 也能设置前者，`max_thread_num` 设置后者。避免混用新旧名称。
+* `dns_cache_refresh_time` 设置 [dnsLookup()](/coroutine/system?id=dnslookup) 的缓存有效期，单位为秒，默认 `60`。`dns_lookup_random` 控制多地址解析时是否随机选取结果。
+* `wait_signal` 控制仅剩信号监听器时是否继续等待。`enable_signalfd` 和 `enable_kqueue` 取决于平台支持。
+* `enable_coroutine` 控制回调的协程支持，见 [enable_coroutine](/server/setting?id=enable_coroutine)。
 
 ## swoole_error_log_ex()
 

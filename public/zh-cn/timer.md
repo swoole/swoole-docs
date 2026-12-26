@@ -35,6 +35,7 @@ del 100000 timer :0.084658145904541s
 Swoole\Event::defer(function () {
   echo "hello\n";
 });
+Swoole\Event::wait();
 ```
 
 !> 上述代码与`JS`中的`setTimeout(func, 0)`效果是完全一致的。
@@ -117,34 +118,47 @@ Swoole\Timer::tick(int $ms, callable $callback, mixed ...$params): false|int
 
   * **使用示例**
 
-    ```php
-    Swoole\Timer::tick(1000, function(){
-        echo "timeout\n";
+```php
+Swoole\Timer::tick(100, function (int $id) {
+    static $count = 0;
+    echo ++$count, PHP_EOL;
+    if ($count === 3) {
+        Swoole\Timer::clear($id);
+    }
+});
+Swoole\Event::wait();
+```
+
+    * **传递额外参数**
+
+```php
+Swoole\Timer::tick(100, function (int $id, string $first, string $second) {
+    echo $first, $second, PHP_EOL;
+    Swoole\Timer::clear($id);
+    Swoole\Timer::after(50, function () {
+        echo "done\n";
     });
-    ```
+}, 'A', 'B');
+Swoole\Event::wait();
+```
 
-    * **正确示例**
+    * **回调重叠**
 
-    ```php
-    Swoole\Timer::tick(3000, function (int $timer_id, $param1, $param2) {
-        echo "timer_id #$timer_id, after 3000ms.\n";
-        echo "param1 is $param1, param2 is $param2.\n";
+启用协程时，回调挂起期间下一次回调仍可启动。此例中第二次 `start` 通常早于第一次 `end`，共享资源的操作可能重叠。
 
-        Swoole\Timer::tick(14000, function ($timer_id) {
-            echo "timer_id #$timer_id, after 14000ms.\n";
-        });
-    }, "A", "B");
-    ```
-
-    * **错误示例**
-
-    ```php
-    Swoole\Timer::tick(3000, function () {
-        echo "after 3000ms.\n";
-        sleep(14);
-        echo "after 14000ms.\n";
-    });
-    ```
+```php
+Swoole\Timer::tick(20, function (int $id) {
+    static $count = 0;
+    $n = ++$count;
+    if ($n === 2) {
+        Swoole\Timer::clear($id);
+    }
+    echo "start $n\n";
+    Swoole\Coroutine::sleep(0.1);
+    echo "end $n\n";
+});
+Swoole\Event::wait();
+```
 
 ### after()
 
@@ -195,6 +209,7 @@ $str = "Swoole";
 Swoole\Timer::after(1000, function() use ($str) {
     echo "Hello, $str\n";
 });
+Swoole\Event::wait();
 ```
 
 ### exists()
@@ -234,6 +249,7 @@ var_dump($timer);
 
 // 输出：bool(true) int(1)
 // 不输出：timeout
+Swoole\Event::wait();
 ```
 
 ### clearAll()

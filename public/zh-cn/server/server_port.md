@@ -46,8 +46,6 @@ Swoole\Server\Port->ssl
 Swoole\Server\Port->setting
 ```
 
-`v6.3.1` 起，启动后调用会被拒绝，原配置保持不变。线程模式的 Worker 仍可注册本地 `package_length_func`。
-
 ### $connections
 返回连接该端口的全部连接，该属性是一个迭代器。
 
@@ -57,13 +55,15 @@ Swoole\Server\Port->connections
 
 ## 方法
 
-### set() 
+### set()
 
-用于设置`Swoole\Server\Port`运行时的各项参数，使用方式与[Swoole\Server->set()](/server/methods?id=set)一样。
+在 [Server->start()](/server/methods?id=start) 前配置当前监听端口，成功返回 `true`。选项见 [Server 配置](/server/setting)。
 
 ```php
 Swoole\Server\Port->set(array $settings): bool
 ```
+
+`v6.3.1` 起，服务器启动后调用会抛出异常，原配置保持不变。线程模式的 Worker 是例外，可以注册本线程的 `package_length_func`。该分支返回 `false`，不会修改共享的端口配置。
 
 ### on() 
 

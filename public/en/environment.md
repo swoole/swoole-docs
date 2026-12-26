@@ -81,6 +81,10 @@ Use an external nghttp2 installation, for example `--with-nghttp2-dir=/opt/nghtt
 
 Enable [coroutine SSH2](/ssh2) with `libssh2 >= 1.9.0`.
 
+#### --with-swoole-firebird
+
+Use `--with-swoole-firebird[=DIR]` to build [PDO Firebird coroutine support](/runtime?id=swoole_hook_pdo_firebird). `DIR` points to the Firebird installation.
+
 #### --enable-swoole-ftp
 
 Enable FTP support.

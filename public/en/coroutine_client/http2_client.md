@@ -1,32 +1,32 @@
 # Coroutine\Http2\Client
 
 Coroutine Http2 Client
+Start the [local HTTP server](/start/start_http_server) first. This cleartext HTTP/2 example prints `true`, `200` and `Hello Swoole`.
+
 ```php
+<?php
 use Swoole\Http2\Request;
 use Swoole\Coroutine\Http2\Client;
-use function Swoole\Coroutine\run;
 
-run(function () {
-    $domain = 'www.zhihu.com';
-    $cli = new Client($domain, 443, true);
-    $cli->set([
-        'timeout' => -1,
-        'ssl_host_name' => $domain
-    ]);
-    $cli->connect();
-    $req = new Request();
-    $req->method = 'POST';
-    $req->path = '/api/v4/answers/300000000/voters';
-    $req->headers = [
-        'host' => $domain,
-        'user-agent' => 'Chrome/49.0.2587.3',
-        'accept' => 'text/html,application/xhtml+xml,application/xml',
-        'accept-encoding' => 'gzip'
-    ];
-    $req->data = '{"type":"up"}';
-    $cli->send($req);
-    $response = $cli->recv();
-    var_dump(assert(json_decode($response->data)->error->code === 10002));
+Swoole\Coroutine\run(function () {
+    $client = new Client('127.0.0.1', 9501);
+    $client->set(['timeout' => 2.0]);
+    if (!$client->connect()) {
+        throw new RuntimeException($client->errMsg, $client->errCode);
+    }
+    try {
+        $request = new Request();
+        $request->method = 'GET';
+        $request->path = '/';
+        $id = $client->send($request);
+        if ($id === false || ($response = $client->recv(2.0)) === false) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
+        }
+        var_dump($response->streamId === $id, $response->statusCode);
+        echo $response->data;
+    } finally {
+        $client->close();
+    }
 });
 ```
 ## Methods
@@ -167,32 +167,31 @@ Swoole\Coroutine\Http2\Client->write(int $stream_id, mixed $data, bool $end_stre
   * **Usage Example**
 
 ```php
+<?php
 use Swoole\Http2\Request;
 use Swoole\Coroutine\Http2\Client;
-use function Swoole\Coroutine\run;
 
-run(function () {
-    $cli = new Client('127.0.0.1', 9518);
-    $cli->set(['timeout' => 1]);
-    var_dump($cli->connect());
-
-    $req3 = new Request();
-    $req3->path = "/index.php";
-    $req3->headers = [
-        'host' => "localhost",
-        "user-agent" => 'Chrome/49.0.2587.3',
-        'accept' => 'text/html,application/xhtml+xml,application/xml',
-        'accept-encoding' => 'gzip',
-    ];
-    $req3->pipeline = true;
-    $req3->method = "POST";
-    $streamId = $cli->send($req3);
-    $cli->write($streamId, ['int' => rand(1000, 9999)]);
-    $cli->write($streamId, ['int' => rand(1000, 9999)]);
-    //end stream
-    $cli->write($streamId, ['int' => rand(1000, 9999), 'end' => true], true);
-    var_dump($cli->recv());
-    $cli->close();
+Swoole\Coroutine\run(function () {
+    $client = new Client('127.0.0.1', 9501);
+    if (!$client->connect()) {
+        throw new RuntimeException($client->errMsg, $client->errCode);
+    }
+    try {
+        $request = new Request();
+        $request->method = 'POST';
+        $request->path = '/upload';
+        $request->pipeline = true;
+        $id = $client->send($request);
+        if ($id === false || !$client->write($id, 'hello ') || !$client->write($id, 'world', true)) {
+            throw new RuntimeException('Unable to send request');
+        }
+        $response = $client->recv(2.0);
+        if ($response !== false) {
+            echo $response->data, PHP_EOL;
+        }
+    } finally {
+        $client->close();
+    }
 });
 ```
 

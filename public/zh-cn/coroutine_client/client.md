@@ -24,6 +24,7 @@ run(function () {
     if (!$client->connect('127.0.0.1', 9501, 0.5))
     {
         echo "connect failed. Error: {$client->errCode}\n";
+        return;
     }
     $client->send("hello world\n");
     echo $client->recv();
@@ -36,14 +37,16 @@ run(function () {
 协程客户端也支持长度和`EOF`协议处理，设置方法与 [Swoole\Client](/client?id=配置) 完全一致。
 
 ```php
-$client = new Swoole\Coroutine\Client(SWOOLE_SOCK_TCP);
-$client->set(array(
-    'open_length_check'     => true,
-    'package_length_type'   => 'N',
-    'package_length_offset' => 0, //第N个字节是包长度的值
-    'package_body_offset'   => 4, //第几个字节开始计算长度
-    'package_max_length'    => 2000000, //协议最大长度
-));
+Swoole\Coroutine\run(function () {
+    $client = new Swoole\Coroutine\Client(SWOOLE_SOCK_TCP);
+    $client->set([
+        'open_length_check' => true,
+        'package_length_type' => 'N',
+        'package_length_offset' => 0,
+        'package_body_offset' => 4,
+        'package_max_length' => 2000000,
+    ]);
+});
 ```
 
 ### __construct()
@@ -289,6 +292,7 @@ run(function () {
     if (!$client->connect('127.0.0.1', 9501, 0.5))
     {
         echo "connect failed. Error: {$client->errCode}\n";
+        return;
     }
     $client->send("hello world\n");
     echo $client->recv();
@@ -306,6 +310,7 @@ run(function () {
     $client = new Client(SWOOLE_SOCK_TCP);
     if (!$client->connect('127.0.0.1', 9501, 0.5)) {
         echo "connect failed. Error: {$client->errCode}\n";
+        return;
     }
     $client->send("hello world\n");
     while (true) {

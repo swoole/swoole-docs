@@ -160,17 +160,19 @@ Swoole\Table->create(): bool
   * **使用示例**
 
 ```php
+<?php
 $table = new Swoole\Table(1024);
 $table->column('id', Swoole\Table::TYPE_INT);
 $table->column('name', Swoole\Table::TYPE_STRING, 64);
-$table->column('num', Swoole\Table::TYPE_FLOAT);
+$table->column('age', Swoole\Table::TYPE_INT);
 $table->create();
 
-$worker = new Swoole\Process(function () {}, false, false);
+$worker = new Swoole\Process(function () use ($table) {
+    $table->set('1', ['id' => 1, 'name' => 'Alice', 'age' => 20]);
+});
 $worker->start();
-
-//$serv = new Swoole\Server('127.0.0.1', 9501);
-//$serv->start();
+Swoole\Process::wait();
+echo $table->get('1', 'name'), PHP_EOL;
 ```
 
 ### set()
@@ -219,16 +221,15 @@ $table->set('3', ['id' => 3, 'name' => 'test3', 'age' => 19]);
     
     如果传入字符串长度超过了列定义时设定的最大尺寸，底层会自动截断。
     
-    ```php
-    $table->column('str_value', Swoole\Table::TYPE_STRING, 5);
-    $table->set('hello', array('str_value' => 'world 123456789'));
-    var_dump($table->get('hello'));
-    ```
+```php
+$table = new Swoole\Table(64);
+$table->column('str_value', Swoole\Table::TYPE_STRING, 5);
+$table->create();
+$table->set('hello', ['str_value' => 'world 123456789']);
+var_dump($table->get('hello', 'str_value'));
+```
 
-    * `str_value`列最大尺寸为5字节，但`set`设置了超过`5`字节的字符串
-    * 底层会自动截取5字节的数据，最终`str_value`的值为`world`
-
-!> 从`v4.3`版本开始，底层对内存长度做了对齐处理。字符串长度必须为8的整数倍，如长度为5会自动对齐到8字节，所以`str_value`的值为`world 12`
+在 `6.3.3` 中，字符串列的容量按 8 字节对齐。此例申请 5 字节，实际可存储 8 字节。写入超长值时会发出警告并截断，最终输出 `string(8) "world 12"`。长度按字节计算，写入多字节文本前应自己检查长度。
 
 ### add()
 

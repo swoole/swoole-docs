@@ -152,17 +152,19 @@ After creating the table using the `create` method, you can read the [memorySize
   * **Usage Example**
 
 ```php
+<?php
 $table = new Swoole\Table(1024);
 $table->column('id', Swoole\Table::TYPE_INT);
 $table->column('name', Swoole\Table::TYPE_STRING, 64);
-$table->column('num', Swoole\Table::TYPE_FLOAT);
+$table->column('age', Swoole\Table::TYPE_INT);
 $table->create();
 
-$worker = new Swoole\Process(function () {}, false, false);
+$worker = new Swoole\Process(function () use ($table) {
+    $table->set('1', ['id' => 1, 'name' => 'Alice', 'age' => 20]);
+});
 $worker->start();
-
-//$serv = new Swoole\Server('127.0.0.1', 9501);
-//$serv->start();
+Swoole\Process::wait();
+echo $table->get('1', 'name'), PHP_EOL;
 ```
 ### set()
 
@@ -210,16 +212,15 @@ $table->set('3', ['id' => 3, 'name' => 'test3', 'age' => 19]);
     
     If the length of the string passed exceeds the maximum size set when defining the column, the underlying system will automatically truncate it.
     
-    ```php
-    $table->column('str_value', Swoole\Table::TYPE_STRING, 5);
-    $table->set('hello', array('str_value' => 'world 123456789'));
-    var_dump($table->get('hello'));
-    ```
+```php
+$table = new Swoole\Table(64);
+$table->column('str_value', Swoole\Table::TYPE_STRING, 5);
+$table->create();
+$table->set('hello', ['str_value' => 'world 123456789']);
+var_dump($table->get('hello', 'str_value'));
+```
 
-    * The `str_value` column has a maximum size of 5 bytes, but a string exceeding `5` bytes is set using `set`.
-    * The system automatically truncates the data to 5 bytes, so the final value of `str_value` will be `world`.
-
-!> Starting from `v4.3`, the underlying system aligns the length of memory. The string length must be a multiple of 8, so a length of 5 will be automatically aligned to 8 bytes. Hence the value of `str_value` will be `world 12`.
+In `6.3.3`, string column capacity is aligned to 8 bytes. Here a request for 5 bytes yields 8 usable bytes. Writing a longer value emits a warning and truncates the data, so this prints `string(8) "world 12"`. Check the byte length of multibyte text before writing.
 
 ### add()
 

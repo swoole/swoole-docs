@@ -619,7 +619,7 @@ Swoole\Server->sendMessage(mixed $message, int $dst_worker_id): bool
   * **示例**
 
 ```php
-$server = new Swoole\Server('0.0.0.0', 9501);
+$server = new Swoole\Server('127.0.0.1', 9501);
 
 $server->set(array(
     'worker_num'      => 2,
@@ -958,9 +958,9 @@ Swoole\Server->bind(int $fd, int $uid): bool
   * **示例**
 
 ```php
-$serv = new Swoole\Server('0.0.0.0', 9501);
+$serv = new Swoole\Server('127.0.0.1', 9501);
 
-$serv->fdlist = [];
+$fdList = [];
 
 $serv->set([
     'worker_num' => 4,
@@ -971,8 +971,8 @@ $serv->on('connect', function ($serv, $fd, $reactor_id) {
     echo "{$fd} connect, worker:" . $serv->worker_id . PHP_EOL;
 });
 
-$serv->on('receive', function (Swoole\Server $serv, $fd, $reactor_id, $data) {
-    $conn = $serv->connection_info($fd);
+$serv->on('receive', function (Swoole\Server $serv, $fd, $reactor_id, $data) use (&$fdList) {
+    $conn = $serv->getClientInfo($fd);
     print_r($conn);
     echo "worker_id: " . $serv->worker_id . PHP_EOL;
     if (empty($conn['uid'])) {
@@ -981,19 +981,19 @@ $serv->on('receive', function (Swoole\Server $serv, $fd, $reactor_id, $data) {
             $serv->send($fd, "bind {$uid} success");
         }
     } else {
-        if (!isset($serv->fdlist[$fd])) {
-            $serv->fdlist[$fd] = $conn['uid'];
+        if (!isset($fdList[$fd])) {
+            $fdList[$fd] = $conn['uid'];
         }
-        print_r($serv->fdlist);
-        foreach ($serv->fdlist as $_fd => $uid) {
+        print_r($fdList);
+        foreach ($fdList as $_fd => $uid) {
             $serv->send($_fd, "{$fd} say:" . $data);
         }
     }
 });
 
-$serv->on('close', function ($serv, $fd, $reactor_id) {
+$serv->on('close', function ($serv, $fd, $reactor_id) use (&$fdList) {
     echo "{$fd} Close". PHP_EOL;
-    unset($serv->fdlist[$fd]);
+    unset($fdList[$fd]);
 });
 
 $serv->start();
@@ -1424,7 +1424,7 @@ Swoole\Server->getSocket(int $port = 0): false|\Socket
     * 使用`socket_set_option`设置`MCAST_JOIN_GROUP`参数可以将`Socket`加入组播，监听网络组播数据包。
 
 ```php
-$server = new Swoole\Server('0.0.0.0', 9905, SWOOLE_BASE, SWOOLE_SOCK_UDP);
+$server = new Swoole\Server('127.0.0.1', 9905, SWOOLE_BASE, SWOOLE_SOCK_UDP);
 $server->set(['worker_num' => 1]);
 $socket = $server->getSocket();
 
@@ -1701,35 +1701,29 @@ Swoole\Server->command(string $name, int $process_id, int $process_type, mixed $
         * 其它值：false
   
   * **使用示例**
-    ```php
-    <?php
-    use Swoole\Http\Server;
-    use Swoole\Http\Request;
-    use Swoole\Http\Response;
+```php
+<?php
+use Swoole\Http\Server;
 
-    $server = new Server('127.0.0.1', 9501, SWOOLE_BASE);
-    $server->addCommand('test_getpid', SWOOLE_SERVER_COMMAND_MASTER | SWOOLE_SERVER_COMMAND_EVENT_WORKER,
-        function ($server, $data) {
-          var_dump($data);
-          return json_encode(['pid' => posix_getpid()]);
-        });
-    $server->set([
-        'log_file' => '/dev/null',
-        'worker_num' => 2,
-    ]);
-
-    $server->on('start', function (Server $serv) {
-        $result = $serv->command('test_getpid', 0, SWOOLE_SERVER_COMMAND_MASTER, ['type' => 'master']);
-        Assert::eq($result['pid'], $serv->getMasterPid());
-        $result = $serv->command('test_getpid', 1, SWOOLE_SERVER_COMMAND_EVENT_WORKER, ['type' => 'worker']);
-        Assert::eq($result['pid'], $serv->getWorkerPid(1));
-        $result = $serv->command('test_not_found', 1, SWOOLE_SERVER_COMMAND_EVENT_WORKER, ['type' => 'worker']);
-        Assert::false($result);
-
-        $serv->shutdown();
-    });
-
-    $server->on('request', function (Request $request, Response $response) {
-    });
-    $server->start();
-    ```
+$server = new Server('127.0.0.1', 9501, SWOOLE_BASE);
+$server->set(['worker_num' => 2]);
+$server->addCommand('get_pid', SWOOLE_SERVER_COMMAND_MASTER | SWOOLE_SERVER_COMMAND_EVENT_WORKER,
+    function ($server, $data) {
+        return json_encode(['pid' => getmypid()]);
+    }
+);
+$server->on('start', function (Server $server) {
+    try {
+        $master = $server->command('get_pid', 0, SWOOLE_SERVER_COMMAND_MASTER, []);
+        $worker = $server->command('get_pid', 1, SWOOLE_SERVER_COMMAND_EVENT_WORKER, []);
+        var_dump($master['pid'] === $server->getMasterPid());
+        var_dump($worker['pid'] === $server->getWorkerPid(1));
+    } finally {
+        $server->shutdown();
+    }
+});
+$server->on('request', function ($request, $response) {
+    $response->end('ok');
+});
+$server->start();
+```

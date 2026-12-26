@@ -84,6 +84,10 @@ php -r 'echo swoole_version(), PHP_EOL;'
 
 启用[协程 SSH2](/ssh2)，需要 `libssh2 >= 1.9.0`。
 
+#### --with-swoole-firebird
+
+使用 `--with-swoole-firebird[=DIR]` 构建 [PDO Firebird 协程支持](/runtime?id=swoole_hook_pdo_firebird)。`DIR` 指向 Firebird 安装目录。
+
 #### --enable-swoole-ftp
 
 启用 FTP 支持。

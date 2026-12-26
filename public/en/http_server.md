@@ -541,7 +541,7 @@ Swoole\Http\Response->redirect(string $location, int $http_code = 302): bool
 * **Example**
 
 ```php
-$http = new Swoole\Http\Server("0.0.0.0", 9501, SWOOLE_BASE);
+$http = new Swoole\Http\Server("127.0.0.1", 9501, SWOOLE_BASE);
 
 $http->on('request', function ($req, Swoole\Http\Response $resp) {
     $resp->redirect("http://www.baidu.com/", 301);
@@ -635,40 +635,40 @@ Swoole\Http\Response->detach(): bool
 
   ?> In some cases, it is necessary to send a response to the client in a [Task process](/learn?id=taskworker-process). In this case, `detach` can be used to make the `$response` object independent. The `$response` object can be reconstructed in the [Task process](/learn?id=taskworker-process), and an HTTP request response can be initiated.
 
-  ```php
-  $http = new Swoole\Http\Server("0.0.0.0", 9501);
+Use `SWOOLE_PROCESS` explicitly so that the task worker can look up the connection by session ID. Check the result of `create()` because the client may have disconnected.
 
-  $http->set(['task_worker_num' => 1, 'worker_num' => 1]);
+```php
+<?php
+use Swoole\Http\Response;
+use Swoole\Http\Server;
 
-  $http->on('request', function ($req, Swoole\Http\Response $resp) use ($http) {
-      $resp->detach();
-      $http->task(strval($resp->fd));
-  });
-
-  $http->on('finish', function () {
-      echo "task finish";
-  });
-
-  $http->on('task', function ($serv, $task_id, $worker_id, $data) {
-      var_dump($data);
-      $resp = Swoole\Http\Response::create($data);
-      $resp->end("in task");
-      echo "async task\n";
-  });
-
-  $http->start();
-  ```
+$http = new Server('127.0.0.1', 9501, SWOOLE_PROCESS);
+$http->set(['worker_num' => 1, 'task_worker_num' => 1]);
+$http->on('request', function ($request, Response $response) use ($http) {
+    $fd = $response->fd;
+    if ($response->detach() && $http->task($fd) === false) {
+        $http->close($fd);
+    }
+});
+$http->on('task', function (Server $server, $taskId, $workerId, $fd) {
+    $response = Response::create($server, $fd);
+    if ($response !== false) {
+        $response->end("in task\n");
+    }
+});
+$http->start();
+```
 
   * **Send arbitrary content**
 
   ?> In some special scenarios, it is necessary to send specific response content to the client. The `end` method provided by the `Http\Response` object cannot meet the requirements. You can use `detach` to separate the response object, then assemble the HTTP protocol response data on your own, and use `Server->send` to send the data.
 
   ```php
-  $http = new Swoole\Http\Server("0.0.0.0", 9501);
+  $http = new Swoole\Http\Server("127.0.0.1", 9501);
 
   $http->on('request', function ($req, Swoole\Http\Response $resp) use ($http) {
       $resp->detach();
-      $http->send($resp->fd, "HTTP/1.1 200 OK\r\nServer: server\r\n\r\nHello World\n");
+      $http->send($resp->fd, "HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\nHello World\n");
   });
 
   $http->start();
@@ -724,13 +724,15 @@ use Swoole\Http\Server;
 use Swoole\Http\Request;
 use Swoole\Http\Response;
 
-$http = new Server('0.0.0.0', 9501);
+$http = new Server('127.0.0.1', 9501);
 
 $http->on('request', function (Request $req, Response $resp) {
     var_dump($resp->isWritable()); // true
     $resp->end('hello');
     var_dump($resp->isWritable()); // false
-    $resp->setStatusCode(403); // http response is unavailable (maybe it has been ended or detached)
+    if ($resp->isWritable()) {
+        $resp->status(403);
+    }
 });
 
 $http->start();
@@ -831,7 +833,7 @@ $server->set([
 Defaults to `false`. Set [document_root](/http_server?id=document_root). In `v6.3.0` the built-in handler serves only `GET` and `HEAD`. Other methods such as `POST /images/logo.png` reach the application callback. Directory redirects add a missing trailing slash and preserve the query string.
 
 * Supports `ETag` and conditional requests. `HEAD` returns headers only. Multi-range responses support up to 16 ranges. If the combined selection exceeds the file size the server returns the complete file
-* In `v6.3.3` the [coroutine HTTP server](/coroutine/http_server) shares this logic. `static_handler_locations` matches path boundaries. `/static` matches `/static/app.js` and excludes `/static-old/app.js`
+* In `v6.3.3` this feature is available on `Swoole\Http\Server`. The [coroutine HTTP server](/coroutine/http_server) does not support it. `static_handler_locations` matches path boundaries, so `/static` matches `/static/app.js` and excludes `/static-old/app.js`.
 
 ### http_autoindex
 
@@ -862,6 +864,27 @@ $server->set([
 ```
 
 !> Available in Swoole version `v4.8.12` or later
+### url_rewrite_rules
+
+The static file handler tries rewrite rules in array order. Keys and values must be strings. A plain key replaces a path prefix and preserves the suffix. A key enclosed in `~` uses C++ `std::regex` syntax. The replacement can refer to captures such as `$1`. Invalid expressions are ignored.
+
+Create `public/static/42.html` under the script directory. Both URLs below resolve to this file without redirecting the browser.
+
+```php
+$server->set([
+    'document_root' => __DIR__ . '/public',
+    'enable_static_handler' => true,
+    'static_handler_locations' => ['/static'],
+    'url_rewrite_rules' => [
+        '/article/' => '/static/',
+        '~^/post/(\d+)$~' => '/static/$1.html',
+    ],
+]);
+```
+
+* `/article/42.html`
+* `/post/42`
+
 ### static_handler_locations
 
 ?> **Set the paths for static handlers. Type is array, not enabled by default.**

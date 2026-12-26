@@ -97,9 +97,9 @@ $http->set([
     'worker_num' => 4,
 ]);
 
-$http->on('request', function ($request, Swoole\Http\Server $response) {
+$http->on('request', function ($request, Swoole\Http\Response $response) {
     $response->header('Last-Modified', 'Thu, 18 Jun 2015 10:24:27 GMT');
-    $response->header('E-Tag', '55829c5b-17');
+    $response->header('ETag', '"55829c5b-17"');
     $response->header('Accept-Ranges', 'bytes');    
     $response->end("<h1>\nHello Swoole.\n</h1>");
 });
@@ -139,7 +139,7 @@ Example:
 
 ```php
 <?php
-$serv = new Swoole\Server('0.0.0.0', 9501, SWOOLE_PROCESS);
+$serv = new Swoole\Server('127.0.0.1', 9501, SWOOLE_PROCESS);
 $serv->set(array(
     'worker_num' => 1,
     'max_wait_time' => 60,
@@ -148,9 +148,9 @@ $serv->set(array(
 $serv->on('receive', function (Swoole\Server $serv, $fd, $reactor_id, $data) {
 
     echo "[#" . $serv->worker_id . "]\tClient[$fd] receive data: $data\n";
-    
-    Swoole\Timer::tick(5000, function () {
-        echo 'tick';
+
+    Swoole\Timer::after(500, function () {
+        echo 'done';
     });
 });
 
@@ -162,12 +162,19 @@ For example, in the above code, if `reload_async` is not used, the timer created
 
 In order to support the asynchronous restart feature, a new [onWorkerExit](/server/events?id=onWorkerExit) event has been added at the underlying level. When the old `Worker` is about to exit, the `onWorkerExit` event will be triggered. In the callback function of this event, the application layer can attempt to clean up certain long-lived `Socket` connections until there are no more fds in the [event loop](/learn?id=what-is-eventloop) or the process exits after reaching the [max_wait_time](/server/setting?id=max_wait_time).
 
+Register these callbacks before `$serv->start()` to clear the recurring timer when a worker exits.
+
 ```php
-$serv->on('WorkerExit', function (Swoole\Server $serv, $worker_id) {
-    $redisState = $serv->redis->getState();
-    if ($redisState == Swoole\Redis::STATE_READY or $redisState == Swoole\Redis::STATE_SUBSCRIBE)
-    {
-        $serv->redis->close();
+$timerId = null;
+$serv->on('WorkerStart', function () use (&$timerId) {
+    $timerId = Swoole\Timer::tick(1000, function () {
+        echo "tick\n";
+    });
+});
+$serv->on('WorkerExit', function () use (&$timerId) {
+    if ($timerId !== null) {
+        Swoole\Timer::clear($timerId);
+        $timerId = null;
     }
 });
 ```
@@ -257,21 +264,19 @@ Absolutely not. Each process must create its own `Redis`, `MySQL`, `PDO` connect
 
 Example:
 
+This synchronous worker creates one connection per process. For concurrent coroutines use a [connection pool](/coroutine/conn_pool).
+
 ```php
-$server = new Swoole\Server('0.0.0.0', 9502);
-
-// Redis/MySQL connection must be created in the onWorkerStart event
-$server->on('workerstart', function($server, $id) {
+$server = new Swoole\Server('127.0.0.1', 9502);
+$server->set(['worker_num' => 1, 'enable_coroutine' => false]);
+$redis = null;
+$server->on('WorkerStart', function () use (&$redis) {
     $redis = new Redis();
-	$redis->connect('127.0.0.1', 6379);
-	$server->redis = $redis;
+    $redis->connect('127.0.0.1', 6379, 1.0);
 });
-
-$server->on('receive', function (Swoole\Server $server, $fd, $reactor_id, $data) {	
-	$value = $server->redis->get("key");
-	$server->send($fd, "Swoole: ".$value);
+$server->on('receive', function ($server, $fd, $reactorId, $data) use (&$redis) {
+    $server->send($fd, 'Swoole: ' . $redis->get('key'));
 });
-
 $server->start();
 ```
 ## Connection Closed Issue

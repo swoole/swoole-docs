@@ -26,26 +26,24 @@ run(function () {
     });
     $server->start();
 });
-echo 1;//won't be executed
+echo 1; // Runs after shutdown
 ```
 
 * **Add 2 concurrent coroutines to do something**
 
 ```php
 use Swoole\Coroutine;
-use function Swoole\Coroutine\run;
 
-run(function () {
-    Coroutine::create(function() {
-        var_dump(file_get_contents("http://www.xinhuanet.com/"));
+Coroutine\run(function () {
+    Coroutine::create(function () {
+        echo trim(file_get_contents(__FILE__)) !== '' ? "read\n" : "empty\n";
     });
-
-    Coroutine::create(function() {
-        Coroutine::sleep(1);
+    Coroutine::create(function () {
+        Coroutine::sleep(0.01);
         echo "done\n";
     });
 });
-echo 1;//will be executed
+echo "finished\n";
 ```
 
 !> Available in `Swoole v4.4+`.

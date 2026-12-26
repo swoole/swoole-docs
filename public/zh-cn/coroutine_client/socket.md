@@ -6,33 +6,30 @@
 
 ## 完整示例
 
+先启动 [TCP 服务器](/start/start_tcp_server)。此示例只读取一次响应，TCP 分包时需要继续读取。
+
 ```php
+<?php
 use Swoole\Coroutine;
-use function Swoole\Coroutine\run;
+use Swoole\Coroutine\Socket;
 
-run(function () {
-    $socket = new Coroutine\Socket(AF_INET, SOCK_STREAM, 0);
-
-    $retval = $socket->connect('127.0.0.1', 9601);
-    while ($retval)
-    {
-        $n = $socket->send('hello');
-        var_dump($n);
-
-        $data = $socket->recv();
-        var_dump($data);
-
-        //发生错误或对端关闭连接，本端也需要关闭
-        if ($data === '' || $data === false) {
-            echo "errCode: {$socket->errCode}\n";
-            $socket->close();
-            break;
+Coroutine\run(function () {
+    $socket = new Socket(AF_INET, SOCK_STREAM, 0);
+    try {
+        if (!$socket->connect('127.0.0.1', 9501, 1.0)) {
+            throw new RuntimeException($socket->errMsg, $socket->errCode);
         }
-
-        Coroutine::sleep(1.0);
+        if ($socket->sendAll("hello\n", 1.0) === false) {
+            throw new RuntimeException($socket->errMsg, $socket->errCode);
+        }
+        $reply = $socket->recv(8192, 1.0);
+        if ($reply === false) {
+            throw new RuntimeException($socket->errMsg, $socket->errCode);
+        }
+        echo $reply;
+    } finally {
+        $socket->close();
     }
-
-    var_dump($retval, $socket->errCode, $socket->errMsg);
 });
 ```
 
@@ -173,8 +170,9 @@ package_length_offset | int
 package_body_offset | int
 package_length_func | callable
 package_max_length | int
+ssl_grease | int
 
-!> 上述所有参数的意义和[Server->set()](/server/setting?id=open_eof_check)完全一致，在此不再赘述。
+分包参数另见 [Server 配置](/server/setting?id=open_eof_check)。`ssl_grease` 仅在使用 BoringSSL 的构建中生效，取值限制在 `0–255`。
 
   * **示例**
 
@@ -278,22 +276,19 @@ Swoole\Coroutine\Socket->accept(float $timeout = 0): Swoole\Coroutine\Socket|fal
 
 ```php
 use Swoole\Coroutine;
-use function Swoole\Coroutine\run;
+use Swoole\Coroutine\Socket;
 
-run(function () {
-$socket = new Coroutine\Socket(AF_INET, SOCK_STREAM, 0);
-$socket->bind('127.0.0.1', 9601);
-$socket->listen(128);
-
-    while(true) {
-        echo "Accept: \n";
-        $client = $socket->accept();
-        if ($client === false) {
-            var_dump($socket->errCode);
-        } else {
-            var_dump($client);
-        }
+Coroutine\run(function () {
+    $server = new Socket(AF_INET, SOCK_STREAM, 0);
+    if (!$server->bind('127.0.0.1', 9601) || !$server->listen(128)) {
+        throw new RuntimeException($server->errMsg, $server->errCode);
     }
+    $client = $server->accept(5.0);
+    if ($client !== false) {
+        $client->sendAll("hello\n");
+        $client->close();
+    }
+    $server->close();
 });
 ```
 
@@ -550,10 +545,21 @@ Swoole\Coroutine\Socket->readVector(array $io_vector, float $timeout = 0): false
   * **示例** 
 
 ```php
-$socket = new Swoole\Coroutine\Socket(AF_INET, SOCK_STREAM, 0);
-// 如果对端发来了helloworld
-$ret = $socket->readVector([5, 5]);
-// 那么，$ret是['hello', 'world']
+<?php
+Swoole\Coroutine\run(function () {
+    $pair = swoole_coroutine_socketpair(AF_UNIX, SOCK_STREAM, 0);
+    if ($pair === false) {
+        throw new RuntimeException('socketpair failed');
+    }
+    [$writer, $reader] = $pair;
+    try {
+        $writer->sendAll('helloworld', 1.0);
+        var_dump($reader->readVector([5, 5], 1.0));
+    } finally {
+        $writer->close();
+        $reader->close();
+    }
+});
 ```
 
 ### readVectorAll()
@@ -622,9 +628,23 @@ Swoole\Coroutine\Socket->writeVector(array $io_vector, float $timeout = 0): fals
   * **示例** 
 
 ```php
-$socket = new Swoole\Coroutine\Socket(AF_INET, SOCK_STREAM, 0);
-// 此时会按照数组里面的顺序发送给对端，实际上就是发送helloworld
-$socket->writeVector(['hello', 'world']);
+<?php
+Swoole\Coroutine\run(function () {
+    $pair = swoole_coroutine_socketpair(AF_UNIX, SOCK_STREAM, 0);
+    if ($pair === false) {
+        throw new RuntimeException('socketpair failed');
+    }
+    [$writer, $reader] = $pair;
+    try {
+        $sent = $writer->writeVector(['hello', 'world'], 1.0);
+        if ($sent > 0) {
+            echo $reader->recvAll($sent, 1.0), PHP_EOL;
+        }
+    } finally {
+        $writer->close();
+        $reader->close();
+    }
+});
 ```
 
 ### writeVectorAll()
@@ -661,9 +681,23 @@ Swoole\Coroutine\Socket->writeVectorAll(array $io_vector, float $timeout = 0): f
   * **示例** 
 
 ```php
-$socket = new Swoole\Coroutine\Socket(AF_INET, SOCK_STREAM, 0);
-// 此时会按照数组里面的顺序发送给对端，实际上就是发送helloworld
-$socket->writeVectorAll(['hello', 'world']);
+<?php
+Swoole\Coroutine\run(function () {
+    $pair = swoole_coroutine_socketpair(AF_UNIX, SOCK_STREAM, 0);
+    if ($pair === false) {
+        throw new RuntimeException('socketpair failed');
+    }
+    [$writer, $reader] = $pair;
+    try {
+        $sent = $writer->writeVectorAll(['hello', 'world'], 1.0);
+        if ($sent === 10) {
+            var_dump($reader->readVectorAll([5, 5], 1.0));
+        }
+    } finally {
+        $writer->close();
+        $reader->close();
+    }
+});
 ```
 
 ### recvPacket()

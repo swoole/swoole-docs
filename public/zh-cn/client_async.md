@@ -8,30 +8,28 @@
 
 ## 完整示例
 
+先启动 [TCP 服务器](/start/start_tcp_server)，再运行此脚本。
+
 ```php
-$cli = new Swoole\Async\Client(SWOOLE_SOCK_TCP);
+<?php
+use Swoole\Async\Client;
 
-$client->on("connect", function(Swoole\Async\Client $client) {
-    Assert::true($client->isConnected());
-    $client->send(RandStr::gen(1024, RandStr::ALL));
+$client = new Client(SWOOLE_SOCK_TCP);
+$client->on('connect', function (Client $client) {
+    $client->send("hello world\n");
 });
-
-$client->on("receive", function(Swoole\Async\Client $client, string $data){
-    $recv_len = strlen($data);
-    $client->send(RandStr::gen(1024, RandStr::ALL));
+$client->on('receive', function (Client $client, string $data) {
+    echo $data;
     $client->close();
-    Assert::false($client->isConnected());
 });
-
-$client->on("error", function(Swoole\Async\Client $client) {
-    echo "error";
+$client->on('error', function (Client $client) {
+    echo "Connection failed: {$client->errCode}\n";
 });
-
-$client->on("close", function(Swoole\Async\Client $client) {
-    echo "close";
+$client->on('close', function (Client $client) {
+    echo "closed\n";
 });
-
-$client->connect("127.0.0.1", 9501, 0.2);
+$client->connect('127.0.0.1', 9501, 1.0);
+Swoole\Event::wait();
 ```
 
 ## 方法

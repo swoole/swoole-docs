@@ -781,6 +781,8 @@ $client->set(array(
 ```
 ### http_proxy
 
+Use `http_proxy_username` for the username. The alias `http_proxy_user` is accepted. If both are present, `http_proxy_username` takes precedence.
+
 Configure HTTP proxy.
 
 !> `http_proxy_port` and `http_proxy_password` cannot be `null`.

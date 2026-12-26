@@ -828,6 +828,8 @@ $client->set(array(
 
 ### http_proxy
 
+用户名可使用 `http_proxy_username`，也兼容 `http_proxy_user`。同时提供时优先使用 `http_proxy_username`。
+
 配置HTTP代理。
 
 !> `http_proxy_port`、`http_proxy_password`不允许为`null`。

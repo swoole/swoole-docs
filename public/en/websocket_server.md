@@ -3,7 +3,7 @@
 Using the built-in `WebSocket` server support, you can write an asynchronous IO multi-process `WebSocket` server in just a few lines of `PHP` code.
 
 ```php
-$server = new Swoole\WebSocket\Server("0.0.0.0", 9501);
+$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
 
 $server->on('open', function (Swoole\WebSocket\Server $server, $request) {
     echo "server: handshake success with fd{$request->fd}\n";
@@ -34,7 +34,7 @@ $server->start();
 To determine whether a connection is a WebSocket client or not, you can use the following example to get connection information and check the `websocket_status` field in the returned array.
 
 ```php
-$server = new Swoole\WebSocket\Server("0.0.0.0", 9501);
+$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
 $server->on('message', function (Swoole\WebSocket\Server $server, $frame) {
     $client = $server->getClientInfo($frame->fd);
     // Alternatively, you can use $client = $server->connection_info($frame->fd);
@@ -180,7 +180,7 @@ The `Swoole\WebSocket\Server` inherits from [Swoole\Http\Server](/http_server), 
 ### Procedural Style Code
 
 ```php
-$server = new Swoole\WebSocket\Server("0.0.0.0", 9501);
+$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
 $server->on('open', function (Swoole\WebSocket\Server $server, $request) {
     echo "server: handshake success with fd{$request->fd}\n";
 });
@@ -212,7 +212,7 @@ class WebSocketServer
 
     public function __construct()
     {
-        $this->server = new Swoole\WebSocket\Server("0.0.0.0", 9501);
+        $this->server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
         $this->server->on('open', function (Swoole\WebSocket\Server $server, $request) {
             echo "server: handshake success with fd{$request->fd}\n";
         });
@@ -463,7 +463,7 @@ $server->set([
 ?> When enabled, you can receive close frames sent by clients or servers in the `onMessage` callback of `Swoole\WebSocket\Server`, and developers can handle them accordingly.
 
 ```php
-$server = new Swoole\WebSocket\Server("0.0.0.0", 9501);
+$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
 $server->set(array("open_websocket_close_frame" => true));
 $server->on('open', function (Swoole\WebSocket\Server $server, $request) {
 });
@@ -500,7 +500,7 @@ $server->set([
 * **Example**
 
 ```php
-$server = new Swoole\WebSocket\Server("0.0.0.0", 9501);
+$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
 $server->set(array("open_websocket_ping_frame" => true));
 $server->on('open', function (Swoole\WebSocket\Server $server, $request) {
 });
@@ -539,7 +539,7 @@ $server->set([
 * **Example**
 
 ```php
-$server = new Swoole\WebSocket\Server("0.0.0.0", 9501);
+$server = new Swoole\WebSocket\Server("127.0.0.1", 9501);
 $server->set(array("open_websocket_pong_frame" => true));
 $server->on('open', function (Swoole\WebSocket\Server $server, $request) {
 });
@@ -616,36 +616,43 @@ run(function () {
 
 * **Server**
 
+The server replies to Ping frames automatically by default. Start this server before running the client.
+
 ```php
-use Swoole\WebSocket\Frame;
+<?php
 use Swoole\WebSocket\Server;
 
 $server = new Server('127.0.0.1', 9501);
-$server->on('message', function (Server $server, Frame $frame) {
-    $pingFrame = new Frame;
-    $pingFrame->opcode = WEBSOCKET_OPCODE_PING;
-    $server->push($frame->fd, $pingFrame);
+$server->set(['worker_num' => 1]);
+$server->on('message', function (Server $server, $frame) {
+    $server->push($frame->fd, $frame->data);
 });
 $server->start();
 ```
 
 * **Client**
 
-```php
-use Swoole\WebSocket\Frame;
-use Swoole\Coroutine\Http\Client;
-use function Swoole\Coroutine\run;
+Enable `open_websocket_pong_frame` to receive Pong frames through `recv()`. A successful run prints `bool(true)`.
 
-run(function () {
-    $cli = new Client('127.0.0.1', 9501);
-    $cli->upgrade('/');
-    $pingFrame = new Frame;
-    $pingFrame->opcode = WEBSOCKET_OPCODE_PING;
-    // Send PING
-    $cli->push($pingFrame);
-    
-    // Receive PONG
-    $pongFrame = $cli->recv();
-    var_dump($pongFrame->opcode === WEBSOCKET_OPCODE_PONG);
+```php
+<?php
+use Swoole\Coroutine\Http\Client;
+use Swoole\WebSocket\Frame;
+
+Swoole\Coroutine\run(function () {
+    $client = new Client('127.0.0.1', 9501);
+    $client->set(['open_websocket_pong_frame' => true]);
+    try {
+        if (!$client->upgrade('/')) {
+            throw new RuntimeException('Handshake failed');
+        }
+        $ping = new Frame();
+        $ping->opcode = WEBSOCKET_OPCODE_PING;
+        $client->push($ping);
+        $pong = $client->recv(2.0);
+        var_dump($pong instanceof Frame && $pong->opcode === WEBSOCKET_OPCODE_PONG);
+    } finally {
+        $client->close();
+    }
 });
 ```

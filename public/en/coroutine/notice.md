@@ -164,6 +164,7 @@ Multiple coroutines are executed concurrently, so class static variables/global 
 
 ```php
 $server = new Swoole\Http\Server('127.0.0.1', 9501);
+$server->set(['worker_num' => 1]);
 
 $_array = [];
 $server->on('request', function ($request, $response) {
@@ -198,76 +199,23 @@ curl http://127.0.0.1:9501/b
 * Similarly, using class static variables `Class::$array`, global object properties `$object->array`, other superglobals like `$GLOBALS`, etc., to store context in coroutine programs is very dangerous. Unexpected behavior may occur.
 
 ![](../_images/coroutine/notice-1.png)
-#### Correct example: managing context with Context
+#### Use the current coroutine's context
 
-You can use a `Context` class to manage coroutine context. In the `Context` class, `Coroutine::getuid` is used to get the coroutine `ID`, then isolate global variables between different coroutines and clean up context data when the coroutine exits.
+Store request data in [Coroutine::getContext()](/coroutine/coroutine?id=getcontext). Request `/b` while `/a` is waiting. The responses are still `a` and `b` respectively. The context is released when the coroutine exits, so no global array of coroutine IDs is needed.
 
 ```php
+<?php
 use Swoole\Coroutine;
 
-class Context
-{
-    protected static $pool = [];
-
-    static function get($key)
-    {
-        $cid = Coroutine::getuid();
-        if ($cid < 0)
-        {
-            return null;
-        }
-        if(isset(self::$pool[$cid][$key])){
-            return self::$pool[$cid][$key];
-        }
-        return null;
-    }
-
-    static function put($key, $item)
-    {
-        $cid = Coroutine::getuid();
-        if ($cid > 0)
-        {
-            self::$pool[$cid][$key] = $item;
-        }
-
-    }
-
-    static function delete($key = null)
-    {
-        $cid = Coroutine::getuid();
-        if ($cid > 0)
-        {
-            if($key){
-                unset(self::$pool[$cid][$key]);
-            }else{
-                unset(self::$pool[$cid]);
-            }
-        }
-    }
-}
-```
-
-Usage:
-
-```php
-use Swoole\Coroutine\Context;
-
 $server = new Swoole\Http\Server('127.0.0.1', 9501);
-
+$server->set(['worker_num' => 1]);
 $server->on('request', function ($request, $response) {
-    if ($request->server['request_uri'] == '/a') {
-        Context::put('name', 'a');
-        co::sleep(1.0);
-        echo Context::get('name');
-        $response->end(Context::get('name'));
-        // Clean up on coroutine exit
-        Context::delete('name');
-    } else {
-        Context::put('name', 'b');
-        $response->end();
-        // Clean up on coroutine exit
-        Context::delete();
+    $context = Coroutine::getContext();
+    $context['name'] = $request->server['request_uri'] === '/a' ? 'a' : 'b';
+    if ($context['name'] === 'a') {
+        Coroutine::sleep(1.0);
     }
+    $response->end($context['name']);
 });
 $server->start();
 ```

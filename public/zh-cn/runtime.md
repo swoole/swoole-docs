@@ -2,20 +2,7 @@
 
 !> `v6.3.0` 起，协程运行期间还会禁用 `pcntl_signal()`、`pcntl_sigprocmask()`、`pcntl_alarm()`、`pcntl_waitid()` 和 `pcntl_forkx()`。请使用 [Process::signal()](/process/process?id=signal) 注册信号回调，用 [Timer](/timer) 设置定时任务，用 [Coroutine\System](/coroutine/system) 等待子进程。
 
-
-相对于`Swoole1.x`，`Swoole4+`提供了协程这个大杀器，所有业务代码都是同步的，但底层的`IO`却是异步的，保证并发的同时避免了传统异步回调所带来的离散的代码逻辑和陷入多层回调中导致代码无法维护，要达到这个效果必须所有的`IO`请求都是[异步IO](/learn?id=同步io异步io)，而`Swoole1.x`时代提供的`MySQL`、`Redis`等客户端虽然是异步IO，但是是异步回调的编程方式，不是协程方式，所以在`Swoole4`时代移除了这些客户端。
-
-为了解决这些客户端的协程支持问题Swoole开发组做了大量的工作：
-
-- 刚开始，针对每种类型的客户端都做了一个协程客户端，详见[协程客户端](/coroutine_client/init)，但这样做有3个问题：
-
-  * 实现复杂，每个客户端细枝末节的协议都很复杂，想都完美的支持工作量巨大。
-  * 用户需要更改的代码比较多，比如原来查询`MySQL`是用的PHP原生的`PDO`，那么现在需要用[Swoole\Coroutine\MySQL](/coroutine_client/mysql)的方法。
-  * 很难覆盖到所有的操作，比如`proc_open()`、`sleep()`函数等等也可能阻塞住导致程序变成同步阻塞的。
-
-- 针对上述问题，Swoole开发组换了实现思路，采用`Hook`原生PHP函数的方式实现协程客户端，通过一行代码就可以让原来的同步IO的代码变成可以[协程调度](/coroutine?id=协程调度)的[异步IO](/learn?id=同步io异步io)，即`一键协程化`。
-
-!> 此特性在`v4.3`版本后开始稳定，能`协程化`的函数也越来越多，所以有些之前写的协程客户端已经不再推荐使用了，详情查看[协程客户端](/coroutine_client/init)，例如：在`v4.3+`支持了文件操作(`file_get_contents`、`fread`等)的`协程化`，如果使用的是`v4.3+`版本就可以直接使用`协程化`而不是使用Swoole提供的[协程文件操作](/coroutine/system)了。
+Runtime Hook 使部分 PHP 函数在协程遇到 I/O 等待时挂起，让其他协程继续运行。先按需选择 Hook，再启动[协程容器](/coroutine/scheduler)或[服务器](/server/setting?id=hook_flags)。Hook 不会自动为普通 PHP 代码创建协程。
 
 ## 函数原型
 
@@ -37,7 +24,7 @@ Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_TCP | SWOOLE_HOOK_SLEEP]);
 
 ### SWOOLE_HOOK_ALL
 
-启用当前构建支持的 Hook。原生 cURL Hook 需要编译时启用对应支持。排除单个选项时使用按位与和取反。
+默认组合不包含 `SWOOLE_HOOK_MONGODB`。编译了原生 cURL 支持时选择 `SWOOLE_HOOK_NATIVE_CURL`，否则选择 `SWOOLE_HOOK_CURL`。排除单个标志时使用按位与和取反。
 
 ```php
 Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL & ~SWOOLE_HOOK_SLEEP);
@@ -45,38 +32,45 @@ Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL & ~SWOOLE_HOOK_SLEEP);
 
 ### SWOOLE_HOOK_TCP
 
-`v4.1`开始支持，TCP Socket类型的stream，包括最常见的`Redis`、`PDO`、`Mysqli`以及用PHP的 [streams](https://www.php.net/streams) 系列函数操作TCP连接的操作，都可以`Hook`，示例：
+这个标志让 PHP 流的 TCP 操作可以在协程中让出执行权。下面两个示例需要 `phpredis` 扩展和监听 `127.0.0.1:6379` 的本地 Redis 实例。在 Redis 中执行 `SET key hello` 后再运行示例。
 
 ```php
-Co::set(['hook_flags' => SWOOLE_HOOK_TCP]);
+<?php
+use Swoole\Coroutine;
 
-Co\run(function() {
-    for ($c = 100; $c--;) {
-        go(function () {//创建100个协程
+Coroutine::set(['hook_flags' => SWOOLE_HOOK_TCP]);
+Coroutine\run(function () {
+    for ($i = 0; $i < 2; $i++) {
+        Coroutine::create(function () {
             $redis = new Redis();
-            $redis->connect('127.0.0.1', 6379);//此处产生协程调度，cpu切到下一个协程，不会阻塞进程
-            $redis->get('key');//此处产生协程调度，cpu切到下一个协程，不会阻塞进程
+            $redis->connect('127.0.0.1', 6379, 1.0);
+            echo $redis->get('key'), PHP_EOL;
+            $redis->close();
         });
     }
 });
 ```
 
-上述代码使用的就是原生的`Redis`类，但是其实已经变成了`异步IO`，`Co\run()`是创建了[协程容器](/coroutine/scheduler)，`go()`是创建协程，这两个操作在`Swoole`提供的[Swoole\Server类簇](/server/init)都是自动做好的，不需要手动做，参考[enable_coroutine](/server/setting?id=enable_coroutine)。
-
-也就是说传统的`PHP`程序员用最熟悉的逻辑代码就能写出高并发、高性能的程序，如下：
+在 [HTTP 服务器](/http_server) 中启用 `enable_coroutine` 后，请求回调已经在协程中运行。每个请求创建自己的 Redis 连接。访问 `http://127.0.0.1:9501/`，响应为 `hello`。
 
 ```php
-Co::set(['hook_flags' => SWOOLE_HOOK_TCP]);
-
-$http = new Swoole\Http\Server("0.0.0.0", 9501);
-$http->set(['enable_coroutine' => true]);
-
+<?php
+$http = new Swoole\Http\Server('127.0.0.1', 9501);
+$http->set([
+    'worker_num' => 1,
+    'enable_coroutine' => true,
+    'hook_flags' => SWOOLE_HOOK_TCP,
+]);
 $http->on('request', function ($request, $response) {
-      $redis = new Redis();
-      $redis->connect('127.0.0.1', 6379);//此处产生协程调度，cpu切到下一个协程(下一个请求)，不会阻塞进程
-      $redis->get('key');//此处产生协程调度，cpu切到下一个协程(下一个请求)，不会阻塞进程
+    $redis = new Redis();
+    $redis->connect('127.0.0.1', 6379, 1.0);
+    try {
+        $value = $redis->get('key');
+        $response->end($value === false ? 'missing' : $value);
+    } finally {
+        $redis->close();
+    }
 });
-
 $http->start();
 ```
 
@@ -112,7 +106,7 @@ Co::set(['hook_flags' => SWOOLE_HOOK_UDP]);
 
 Co\run(function () {
     $socket = stream_socket_server(
-        'udp://0.0.0.0:6666',
+        'udp://127.0.0.1:6666',
         $errno,
         $errstr,
         STREAM_SERVER_BIND
@@ -153,33 +147,23 @@ Co\run(function () {
 
 `v4.2`开始支持。SSL Socket类型的stream，示例：
 
-```php
-Co::set(['hook_flags' => SWOOLE_HOOK_SSL]);
+本例连接本机 `9443` 端口的 TLS 测试服务。证书应对 `localhost` 有效。将签发证书的 CA 文件保存为同目录的 `ca.pem`。
 
-Co\run(function () {
-    $host = 'host.domain.tld';
-    $port = 1234;
-    $timeout = 10;
-    $cert = '/path/to/your/certchain/certchain.pem';
-    $context = stream_context_create(
-        array(
-            'ssl' => array(
-                'local_cert' => $cert,
-            )
-        )
-    );
-    if ($fp = stream_socket_client(
-        'ssl://' . $host . ':' . $port,
-        $errno,
-        $errstr,
-        30,
-        STREAM_CLIENT_CONNECT,
-        $context
-    )) {
-        echo "connected\n";
-    } else {
-        echo "ERROR: $errno - $errstr \n";
+```php
+<?php
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_SSL]);
+Swoole\Coroutine\run(function () {
+    $context = stream_context_create(['ssl' => [
+        'cafile' => __DIR__ . '/ca.pem',
+        'peer_name' => 'localhost',
+    ]]);
+    $fp = stream_socket_client('ssl://127.0.0.1:9443', $errno, $errstr, 2,
+        STREAM_CLIENT_CONNECT, $context);
+    if (!$fp) {
+        throw new RuntimeException($errstr, $errno);
     }
+    echo "connected\n";
+    fclose($fp);
 });
 ```
 
@@ -218,73 +202,55 @@ Co\run(function () {
 
 ### SWOOLE_HOOK_FILE
 
-`v4.3`开始支持。
-
-#### 文件操作的`协程化处理`，支持的函数有：
-
-* `fopen`
-* `fread`、`fgets`、`fgetc`
-* `fwrite`、`fputs`
-* `file_get_contents`、`file_put_contents`、`readfile`
-* `unlink`、`mkdir`、`rmdir`
-* `opendir`、`readdir`、`closedir`、`scandir`
-* 其他关于磁盘文件操作的`PHP`标准库函数
-
-示例：
+使本地文件读写在协程中可以让出执行权，包括 `fopen()`、`fread()`、`fwrite()`、`file_get_contents()` 和 `file_put_contents()`。示例读取当前脚本。
 
 ```php
-Co::set(['hook_flags' => SWOOLE_HOOK_FILE]);
-
-Co\run(function () {
-    $fp = fopen("test.log", "a+");
-    fwrite($fp, str_repeat('A', 2048));
-    fwrite($fp, str_repeat('B', 2048));
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_FILE]);
+Swoole\Coroutine\run(function () {
+    var_dump(file_get_contents(__FILE__) !== false);
 });
 ```
 
-#### 关闭文件 `HOOK`
-
-由于开启文件`HOOK`后，所有文件操作都会变成异步非阻塞的，包括`autoload`和`include`等操作，
-如果这些操作发生在协程调度点上，可能会引起不可预期的问题，这时可关闭文件`hook`的选项：
+自动加载和 `include` 也可能触发文件 I/O。需要保留同步文件操作时，在启动协程前排除这个标志。
 
 ```php
-# 开启除了文件 HOOK 之外的所有协程 HOOK 选项
 Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL & ~SWOOLE_HOOK_FILE);
 ```
 
-在关闭文件`HOOK`后，所有文件操作将变成同步阻塞的，不会发生协程切换，可安全地用于`autoload`、`include`或其他`PHP`源代码分析处理的逻辑。
-在关闭文件`HOOK`的状态下，可以用下面的方式来实现异步文件读写：
-- `System::readFile()`：异步读取文件内容
-- `System::writeFile()`：异步写入文件内容
+如果仅需异步操作个别文件，可以使用 `async.file://` 流包装器和绝对路径。
 
-在`6.1`版本之后，还可以使用`fopen('async.file://path/to/file', 'rw')`打开异步文件流。
 ```php
-Co\run(function () {
-    # 这是一个异步文件流，所有对此资源的读写操作都是异步非阻塞的
-    $fp = fopen("async.file:///tmp/test.txt", "w+");
-    fwrite($fp, "Hello World\n");
-    fdatasync($fp);
-    fclose($fp);
+Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL & ~SWOOLE_HOOK_FILE);
+Swoole\Coroutine\run(function () {
+    $fp = fopen('async.file://' . __FILE__, 'r');
+    if ($fp !== false) {
+        echo fread($fp, 5), PHP_EOL;
+        fclose($fp);
+    }
 });
 ```
 
-#### 文件锁
-在并发读写文件时，需要使用文件锁来保证数据一致性，在调用`flock()`会产生协程调度，示例：
+#### flock()
+
+`flock()` 由 `SWOOLE_HOOK_STDIO` 控制。只关闭 `SWOOLE_HOOK_FILE` 不会关闭文件锁的协程支持。
 
 ```php
-Co\run(function () {
-    $fp = fopen("/tmp/test.txt", "w+");
-    flock($fp, LOCK_EX);
-    fwrite($fp, "Hello World\n");
-    flock($fp, LOCK_UN);
-    fclose($fp);
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_STDIO]);
+Swoole\Coroutine\run(function () {
+    $fp = tmpfile();
+    if ($fp !== false) {
+        if (flock($fp, LOCK_EX)) {
+            fwrite($fp, "hello\n");
+            fflush($fp);
+            flock($fp, LOCK_UN);
+            echo "written\n";
+        }
+        fclose($fp);
+    }
 });
 ```
 
-`flock()`支持`LOCK_SH`、`LOCK_EX`、`LOCK_UN`三种锁类型。只读操作时使用`LOCK_SH`，读写操作时使用`LOCK_EX`，释放锁时使用`LOCK_UN`。
-
-请注意`flock()`不受`SWOOLE_HOOK_FILE`选项控制，而是`SWOOLE_HOOK_STDIO`。因此关闭`SWOOLE_HOOK_FILE`后，`flock()`仍然是协程化的。
-如果需要关闭`flock()`的协程化，可以关闭`SWOOLE_HOOK_STDIO`选项。
+同时关闭文件和标准 I/O 的 Hook。
 
 ```php
 Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL & ~SWOOLE_HOOK_FILE & ~SWOOLE_HOOK_STDIO);
@@ -292,39 +258,31 @@ Swoole\Runtime::enableCoroutine(SWOOLE_HOOK_ALL & ~SWOOLE_HOOK_FILE & ~SWOOLE_HO
 
 ### SWOOLE_HOOK_STREAM_FUNCTION
 
-`v4.4`开始支持。`stream_select()`的`Hook`，示例：
+启用 `stream_select()` 的协程支持。返回值是就绪的流数量，超时返回 `0`，出错返回 `false`。
 
 ```php
-Co::set(['hook_flags' => SWOOLE_HOOK_STREAM_FUNCTION]);
-
-Co\run(function () {
-    $fp1 = stream_socket_client("tcp://www.baidu.com:80", $errno, $errstr, 30);
-    $fp2 = stream_socket_client("tcp://www.qq.com:80", $errno, $errstr, 30);
-    if (!$fp1) {
-        echo "$errstr ($errno) \n";
-    } else {
-        fwrite($fp1, "GET / HTTP/1.0\r\nHost: www.baidu.com\r\nUser-Agent: curl/7.58.0\r\nAccept: */*\r\n\r\n");
-        $r_array = [$fp1, $fp2];
-        $w_array = $e_array = null;
-        $n = stream_select($r_array, $w_array, $e_array, 10);
-        $html = '';
-        while (!feof($fp1)) {
-            $html .= fgets($fp1, 1024);
-        }
-        fclose($fp1);
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_STREAM_FUNCTION]);
+Swoole\Coroutine\run(function () {
+    [$reader, $writer] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+    fwrite($writer, "hello\n");
+    $read = [$reader];
+    $write = $except = null;
+    if (stream_select($read, $write, $except, 1) === 1) {
+        echo fread($read[0], 8192);
     }
+    fclose($reader);
+    fclose($writer);
 });
 ```
 
-### SWOOLE_HOOK_BLOCKING_FUNCTION
+### SWOOLE_HOOK_NET_FUNCTION
 
-`v4.4`开始支持。这里的`blocking function`包括了：`gethostbyname`、`exec`、`shell_exec`，示例：
+`6.3.3` 使用此标志处理 `gethostbyname()`、`gethostbynamel()`、`gethostbyaddr()`、`dns_get_record()`、`checkdnsrr()`、`getmxrr()` 等网络函数。旧示例中的 `SWOOLE_HOOK_BLOCKING_FUNCTION` 在本版本中未定义。执行外部命令请使用 [System::exec()](/coroutine/system?id=exec) 或 [proc_open()](/coroutine/proc_open)。
 
 ```php
-Co::set(['hook_flags' => SWOOLE_HOOK_BLOCKING_FUNCTION]);
-
-Co\run(function () {
-    echo shell_exec('ls');
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_NET_FUNCTION]);
+Swoole\Coroutine\run(function () {
+    echo gethostbyname('localhost'), PHP_EOL;
 });
 ```
 
@@ -334,31 +292,30 @@ Co\run(function () {
 
 示例：
 
+写完后关闭子进程的输入管道，再读取输出至 EOF。预期输出为 `HELLO` 和 `exit 0`。
+
 ```php
-Co::set(['hook_flags' => SWOOLE_HOOK_PROC]);
-
-Co\run(function () {
-    $descriptorspec = array(
-        0 => array("pipe", "r"),  // stdin, child process read from it
-        1 => array("pipe", "w"),  // stdout, child process write to it
-    );
-    $process = proc_open('php', $descriptorspec, $pipes);
-    if (is_resource($process)) {
-        fwrite($pipes[0], 'I am process');
-        fclose($pipes[0]);
-
-        while (true) {
-            echo fread($pipes[1], 1024);
-        }
-
-        fclose($pipes[1]);
-        $return_value = proc_close($process);
-        echo "command returned $return_value" . PHP_EOL;
+<?php
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_PROC]);
+Swoole\Coroutine\run(function () {
+    $process = proc_open([PHP_BINARY, '-r', 'echo strtoupper(stream_get_contents(STDIN));'], [
+        0 => ['pipe', 'r'],
+        1 => ['pipe', 'w'],
+    ], $pipes);
+    if (!is_resource($process)) {
+        throw new RuntimeException('proc_open failed');
     }
+    fwrite($pipes[0], "hello\n");
+    fclose($pipes[0]);
+    echo stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    echo 'exit ', proc_close($process), PHP_EOL;
 });
 ```
 
 ### SWOOLE_HOOK_CURL
+
+以下示例需要先启动[本地 HTTP 服务器](/start/start_http_server)。
 
 [v4.4LTS](https://github.com/swoole/swoole-src/tree/v4.4.x)后或`v4.5`开始正式支持。
 
@@ -382,7 +339,7 @@ Co::set(['hook_flags' => SWOOLE_HOOK_CURL]);
 
 Co\run(function () {
     $ch = curl_init();  
-    curl_setopt($ch, CURLOPT_URL, "https://www.xinhuanet.com/");  
+    curl_setopt($ch, CURLOPT_URL, "http://127.0.0.1:9501/");
     curl_setopt($ch, CURLOPT_HEADER, false);  
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
     $result = curl_exec($ch);  
@@ -498,39 +455,21 @@ Swoole\Coroutine\run(function () {
 
 ### SWOOLE_HOOK_PDO_ORACLE
 
-对 `pdo_oci` 的`协程化处理`。
+需要编译 Oracle 支持并配置可用的 Oracle 数据库。将 `ORACLE_DSN` 设置为 PDO OCI 数据源，另设 `ORACLE_USER` 和 `ORACLE_PASSWORD`。示例只读取常量，不修改数据。
 
-!> `Swoole`版本 >= `v5.1.0` 可用
-
-```php
-Co::set(['hook_flags' => SWOOLE_HOOK_PDO_ORACLE]);
-```
-
-示例：
 ```php
 <?php
-function test()
-{
-	$tsn = 'oci:dbname=127.0.0.1:1521/xe;charset=AL32UTF8';
-	$username = "test";
-	$password = "test";
-    try {
-        $dbh = new PDO($tsn, $username, $password);
-        $dbh->exec('create table test (id int)');
-        $dbh->exec('insert into test values(1)');
-        $dbh->exec('insert into test values(2)');
-        $res = $dbh->query("select * from test");
-        var_dump($res->fetchAll());
-        $dbh = null;
-    } catch (PDOException $exception) {
-        echo $exception->getMessage();
-        exit;
-    }
+if (!defined('SWOOLE_HOOK_PDO_ORACLE')) {
+    exit("Oracle support is required\n");
 }
-
-Co::set(['hook_flags' => SWOOLE_HOOK_PDO_ORACLE]);
-Co\run(function () {
-    test();
+Swoole\Coroutine::set(['hook_flags' => SWOOLE_HOOK_PDO_ORACLE]);
+Swoole\Coroutine\run(function () {
+    $dsn = getenv('ORACLE_DSN');
+    if (!$dsn) {
+        throw new RuntimeException('Set ORACLE_DSN first');
+    }
+    $db = new PDO($dsn, getenv('ORACLE_USER'), getenv('ORACLE_PASSWORD'));
+    echo $db->query('SELECT 42 FROM dual')->fetchColumn(), PHP_EOL;
 });
 ```
 
@@ -554,6 +493,14 @@ Swoole\Coroutine\run(function () {
 * `PDOStatement::getColumnMeta()` 的 `table` 字段取决于编译配置。6.3.3 中即使底层 SQLite 支持列元数据，该字段也可能缺失。使用 `$meta['table'] ?? null` 读取可选字段
 * 使用 Swoole SQLite 驱动时，`Pdo\Sqlite` 中注册 PHP 回调的方法（如 `createFunction()`、`createAggregate()` 和 `createCollation()`）会抛出 `Error`
 
+### SWOOLE_HOOK_PDO_FIREBIRD
+
+编译时使用 `--with-swoole-firebird[=DIR]`。仅在构建包含 Firebird 支持时定义此常量。启用后为 PDO Firebird 驱动提供协程支持。
+
+### SWOOLE_HOOK_MONGODB
+
+`SWOOLE_HOOK_ALL` 不包含此标志。使用内置 Library 的 MongoDB 客户端时，在加载 `MongoDB\Client` 之前显式启用。只有当 `Swoole\MongoDB\Client` 可用且同名外部客户端尚未加载时，才能注册 `MongoDB\Client` 别名。已加载的类不会被替换。
+
 ## 方法
 
 ### setHookFlags()
@@ -576,33 +523,16 @@ Swoole\Runtime::setHookFlags(int $flags): bool
 Swoole\Runtime::getHookFlags(): int
 ```
 
-## 常见的Hook列表
+## 常见的 Hook 列表
 
-### 可用列表
+| 操作 | 要求 |
+| --- | --- |
+| Redis、MySQL | `phpredis` 使用流连接，`mysqli` 和 `pdo_mysql` 需要 `mysqlnd`。按连接类型选择 TCP 或 Unix Socket Hook |
+| cURL | [原生 cURL](/runtime?id=swoole_hook_native_curl) 或 `SWOOLE_HOOK_CURL`，两者互斥 |
+| PostgreSQL、ODBC、Oracle、SQLite、Firebird | 对应的 PDO 支持必须在编译时开启。使用 `defined()` 检查对应的 Hook 常量 |
+| FTP、SSH2 | 使用 Swoole 的可选实现，详见[编译选项](/environment)和 [SSH2](/ssh2) |
 
-  * `redis`扩展
-  * `mysqli`扩展、`pdo_mysql`扩展 （需启用`mysqlnd`）
-  * `curl`扩展
-  * `file_get_contents`、`fopen`
-  * `stream_socket_client` (`predis`、`php-amqplib`)
-  * `stream_socket_server`
-  * `stream_select` (需要`4.3.2`以上版本)
-  * `fsockopen`
-  * `proc_open` (需要`4.4.0`以上版本)
-  * `soap`扩展
-  * `pdo_pgsql` (需要`v5.1.0`以上版本)
-  * `pdo_oci` (需要`v5.1.0`以上版本)
-  * `pdo_odbc` (需要`v5.1.0`以上版本)
-
-### 不可用列表
-
-!> **不支持协程化**表示会使协程降级为阻塞模式，此时使用协程无实际意义
-
-  * `mysql`扩展：底层使用`libmysqlclient`
-  * `mongodb`扩展：底层使用`mongo-c-client`
-  * `pdo_firebird`，底层使用`firebird` `C` 客户端库，仅支持同步阻塞`IO`
-  * `php-amqp`，底层使用`librabbitmq`，仅支持同步阻塞`IO`
-  * `ftp`，底层使用了`poll()`等待`Socket`，不支持协程化
+第三方扩展直接调用阻塞式 C 库时，仅启用 TCP Hook 无法让这些调用自动让出执行权。
 
 ## API变更
 

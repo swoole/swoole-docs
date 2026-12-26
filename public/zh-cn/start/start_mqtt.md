@@ -1,93 +1,49 @@
-# MQTT(物联网)服务器
+# MQTT 服务器
 
-通过设置[open_mqtt_protocol](/server/setting?id=open_mqtt_protocol)选项，启用后会解析`MQTT`包头，Worker 进程的[onReceive](/server/events?id=onreceive)事件每次会返回一个完整的`MQTT`数据包。
+启用 [open_mqtt_protocol](/server/setting?id=open_mqtt_protocol) 后，Swoole 会按 MQTT 报文边界分包。[onReceive](/server/events?id=onreceive) 收到包含固定报头的完整报文。报头的 Remaining Length 字段占 1 到 4 字节，因此可变报头的起点并不固定。
 
-可以使用 Swoole 作为 MQTT 服务端或客户端，实现一套完整物联网（IOT）解决方案。
-
-> 完整的 MQTT 协议解析和协程客户端可以使用 [simps/mqtt](https://github.com/simps/mqtt) 
+这个教学示例只演示 MQTT 3.1.1 的 CONNECT 应答和 QoS 0 PUBLISH 读取。它省略了完整的连接校验、认证、订阅和会话管理。只在本机测试。
 
 ## 程序代码
 
-请将以下代码写入mqttServer.php
+保存为 `mqttServer.php`，运行 `php mqttServer.php`。
 
 ```php
-function decodeValue($data)
-{
-    return 256 * ord($data[0]) + ord($data[1]);
-}
-
-function decodeString($data)
-{
-    $length = decodeValue($data);
-    return substr($data, 2, $length);
-}
-
-function mqttGetHeader($data)
-{
-    $byte = ord($data[0]);
-
-    $header['type'] = ($byte & 0xF0) >> 4;
-    $header['dup'] = ($byte & 0x08) >> 3;
-    $header['qos'] = ($byte & 0x06) >> 1;
-    $header['retain'] = $byte & 0x01;
-
-    return $header;
-}
-
-function eventConnect($header, $data)
-{
-    $connect_info['protocol_name'] = decodeString($data);
-    $offset = strlen($connect_info['protocol_name']) + 2;
-
-    $connect_info['version'] = ord(substr($data, $offset, 1));
-    $offset += 1;
-
-    $byte = ord($data[$offset]);
-    $connect_info['willRetain'] = ($byte & 0x20 == 0x20);
-    $connect_info['willQos'] = ($byte & 0x18 >> 3);
-    $connect_info['willFlag'] = ($byte & 0x04 == 0x04);
-    $connect_info['cleanStart'] = ($byte & 0x02 == 0x02);
-    $offset += 1;
-
-    $connect_info['keepalive'] = decodeValue(substr($data, $offset, 2));
-    $offset += 2;
-    $connect_info['clientId'] = decodeString(substr($data, $offset));
-    return $connect_info;
-}
-
+<?php
 $server = new Swoole\Server('127.0.0.1', 9501, SWOOLE_BASE);
+$server->set(['open_mqtt_protocol' => true, 'worker_num' => 1]);
+$server->on('receive', function ($server, $fd, $reactorId, $packet) {
+    $header = ord($packet[0]);
+    $offset = 1;
+    do {
+        if ($offset > 4 || !isset($packet[$offset])) {
+            $server->close($fd);
+            return;
+        }
+        $byte = ord($packet[$offset++]);
+    } while ($byte & 0x80);
 
-$server->set([
-    'open_mqtt_protocol' => true, // 启用 MQTT 协议
-    'worker_num' => 1,
-]);
-
-$server->on('Connect', function ($server, $fd) {
-    echo "Client:Connect.\n";
-});
-
-$server->on('Receive', function ($server, $fd, $reactor_id, $data) {
-    $header = mqttGetHeader($data);
-    var_dump($header);
-
-    if ($header['type'] == 1) {
-        $resp = chr(32) . chr(2) . chr(0) . chr(0);
-        eventConnect($header, substr($data, 2));
-        $server->send($fd, $resp);
-    } elseif ($header['type'] == 3) {
-        $offset = 2;
-        $topic = decodeString(substr($data, $offset));
-        $offset += strlen($topic) + 2;
-        $msg = substr($data, $offset);
-        echo "client msg: {$topic}\n----------\n{$msg}\n";
-        //file_put_contents(__DIR__.'/data.log', $data);
+    $body = substr($packet, $offset);
+    if ($header === 0x10 && str_starts_with($body, "\x00\x04MQTT\x04")) {
+        $server->send($fd, "\x20\x02\x00\x00");
+    } elseif (($header & 0xfe) === 0x30 && strlen($body) >= 2) {
+        $size = unpack('n', $body)[1];
+        if ($size === 0 || strlen($body) < 2 + $size) {
+            $server->close($fd);
+            return;
+        }
+        $topic = substr($body, 2, $size);
+        $payload = substr($body, 2 + $size);
+        echo $topic, ' ', $payload, PHP_EOL;
+    } else {
+        $server->close($fd);
     }
-    echo "received length=" . strlen($data) . "\n";
 });
-
-$server->on('Close', function ($server, $fd) {
-    echo "Client: Close.\n";
-});
-
 $server->start();
+```
+
+如果安装了 Mosquitto 客户端，可在另一个终端发布消息。服务器输出 `demo hello`。
+
+```shell
+mosquitto_pub -h 127.0.0.1 -p 9501 -V mqttv311 -q 0 -t demo -m hello
 ```

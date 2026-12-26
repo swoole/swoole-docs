@@ -120,7 +120,17 @@ Swoole\Server\Task::unpack(string $data): mixed
 ## 使用示例
 ```php
 <?php
-$server->on('task', function(Swoole\Server $serv, Swoole\Server\Task $task) {
-    $task->finish(['result' => true]);
+$server = new Swoole\Server('127.0.0.1', 9501);
+$server->set(['worker_num' => 1, 'task_worker_num' => 1, 'task_use_object' => true]);
+$server->on('receive', function ($server, $fd, $reactorId, $data) {
+    $server->task(['fd' => $fd, 'data' => $data]);
 });
+$server->on('task', function ($server, Swoole\Server\Task $task) {
+    $task->finish([$task->data['fd'], strtoupper($task->data['data'])]);
+});
+$server->on('finish', function ($server, $taskId, $result) {
+    [$fd, $data] = $result;
+    $server->send($fd, $data);
+});
+$server->start();
 ```

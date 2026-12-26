@@ -333,16 +333,23 @@ Swoole\Process\Pool->write(string $data): bool
 
   * **调用端**
 
-    ```php
-    $fp = stream_socket_client("tcp://127.0.0.1:8089", $errno, $errstr) or die("error: $errstr\n");
+```php
+$fp = stream_socket_client('tcp://127.0.0.1:8089', $errno, $errstr, 2);
+if (!$fp) {
+    throw new RuntimeException($errstr, $errno);
+}
+try {
     $msg = json_encode(['data' => 'hello', 'uid' => 1991]);
     fwrite($fp, pack('N', strlen($msg)) . $msg);
-    sleep(1);
-    //将显示 hello world\n
-    $data = fread($fp, 8192);
-    var_dump(substr($data, 4, unpack('N', substr($data, 0, 4))[1]));
+    $header = stream_get_contents($fp, 4);
+    if (strlen($header) === 4) {
+        $length = unpack('N', $header)[1];
+        echo stream_get_contents($fp, $length);
+    }
+} finally {
     fclose($fp);
-    ```
+}
+```
 
 ### sendMessage()
 
@@ -373,43 +380,28 @@ Swoole\Process\Pool->sendMessage(string $data, int $dst_worker_id): bool
 
   * 如果发送数据大于`max_package_size`并且`enable_message_bus`为`false`的话，目标进程在接收数据的时候会对数据进行截断
 
+保存为 `pool.php`。分别运行 `php pool.php` 和 `php pool.php --bus`，比较接收长度（`2048` 和 `6000` 字节）。
+
 ```php
 <?php
-use Swoole\Process;
-use Swoole\Coroutine;
+use Swoole\Process\Pool;
 
-$pool = new Process\Pool(2, SWOOLE_IPC_UNIXSOCK);
-$pool->set(['enable_coroutine' => true, 'enable_message_bus' => false, 'max_package_size' => 2 * 1024]);
-
-$pool->on('WorkerStart', function (Swoole\Process\Pool $pool, int $workerId) {
-    if ($workerId == 0) {
-        $pool->sendMessage(str_repeat('a', 2 * 3000), 1);
+$pool = new Pool(2, SWOOLE_IPC_UNIXSOCK);
+$pool->set([
+    'enable_coroutine' => true,
+    'enable_message_bus' => in_array('--bus', $argv, true),
+    'max_package_size' => 2048,
+]);
+$pool->on('WorkerStart', function (Pool $pool, int $workerId) {
+    if ($workerId === 0) {
+        $pool->sendMessage(str_repeat('a', 6000), 1);
     }
 });
-
-$pool->on('Message', function (Swoole\Process\Pool $pool, string $data) {
+$pool->on('Message', function (Pool $pool, string $data) {
     var_dump(strlen($data));
+    $pool->shutdown();
 });
 $pool->start();
-
-// int(2048)
-
-
-$pool = new Process\Pool(2, SWOOLE_IPC_UNIXSOCK);
-$pool->set(['enable_coroutine' => true, 'enable_message_bus' => true, 'max_package_size' => 2 * 1024]);
-
-$pool->on('WorkerStart', function (Swoole\Process\Pool $pool, int $workerId) {
-    if ($workerId == 0) {
-        $pool->sendMessage(str_repeat('a', 2 * 3000), 1);
-    }
-});
-
-$pool->on('Message', function (Swoole\Process\Pool $pool, string $data) {
-    var_dump(strlen($data));
-});
-$pool->start();
-
-// int(6000)
 ```
 
 ### start()
@@ -437,7 +429,7 @@ $pool->on("WorkerStart", function ($pool, $workerId) {
     $redis->pconnect('127.0.0.1', 6379);
     $key = "key1";
     while (true) {
-         $msg = $redis->brpop($key, 2);
+         $msg = $redis->brPop([$key], 2);
          if ( $msg == null) continue;
          var_dump($msg);
      }
@@ -477,7 +469,7 @@ $pool->on("WorkerStart", function ($pool, $workerId) {
     $redis->pconnect('127.0.0.1', 6379);
     $key = "key1";
     while ($running) {
-         $msg = $redis->brpop($key);
+         $msg = $redis->brPop([$key], 2);
          pcntl_signal_dispatch();
          if ( $msg == null) continue;
          var_dump($msg);
@@ -525,14 +517,14 @@ Swoole\Process\Pool->getProcess(int $work_id = -1): Swoole\Process|false
 
 * **使用示例**
 
+`exec()` 替换当前 Worker 的进程映像。外部程序退出后，进程池会再次启动 Worker。测试完成后用 `Ctrl+C` 停止进程池。
+
 ```php
-$pool = new Swoole\Process\Pool(3);
-
+$pool = new Swoole\Process\Pool(1);
 $pool->on('WorkerStart', function ($pool, $workerId) {
-    $process = $pool->getProcess();
-    $process->exec('/usr/local/bin/php', ['-r', 'var_dump(swoole_version());']);
+    $process = $pool->getProcess($workerId);
+    $process->exec(PHP_BINARY, ['-r', 'echo PHP_VERSION, PHP_EOL; sleep(30);']);
 });
-
 $pool->start();
 ```
 
