@@ -1,12 +1,10 @@
 # Coroutine\Socket
 
-`Swoole\Coroutine\Socket`模块相比[协程风格服务端](/server/co_init)和[协程客户端](/coroutine_client/init)相关模块`Socket`可以实现更细粒度的一些`IO`操作。
-
-!> 可使用`Co\Socket`短命名简化类名。此模块比较底层，使用者最好有Socket编程经验。
+使用 `Coroutine\Socket` 可以监听端口、控制读写长度、按协议分包和取消正在等待的操作。只需连接服务器收发消息时，也可以使用[协程客户端](/coroutine_client/client)。
 
 ## 完整示例
 
-先启动 [TCP 服务器](/start/start_tcp_server)。此示例只读取一次响应，TCP 分包时需要继续读取。
+先启动 [TCP 服务器](/start/start_tcp_server)。示例只读取一次响应。TCP 可能分多次交付数据，按协议读取完整响应见 [recvPacket()](/coroutine_client/socket?id=recvpacket)。
 
 ```php
 <?php
@@ -19,7 +17,7 @@ Coroutine\run(function () {
         if (!$socket->connect('127.0.0.1', 9501, 1.0)) {
             throw new RuntimeException($socket->errMsg, $socket->errCode);
         }
-        if ($socket->sendAll("hello\n", 1.0) === false) {
+        if ($socket->sendAll("hello\n", 1.0) !== strlen("hello\n")) {
             throw new RuntimeException($socket->errMsg, $socket->errCode);
         }
         $reply = $socket->recv(8192, 1.0);
@@ -35,246 +33,122 @@ Coroutine\run(function () {
 
 ## 协程调度
 
-`Coroutine\Socket`模块提供的`IO`操作接口均为同步编程风格，底层自动使用[协程调度](/coroutine?id=协程调度)器实现[异步IO](/learn?id=同步io异步io)。
+在协程中调用。数据就绪时可以直接完成读写，需要等待时挂起当前协程。一个套接字可由两个协程分别读和写，同一方向请保持只有一个协程等待。超时以秒为单位，`0` 沿用[当前超时设置](/coroutine_client/init?id=超时规则)。
 
 ## 错误码
 
-在执行`socket`相关系统调用时，可能返回-1错误，底层会设置`Coroutine\Socket->errCode`属性为系统错误编号`errno`，请参考响应的`man`文档。如`$socket->accept()`返回错误时，`errCode`含义可以参考`man accept`中列出的错误码文档。
+请先检查返回值。网络操作失败后立即读取 `errCode` 和 `errMsg`，例如读超时对应 `ETIMEDOUT`。协议错误也可能返回 Swoole 错误码。参数错误可能抛出异常。
+
+后面的本机收发示例使用 `swoole_coroutine_socketpair(AF_UNIX, SOCK_STREAM, 0)` 创建一对已连接的 `Coroutine\Socket`，无需监听端口。创建失败时返回 `false`。
 
 ## 属性
 
 ### fd
 
-`socket`对应的文件描述符`ID`
+文件描述符。`fd`、`domain`（地址族）、`type`（套接字类型）和 `protocol`（协议号）均为只读属性。检查关闭状态请用 `isClosed()`。
 
 ### errCode
 
-错误码
+错误码，配套的 `errMsg` 提供错误描述。
 
 ## 方法
 
 ### __construct()
 
-构造方法。构造`Coroutine\Socket`对象。
-
 ```php
 Swoole\Coroutine\Socket->__construct(int $domain, int $type, int $protocol = IPPROTO_IP)
 ```
 
-!> 详情可参见`man socket`文档。
-
-  * **参数** 
-
-    * **`int $domain`**
-      * **功能**：协议域【可使用`AF_INET`、`AF_INET6`、`AF_UNIX`】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`int $type`**
-      * **功能**：类型【可使用`SOCK_STREAM`、`SOCK_DGRAM`、`SOCK_RAW`】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`int $protocol`**
-      * **功能**：协议【可使用`IPPROTO_TCP`、`IPPROTO_UDP`、`IPPROTO_STCP`、`IPPROTO_TIPC`，`0`】
-      * **默认值**：无
-      * **其它值**：无
-
-!> 构造方法会调用`socket`系统调用创建一个`socket`句柄。调用失败时会抛出`Swoole\Coroutine\Socket\Exception`异常。并设置`$socket->errCode`属性。可根据该属性的值得到系统调用失败的原因。
+选择地址族 `AF_INET`、`AF_INET6` 或 `AF_UNIX`，以及套接字类型，如 `SOCK_STREAM` 或 `SOCK_DGRAM`。协议号默认 `0`，由系统选择。创建失败抛出 `Swoole\Coroutine\Socket\Exception`，可通过异常的 `getCode()` 取得错误码。
 
 ### getOption()
-
-获取配置。
-
-!> 此方法对应`getsockopt`系统调用, 详情可参见`man getsockopt`文档。  
-此方法和`sockets`扩展的`socket_get_option`功能等价, 可以参见[PHP文档](https://www.php.net/manual/zh/function.socket-get-option.php)。
-
-!> Swoole版本 >= v4.3.2
 
 ```php
 Swoole\Coroutine\Socket->getOption(int $level, int $opt_name): mixed
 ```
 
-  * **参数** 
-
-    * **`int $level`**
-      * **功能**：指定选项所在的协议级别
-      * **默认值**：无
-      * **其它值**：无
-
-      !> 例如，要在套接字级别检索选项，将使用`SOL_SOCKET`的 `level` 参数。  
-      可以通过指定该级别的协议编号来使用其他级别，例如`TCP`。可以使用[getprotobyname](https://www.php.net/manual/zh/function.getprotobyname.php)函数找到协议号。
-
-    * **`int $opt_name`**
-      * **功能**：可用的套接字选项与[socket_get_option()](https://www.php.net/manual/zh/function.socket-get-option.php)函数的套接字选项相同
-      * **默认值**：无
-      * **其它值**：无
+自 `v4.3.2` 起可用。按协议级别和选项名查询，返回值类型取决于选项。查询失败返回 `false`。例如 `getOption(SOL_SOCKET, SO_RCVTIMEO)` 返回含 `sec` 和 `usec` 的数组。
 
 ### setOption()
-
-设置配置。
-
-!> 此方法对应`setsockopt`系统调用, 详情可参见`man setsockopt`文档。此方法和`sockets`扩展的`socket_set_option`功能等价, 可以参见[PHP文档](https://www.php.net/manual/zh/function.socket-set-option.php)
-
-!> Swoole版本 >= v4.3.2
 
 ```php
 Swoole\Coroutine\Socket->setOption(int $level, int $opt_name, mixed $opt_value): bool
 ```
 
-  * **参数** 
+自 `v4.3.2` 起可用。成功返回 `true`，失败返回 `false`。`$opt_value` 的类型取决于选项。例如 `SOL_SOCKET` 下的 `SO_REUSEADDR` 接受整数，`SO_LINGER` 使用 `l_onoff` 和 `l_linger`。
 
-    * **`int $level`**
-      * **功能**：指定选项所在的协议级别
-      * **默认值**：无
-      * **其它值**：无
+对于 `SO_RCVTIMEO` 和 `SO_SNDTIMEO`，传入包含 `sec`（秒）和 `usec`（微秒）的数组或对象。缺少字段会触发警告并返回 `false`，类型不符抛出 `TypeError`。前者设置协程读超时，后者同时设置连接和写超时。两项都为零时保留当前超时。
 
-      !> 例如，要在套接字级别检索选项，将使用`SOL_SOCKET`的 `level` 参数。  
-      可以通过指定该级别的协议编号来使用其他级别，例如`TCP`。可以使用[getprotobyname](https://www.php.net/manual/zh/function.getprotobyname.php)函数找到协议号。
+```php
+<?php
+use Swoole\Coroutine\Socket;
+use function Swoole\Coroutine\run;
 
-    * **`int $opt_name`**
-      * **功能**：可用的套接字选项与[socket_get_option()](https://www.php.net/manual/zh/function.socket-get-option.php)函数的套接字选项相同
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`int $opt_value`**
-      * **功能**：选项的值 【可以是`int`、`bool`、`string`、`array`。根据`level`和`optname`决定。】
-      * **默认值**：无
-      * **其它值**：无
+run(function () {
+    $socket = new Socket(AF_INET, SOCK_STREAM);
+    try {
+        $timeout = ['sec' => 0, 'usec' => 250000];
+        if (!$socket->setOption(SOL_SOCKET, SO_RCVTIMEO, $timeout)) {
+            throw new RuntimeException($socket->errMsg, $socket->errCode);
+        }
+        var_dump($socket->getOption(SOL_SOCKET, SO_RCVTIMEO) === $timeout);
+    } finally {
+        $socket->close();
+    }
+});
+```
 
 ### setProtocol()
-
-使`socket`获得协议处理能力，可以配置是否开启`SSL`加密传输和解决 [TCP数据包边界问题](/learn?id=tcp数据包边界问题) 等
-
-!> Swoole版本 >= v4.3.2
 
 ```php
 Swoole\Coroutine\Socket->setProtocol(array $settings): bool
 ```
 
-  * **$settings 支持的参数**
+自 `v4.3.2` 起可用。设置分包方式和 TLS 选项。成功返回 `true`。无效的 `package_length_type` 等配置会抛出 `Swoole\Exception`。分包设置用于 `recvPacket()`，直接调用 `recv()` 仍读取原始字节。
 
-参数 | 类型
----|---
-open_ssl | bool
-ssl_cert_file | string
-ssl_key_file | string
-open_eof_check | bool
-open_eof_split | bool
-open_mqtt_protocol | bool
-open_fastcgi_protocol | bool
-open_length_check | bool
-package_eof | string
-package_length_type | string
-package_length_offset | int
-package_body_offset | int
-package_length_func | callable
-package_max_length | int
-ssl_grease | int
+| 分包方式 | 配置 |
+| --- | --- |
+| 结束符 | `open_eof_check`、`package_eof`。`open_eof_split` 为 `true` 时自动启用 EOF 检查 |
+| 长度字段 | `open_length_check`、`package_length_type`、`package_length_offset`、`package_body_offset`。两项偏移量限制在 `0–65535` 字节 |
+| 自定义长度 | 启用 `open_length_check` 并提供 `package_length_func` 回调 |
+| 内置协议 | `open_mqtt_protocol` 或 `open_fastcgi_protocol`。FastCGI 包长包含 8 字节头、内容和填充 |
+| 包长上限 | `package_max_length` 按完整包计算，含包头。仅更新其他选项时保留已设置的上限 |
 
-分包参数另见 [Server 配置](/server/setting?id=open_eof_check)。`ssl_grease` 仅在使用 BoringSSL 的构建中生效，取值限制在 `0–255`。
+每次选择一种分包方式。长度和 EOF 检查同时启用时，`recvPacket()` 优先按长度读取。另见 [TCP 数据包边界问题](/learn?id=tcp数据包边界问题)。
 
-  * **示例**
-
-```php
-$socket->setProtocol([
-    'open_length_check'     => true,
-    'package_max_length'    => 1024 * 1024,
-    'package_length_type'   => 'N',
-    'package_length_offset' => 0,
-    'package_body_offset'   => 4,
-]);
-```
+| TLS 用途 | 配置 |
+| --- | --- |
+| 启用 TLS 和 HTTP/2 协商 | `open_ssl`、`open_http2_protocol`。后者不负责解析 HTTP/2 帧 |
+| 证书及私钥 | `ssl_cert_file` 和 `ssl_key_file` 成对提供，可用 `ssl_passphrase` 指定口令 |
+| [校验对端](/coroutine_client/init?id=ssl_verify_host) | `ssl_verify_peer`、`ssl_verify_host`、`ssl_host_name`、`ssl_cafile`、`ssl_capath`、`ssl_verify_depth`、`ssl_allow_self_signed`、`ssl_client_cert_file` |
+| 协议和算法 | `ssl_protocols`、`ssl_ciphers`、`ssl_ecdh_curve`、`ssl_compress`、`ssl_disable_compression`。仅 BoringSSL 构建支持 `ssl_grease`，取值限制在 `0–255` |
 
 ### bind()
-
-绑定地址和端口。
-
-!> 此方法没有`IO`操作，不会引起协程切换
 
 ```php
 Swoole\Coroutine\Socket->bind(string $address, int $port = 0): bool
 ```
 
-  * **参数** 
-
-    * **`string $address`**
-      * **功能**：绑定的地址【如`0.0.0.0`、`127.0.0.1`】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`int $port`**
-      * **功能**：：绑定的端口【默认为`0`，系统会随机绑定一个可用端口，可使用[getsockname](/coroutine_client/socket?id=getsockname)方法得到系统分配的`port`】
-      * **默认值**：`0`
-      * **其它值**：无
-
-  * **返回值** 
-
-    * 绑定成功返回`true`
-    * 绑定失败返回`false`，请检查`errCode`属性获取失败原因
+绑定本地地址，成功返回 `true`，失败返回 `false`。端口 `0` 由系统分配，使用 [getsockname()](/coroutine_client/socket?id=getsockname) 查询。Unix 域套接字使用路径。
 
 ### listen()
-
-监听`Socket`。
-
-!> 此方法没有`IO`操作，不会引起协程切换
 
 ```php
 Swoole\Coroutine\Socket->listen(int $backlog = 512): bool
 ```
 
-  * **参数** 
-
-    * **`int $backlog`**
-      * **功能**：等待 `accept()` 的连接队列长度，实际值受系统上限约束
-      * **默认值**：`512`
-      * **其它值**：无
-
-      !> 如果应用中存在阻塞或耗时逻辑，`accept`接受连接不及时，新创建的连接就会堆积在`backlog`监听队列中，如超出`backlog`长度，服务就会拒绝新的连接进入
-
-  * **返回值** 
-
-    * 监听成功返回`true`
-    * 监听失败返回`false`，请检查`errCode`属性获取失败原因
-
-  * **内核参数** 
-
-    `backlog`的最大值受限于内核参数`net.core.somaxconn`, 而`Linux`中可以工具`sysctl`来动态调整所有的`kernel`参数。动态调整是内核参数值修改后即时生效。但是这个生效仅限于`OS`层面，必须重启应用才能真正生效, 命令`sysctl -a`会显示所有的内核参数及值。
-
-    ```shell
-    sysctl -w net.core.somaxconn=2048
-    ```
-
-    以上命令将内核参数`net.core.somaxconn`的值改成了`2048`。这样的改动虽然可以立即生效，但是重启机器后会恢复默认值。为了永久保留改动，需要修改`/etc/sysctl.conf`，增加`net.core.somaxconn=2048`然后执行命令`sysctl -p`生效。
+开始监听，成功返回 `true`，失败返回 `false`。`$backlog` 为等待 `accept()` 的连接队列长度，默认 `512`，实际值受系统上限约束，如 Linux 的 `net.core.somaxconn`。
 
 ### accept()
-
-接受客户端发起的连接。
-
-调用此方法会立即挂起当前协程，并加入[EventLoop](/learn?id=什么是eventloop)监听可读事件，当`Socket`可读有到来的连接时自动唤醒该协程，并返回对应客户端连接的`Socket`对象。
-
-!> 该方法必须在使用`listen`方法后使用，适用于`Server`端。
 
 ```php
 Swoole\Coroutine\Socket->accept(float $timeout = 0): Swoole\Coroutine\Socket|false
 ```
 
-  * **参数** 
-
-    * **`float $timeout`**
-      * **功能**：设置超时【设置超时参数后，底层会设置定时器，在规定的时间没有客户端连接到来，`accept`方法将返回`false`】
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-      * **其它值**：无
-
-  * **返回值** 
-
-    * 超时或`accept`系统调用报错时返回`false`，可使用`errCode`属性获取错误码，其中超时错误码为`ETIMEDOUT`
-    * 成功返回客户端连接的`socket`，类型同样为`Swoole\Coroutine\Socket`对象。可对其执行`send`、`recv`、`close`等操作
-
-  * **示例**
+监听后接受一个连接，返回新的 `Coroutine\Socket`。超时或失败返回 `false`。运行示例后，另一个终端在 5 秒内执行 `nc 127.0.0.1 9601` 可收到 `hello`。
 
 ```php
+<?php
 use Swoole\Coroutine;
 use Swoole\Coroutine\Socket;
 
@@ -294,112 +168,35 @@ Coroutine\run(function () {
 
 ### connect()
 
-连接到目标服务器。
-
-调用此方法会发起异步的`connect`系统调用，并挂起当前协程，底层会监听可写，当连接完成或失败后，恢复该协程。
-
-该方法适用于`Client`端，支持`IPv4`、`IPv6`、[unixSocket](/learn?id=什么是IPC)。
-
 ```php
 Swoole\Coroutine\Socket->connect(string $host, int $port = 0, float $timeout = 0): bool
 ```
 
-  * **参数** 
-
-    * **`string $host`**
-      * **功能**：目标服务器的地址【如`127.0.0.1`、`192.168.1.100`、`/tmp/php-fpm.sock`、`www.baidu.com`等，可以传入`IP`地址、`Unix Socket`路径或域名。若为域名，底层会自动进行异步的`DNS`解析，不会引起阻塞】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`int $port`**
-      * **功能**：目标服务器端口【`Socket`的`domain`为`AF_INET`、`AF_INET6`时必须设置端口】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`float $timeout`**
-      * **功能**：设置超时时间【底层会设置定时器，在规定的时间内未能建立连接，`connect`将返回`false`】
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-      * **其它值**：无
-
-  * **返回值** 
-
-    * 超时或`connect`系统调用报错时返回`false`，可使用`errCode`属性获取错误码，其中超时错误码为`ETIMEDOUT`
-    * 成功返回`true`
+连接 IP 地址或域名时指定端口，Unix 域套接字使用路径。成功返回 `true`，超时或失败返回 `false`。这里的 `$timeout` 只在连接期间生效。
 
 ### checkLiveness()
-
-通过系统调用检查连接是否存活 (在异常断开时无效, 仅能侦测到对端正常close下的连接断开)
-
-!> Swoole版本 >= `v4.5.0` 可用
 
 ```php
 Swoole\Coroutine\Socket->checkLiveness(): bool
 ```
 
-  * **返回值** 
-
-    * 连接存活时返回`true`, 否则返回`false`
+自 `v4.5.0` 起可用。以非阻塞方式探测连接，不消耗数据。检测到流结束或连接关闭时返回 `false`。暂时没有数据也可返回 `true`，后续读写仍需检查返回值。
 
 ### send()
-
-向对端发送数据。
-
-!> `send`方法会立即执行`send`系统调用发送数据，当`send`系统调用返回错误`EAGAIN`时，底层将自动监听可写事件，并挂起当前协程，等待可写事件触发时，重新执行`send`系统调用发送数据，并唤醒该协程。  
-
-!> 如果`send`过快，`recv`过慢最终会导致操作系统缓冲区写满，当前协程挂起在send方法，可以适当调大缓冲区，[/proc/sys/net/core/wmem_max和SO_SNDBUF](https://stackoverflow.com/questions/21856517/whats-the-practical-limit-on-the-size-of-single-packet-transmitted-over-domain)
 
 ```php
 Swoole\Coroutine\Socket->send(string $data, float $timeout = 0): int|false
 ```
 
-  * **参数** 
-
-    * **`string $data`**
-      * **功能**：要发送的数据内容【可以为文本或二进制数据】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`float $timeout`**
-      * **功能**：设置超时时间
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-      * **其它值**：无
-
-  * **返回值** 
-
-    * 发送成功返回写入的字节数，**请注意实际写入的数据可能小于`$data`参数的长度**，应用层代码需要对比返回值与`strlen($data)`是否相等来判断是否发送完成
-    * 发送失败返回`false`，并设置`errCode`属性
+发送文本或二进制数据。返回实际写入的字节数，可能小于 `strlen($data)`。失败返回 `false`。
 
 ### sendAll()
-
-向对端发送数据。与`send`方法不同的是, `sendAll`会尽可能完整地发送数据, 直到成功发送全部数据或遇到错误中止。
-
-!> `sendAll`方法会立即执行多次`send`系统调用发送数据，当`send`系统调用返回错误`EAGAIN`时，底层将自动监听可写事件，并挂起当前协程，等待可写事件触发时，重新执行`send`系统调用发送数据, 直到数据发送完成或遇到错误, 唤醒对应协程。  
-
-!> Swoole版本 >= v4.3.0
 
 ```php
 Swoole\Coroutine\Socket->sendAll(string $data, float $timeout = 0): int|false
 ```
 
-  * **参数** 
-
-    * **`string $data`**
-      * **功能**：要发送的数据内容【可以为文本或二进制数据】
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`float $timeout`**
-      * **功能**：设置超时时间
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-      * **其它值**：无
-
-  * **返回值** 
-
-    * `sendAll`会保证数据全部发送成功，但是`sendAll`期间对端有可能将连接断开，此时可能发送成功了部分数据，返回值会返回这个成功数据的长度，应用层代码需要对比返回值与`strlen($data)`是否相等来判断是否发送完成，根据业务需求是否需要续传。
-    * 发送失败返回`false`，并设置`errCode`属性
+自 `v4.3.0` 起可用。持续写入直到全部发送或出错。中途失败可能返回已写入的字节数，未写入就失败时返回 `false`。请与 `strlen($data)` 严格比较。
 
 ### peek()
 
@@ -428,8 +225,8 @@ Swoole\Coroutine\run(function () {
     $listener->bind('127.0.0.1', 0);
     $listener->listen();
     $client = new Swoole\Coroutine\Socket(AF_INET, SOCK_STREAM, 0);
-    $client->connect('127.0.0.1', $listener->getsockname()['port']);
-    $peer = $listener->accept();
+    $client->connect('127.0.0.1', $listener->getsockname()['port'], 1.0);
+    $peer = $listener->accept(1.0);
     $listener->close();
     $peer->sendAll('ping');
     echo $client->peek(4, 1.0), PHP_EOL;
@@ -447,102 +244,50 @@ Swoole\Coroutine\run(function () {
 
 ### recv()
 
-接收数据。
-
-!> `recv`方法会立即挂起当前协程并监听可读事件，等待对端发送数据后，可读事件触发时，执行`recv`系统调用获取`socket`缓存区中的数据，并唤醒该协程。
-
 ```php
 Swoole\Coroutine\Socket->recv(int $length = 65536, float $timeout = 0): string|false
 ```
 
-  * **参数** 
-
-    * **`int $length`**
-      * **功能**：指定用于接收数据的内存大小 (注意：这里会分配内存, 过大的长度可能会导致内存耗尽)
-      * **值单位**：字节
-      * **默认值**：`65536`
-      * **其它值**：无
-
-    * **`float $timeout`**
-      * **功能**：设置超时时间
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-      * **其它值**：无
-
-  * **返回值** 
-
-    * 接收成功返回实际数据
-    * 接收失败返回`false`，并设置`errCode`属性
-    * 接收超时，错误码为`ETIMEDOUT`
-
-!> 返回值不一定等于预期长度, 需要自行检查该次调用接收数据的长度, 如需要保证单次调用获取到指定长度的数据, 请使用`recvAll`方法或自行循环获取  
-TCP数据包边界问题请参考`setProtocol()`方法，或者用`sendto()`;
+返回最多 `$length` 字节，可能短于请求的长度。流结束返回 `''`，失败或超时返回 `false`。`recv()`、`recvAll()`、`recvLine()`、`recvWithBuffer()` 和 `peek()` 的长度非正时均使用默认值 `65536`。按需指定大小，避免分配过多内存。
 
 ### recvAll()
-
-接收数据。与`recv`不同的是, `recvAll`会尽可能完整地接收响应长度的数据, 直到接收完成或遇到错误失败。
-
-!> `recvAll`方法会立即挂起当前协程并监听可读事件，等待对端发送数据后，可读事件触发时，执行`recv`系统调用获取`socket`缓存区中的数据, 重复该行为直到接收到指定长度的数据或遇到错误终止，并唤醒该协程。
-
-!> Swoole版本 >= v4.3.0
 
 ```php
 Swoole\Coroutine\Socket->recvAll(int $length = 65536, float $timeout = 0): false|string
 ```
 
-  * **参数** 
+自 `v4.3.0` 起可用。尝试读满指定长度，整个操作共用一次超时。中途超时或遇到流结束时，返回已读到的字节。没有读到数据时，超时返回 `false`，流结束返回 `''`。请检查字符串长度，已返回的部分不会在下次调用中重复出现。
 
-    * **`int $length`**
-      * **功能**：期望接收到的数据大小 (注意：这里会分配内存, 过大的长度可能会导致内存耗尽)
-      * **值单位**：字节
-      * **默认值**：`65536`
-      * **其它值**：无
-
-    * **`float $timeout`**
-      * **功能**：设置超时时间
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-      * **其它值**：无
-
-  * **返回值** 
-
-    * 接收成功返回实际数据, 并且返回的字符串长度和参数长度一致
-    * 接收失败返回`false`，并设置`errCode`属性
-    * 接收超时，错误码为`ETIMEDOUT`
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    $pair = swoole_coroutine_socketpair(AF_UNIX, SOCK_STREAM, 0);
+    if ($pair === false) {
+        throw new RuntimeException('socketpair failed');
+    }
+    [$writer, $reader] = $pair;
+    try {
+        $writer->sendAll('AB', 1.0);
+        $first = $reader->recvAll(4, 0.02);
+        var_dump($first === 'AB');
+        $writer->sendAll('CD', 1.0);
+        var_dump($reader->recvAll(2, 1.0) === 'CD');
+    } finally {
+        $writer->close();
+        $reader->close();
+    }
+});
+```
 
 ### readVector()
-
-分段接收数据。
-
-!> `readVector`方法会立即执行`readv`系统调用读取数据，当`readv`系统调用返回错误`EAGAIN`时，底层将自动监听可读事件，并挂起当前协程，等待可读事件触发时，重新执行`readv`系统调用读取数据，并唤醒该协程。  
-
-!> Swoole版本 >= v4.5.7
 
 ```php
 Swoole\Coroutine\Socket->readVector(array $io_vector, float $timeout = 0): false|array
 ```
 
-  * **参数** 
+自 `v4.5.7` 起支持以下四个分段读写方法。读取时传入正整数数组，表示各段的字节数。返回按顺序填充的字符串数组，最后一段可能不满。无数据且流已结束时返回 `[]`，失败返回 `false`。
 
-    * **`array $io_vector`**
-      * **功能**：期望接收到的分段数据大小
-      * **值单位**：字节
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`float $timeout`**
-      * **功能**：设置超时时间
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-      * **其它值**：无
-
-  * **返回值**
-
-    * 接收成功返回的分段数据
-    * 读到流末尾且没有数据时返回空数组，读取失败时返回 `false` 并设置 `errCode`
-    * 接收超时，错误码为`ETIMEDOUT`
-
-  * **示例** 
+读入长度不是正整数、写入项不是非空字符串时抛出 `Swoole\Coroutine\Socket\Exception`。分段数量超过系统 `IOV_MAX` 时返回 `false` 并设置 `EINVAL`。
 
 ```php
 <?php
@@ -564,68 +309,19 @@ Swoole\Coroutine\run(function () {
 
 ### readVectorAll()
 
-分段接收数据。
-
-!> `readVectorAll`方法会立即执行多次`readv`系统调用读取数据，当`readv`系统调用返回错误`EAGAIN`时，底层将自动监听可读事件，并挂起当前协程，等待可读事件触发时，重新执行`readv`系统调用读取数据, 直到数据读取完成或遇到错误, 唤醒对应协程。
-
-!> Swoole版本 >= v4.5.7
-
 ```php
 Swoole\Coroutine\Socket->readVectorAll(array $io_vector, float $timeout = 0): false|array
 ```
 
-  * **参数** 
-
-    * **`array $io_vector`**
-      * **功能**：期望接收到的分段数据大小
-      * **值单位**：字节
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`float $timeout`**
-      * **功能**：设置超时时间
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-      * **其它值**：无
-
-  * **返回值**
-
-    * 接收成功返回的分段数据
-    * 读到流末尾且没有数据时返回空数组，读取失败时返回 `false` 并设置 `errCode`
-    * 接收超时，错误码为`ETIMEDOUT`
+尽量填满所有段。流提前结束时可能只返回部分数据，例如请求 `[4, 4]` 而对端发送 `abcdef` 后关闭写端，得到 `['abcd', 'ef']`。无数据的流结束返回 `[]`，读取失败返回 `false`。
 
 ### writeVector()
-
-分段发送数据。
-
-!> `writeVector`方法会立即执行`writev`系统调用发送数据，当`writev`系统调用返回错误`EAGAIN`时，底层将自动监听可写事件，并挂起当前协程，等待可写事件触发时，重新执行`writev`系统调用发送数据，并唤醒该协程。  
-
-!> Swoole版本 >= v4.5.7
 
 ```php
 Swoole\Coroutine\Socket->writeVector(array $io_vector, float $timeout = 0): false|int
 ```
 
-  * **参数** 
-
-    * **`array $io_vector`**
-      * **功能**：期望发送的分段数据
-      * **值单位**：字节
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`float $timeout`**
-      * **功能**：设置超时时间
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-      * **其它值**：无
-
-  * **返回值**
-
-    * 发送成功返回写入的字节数，**请注意实际写入的数据可能小于`$io_vector`参数的总长度**，应用层代码需要对比返回值与`$io_vector`参数的总长度是否相等来判断是否发送完成
-    * 发送失败返回`false`，并设置`errCode`属性
-
-  * **示例** 
+按顺序发送非空字符串数组。返回写入的总字节数，可能只写入部分数据。失败返回 `false`。
 
 ```php
 <?php
@@ -649,36 +345,11 @@ Swoole\Coroutine\run(function () {
 
 ### writeVectorAll()
 
-向对端发送数据。与`writeVector`方法不同的是, `writeVectorAll`会尽可能完整地发送数据, 直到成功发送全部数据或遇到错误中止。
-
-!> `writeVectorAll`方法会立即执行多次`writev`系统调用发送数据，当`writev`系统调用返回错误`EAGAIN`时，底层将自动监听可写事件，并挂起当前协程，等待可写事件触发时，重新执行`writev`系统调用发送数据, 直到数据发送完成或遇到错误, 唤醒对应协程。
-
-!> Swoole版本 >= v4.5.7
-
 ```php
 Swoole\Coroutine\Socket->writeVectorAll(array $io_vector, float $timeout = 0): false|int
 ```
 
-  * **参数** 
-
-    * **`array $io_vector`**
-      * **功能**：期望发送的分段数据
-      * **值单位**：字节
-      * **默认值**：无
-      * **其它值**：无
-
-    * **`float $timeout`**
-      * **功能**：设置超时时间
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-      * **其它值**：无
-
-  * **返回值**
-
-    * `writeVectorAll`会保证数据全部发送成功，但是`writeVectorAll`期间对端有可能将连接断开，此时可能发送成功了部分数据，返回值会返回这个成功数据的长度，应用层代码需要对比返回值与`$io_vector`参数的总长度是否相等来判断是否发送完成，根据业务需求是否需要续传。
-    * 发送失败返回`false`，并设置`errCode`属性
-
-  * **示例** 
+尝试写完所有段。请将实际字节数与各段长度之和比较。未写入就失败时返回 `false`。
 
 ```php
 <?php
@@ -702,41 +373,81 @@ Swoole\Coroutine\run(function () {
 
 ### recvPacket()
 
-对于已通过`setProtocol`方法设置协议的Socket对象, 可调用此方法接收一个完整的协议数据包
-
-!> Swoole版本 >= v4.4.0
-
 ```php
 Swoole\Coroutine\Socket->recvPacket(float $timeout = 0): false|string
 ```
 
-  * **参数** 
-    * **`float $timeout`**
-      * **功能**：设置超时时间
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-      * **其它值**：无
+自 `v4.4.0` 起可用。按 [setProtocol()](/coroutine_client/socket?id=setprotocol) 选择的方式返回一个包，包含长度头或结束符。未启用分包时按原始字节读取。流结束返回 `''`，失败返回 `false`。
 
-  * **返回值** 
+长度分包时请区分以下两种情况。
 
-    * 接收成功返回一个完整协议数据包
-    * 接收失败返回`false`，并设置`errCode`属性
-    * 接收超时，错误码为`ETIMEDOUT`
+* `package_length_func` 返回 `-1` 时，`recvPacket()` 返回 `''` 并设置 `SWOOLE_ERROR_PACKAGE_LENGTH_NOT_FOUND`。此时空字符串不代表正常的流结束
+* 声明的包长超过 `package_max_length` 时返回 `false`，错误码为 `SWOOLE_ERROR_PACKAGE_LENGTH_TOO_LARGE`
+
+长度或 EOF 分包超时时，已收到的半包保留在内部缓冲区。下例用 4 字节大端无符号整数表示正文长度。第一次读取超时后补齐正文并写入第二个包，三次检查都输出 `bool(true)`。
+
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    $pair = swoole_coroutine_socketpair(AF_UNIX, SOCK_STREAM, 0);
+    if ($pair === false) {
+        throw new RuntimeException('socketpair failed');
+    }
+    [$writer, $reader] = $pair;
+    try {
+        $reader->setProtocol([
+            'open_length_check' => true,
+            'package_length_type' => 'N',
+            'package_length_offset' => 0,
+            'package_body_offset' => 4,
+            'package_max_length' => 1024 * 1024,
+        ]);
+        $writer->sendAll(pack('N', 5) . 'he', 1.0);
+        var_dump($reader->recvPacket(0.02) === false);
+        $writer->sendAll('llo' . pack('N', 2) . 'ok', 1.0);
+        var_dump($reader->recvPacket(1.0) === pack('N', 5) . 'hello');
+        var_dump($reader->recvPacket(1.0) === pack('N', 2) . 'ok');
+    } finally {
+        $writer->close();
+        $reader->close();
+    }
+});
+```
 
 ### recvLine()
-
-用于解决 [socket_read](https://www.php.net/manual/en/function.socket-read.php) 兼容性问题
 
 ```php
 Swoole\Coroutine\Socket->recvLine(int $length = 65536, float $timeout = 0): string|false
 ```
 
-### recvWithBuffer()
+读取至 `\r`、`\n` 或长度上限，包含读到的结束字符。`\r\n` 会分两次返回。对端结束发送时返回剩余内容，没有剩余内容时返回 `''`，读取失败返回 `false`。
 
-用于解决使用 `recv(1)` 逐字节接收时产生大量系统调用问题
+### recvWithBuffer()
 
 ```php
 Swoole\Coroutine\Socket->recvWithBuffer(int $length = 65536, float $timeout = 0): string|false
+```
+
+最多返回 `$length` 字节。与 `recvLine()` 共用预读缓冲区，适合频繁的小块读取。流结束且缓冲区已空时返回 `''`，失败返回 `false`。直接改用 `recv()` 可能跳过已预读的数据。
+
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    $pair = swoole_coroutine_socketpair(AF_UNIX, SOCK_STREAM, 0);
+    if ($pair === false) {
+        throw new RuntimeException('socketpair failed');
+    }
+    [$writer, $reader] = $pair;
+    try {
+        $writer->sendAll("ab\r\ncd", 1.0);
+        var_dump($reader->recvLine(16, 1.0) === "ab\r");
+        var_dump($reader->recvLine(16, 1.0) === "\n");
+        var_dump($reader->recvWithBuffer(2, 1.0) === 'cd');
+    } finally {
+        $writer->close();
+        $reader->close();
+    }
+});
 ```
 
 ### recvfrom()
@@ -793,33 +504,19 @@ Swoole\Coroutine\Socket->sendto(string $addr, int $port, string $data): int|fals
 
 ### getsockname()
 
-获取socket的地址和端口信息。
-
-!> 此方法没有[协程调度](/coroutine?id=协程调度)开销。
-
 ```php
 Swoole\Coroutine\Socket->getsockname(): false|array
 ```
 
-  * **返回值** 
-
-    * 调用成功返回，包含`address`和`port`的数组
-    * 调用失败返回`false`，并设置`errCode`属性
+返回含 `address` 和 `port` 的本地地址数组。失败返回 `false`。
 
 ### getpeername()
-
-获取`socket`的对端地址和端口信息，仅用于`SOCK_STREAM`类型有连接的`socket`。
-
-?> 此方法没有[协程调度](/coroutine?id=协程调度)开销。
 
 ```php
 Swoole\Coroutine\Socket->getpeername(): false|array
 ```
 
-  * **返回值** 
-
-    * 调用成功返回，包含`address`和`port`的数组
-    * 调用失败返回`false`，并设置`errCode`属性
+返回含 `address` 和 `port` 的对端地址数组。没有关联的对端或查询失败时返回 `false`。无连接的数据报请使用 `recvfrom()` 获取来源信息。
 
 ### getBoundCid()
 
@@ -827,7 +524,7 @@ Swoole\Coroutine\Socket->getpeername(): false|array
 Swoole\Coroutine\Socket->getBoundCid(int $event): int
 ```
 
-传入 `SWOOLE_EVENT_READ` 或 `SWOOLE_EVENT_WRITE`，查询正在等待对应事件的协程 ID。
+传入 `SWOOLE_EVENT_READ` 或 `SWOOLE_EVENT_WRITE` 查询等待该方向的协程 ID。没有协程等待时返回 `0`。
 
 ### cancel()
 
@@ -835,7 +532,32 @@ Swoole\Coroutine\Socket->getBoundCid(int $event): int
 Swoole\Coroutine\Socket->cancel(int $event = SWOOLE_EVENT_READ): bool
 ```
 
-取消正在等待的读或写操作，默认为读。取消成功返回 `true`，失败返回 `false`。套接字仍可继续使用。
+取消等待中的读或写，默认取消读。成功返回 `true`，无等待者或取消失败时返回 `false`。被取消的读操作可通过 `errCode` 识别 `ECANCELED`。套接字仍可继续使用。
+
+```php
+<?php
+use Swoole\Coroutine;
+
+Coroutine\run(function () {
+    $pair = swoole_coroutine_socketpair(AF_UNIX, SOCK_STREAM, 0);
+    if ($pair === false) {
+        throw new RuntimeException('socketpair failed');
+    }
+    [$writer, $reader] = $pair;
+    try {
+        $cid = Coroutine::create(function () use ($reader) {
+            var_dump($reader->recv(1, 1.0) === false);
+        });
+        var_dump($reader->getBoundCid(SWOOLE_EVENT_READ) === $cid);
+        $reader->cancel();
+        $writer->sendAll('A', 1.0);
+        var_dump($reader->recv(1, 1.0) === 'A');
+    } finally {
+        $writer->close();
+        $reader->close();
+    }
+});
+```
 
 ### shutdown()
 
@@ -851,7 +573,7 @@ Swoole\Coroutine\Socket->shutdown(int $how = 2): bool
 Swoole\Coroutine\Socket->sslHandshake(): bool
 ```
 
-在启用 OpenSSL 的构建中执行 TLS 握手。成功返回 `true`，失败返回 `false`。
+需要 OpenSSL。执行 TLS 握手，成功返回 `true`，失败返回 `false`。连接前已通过 `setProtocol()` 启用 `open_ssl` 时，`connect()` 会自动执行握手。
 
 ### sendFile()
 
@@ -859,30 +581,23 @@ Swoole\Coroutine\Socket->sslHandshake(): bool
 Swoole\Coroutine\Socket->sendFile(string $file, int $offset = 0, int $length = 0): bool
 ```
 
-从 `$offset` 字节处发送文件，`$length` 为 `0` 时发送到文件末尾。成功返回 `true`，失败返回 `false`。
+从 `$offset` 字节处开始发送，`$length` 为 `0` 时发送到文件末尾。成功返回 `true`，失败返回 `false`。偏移和长度不能为负。空文件、偏移达到或超过文件末尾时失败并设置 `EINVAL`。指定的长度超过剩余字节数时，可能已经发送了部分数据才返回 `false`。
 
 ### close()
-
-关闭`Socket`。
-
-!> `Swoole\Coroutine\Socket`对象析构时如果会自动执行`close`，此方法没有[协程调度](/coroutine?id=协程调度)开销。
 
 ```php
 Swoole\Coroutine\Socket->close(): bool
 ```
 
-  * **返回值** 
+释放套接字，成功返回 `true`，失败返回 `false`。关闭可能唤醒正在等待的协程。建议在 `finally` 中显式关闭。
 
-    * 关闭成功返回`true`
-    * 失败返回`false`
-    
 ### isClosed()
-
-`Socket`是否已关闭。
 
 ```php
 Swoole\Coroutine\Socket->isClosed(): bool
 ```
+
+检查本地套接字是否已关闭。
 
 ### import()
 

@@ -1,11 +1,10 @@
-# Coroutine \ Socket
+# Coroutine\Socket
 
-The `Swoole\Coroutine\Socket` module can achieve finer-grained `IO` operations compared to the [coroutine-style server](/server/co_init) and [coroutine client](/coroutine_client/init) respective modules `Socket`.
+Use `Coroutine\Socket` to listen on a port, control read and write sizes, frame packets and cancel pending operations. For simple exchanges with a server, see the [coroutine client](/coroutine_client/client).
 
-!> You can use `Co\Socket` as a shorthand to simplify the class name. This module is relatively low-level, users are advised to have socket programming experience.
 ## Complete Example
 
-Start the [TCP server](/start/start_tcp_server) first. This example reads once. If TCP splits the response, continue reading until the message is complete.
+Start the [TCP server](/start/start_tcp_server) first. This example performs one read. TCP can deliver a response in several parts. See [recvPacket()](/coroutine_client/socket?id=recvpacket) for framed reads.
 
 ```php
 <?php
@@ -18,7 +17,7 @@ Coroutine\run(function () {
         if (!$socket->connect('127.0.0.1', 9501, 1.0)) {
             throw new RuntimeException($socket->errMsg, $socket->errCode);
         }
-        if ($socket->sendAll("hello\n", 1.0) === false) {
+        if ($socket->sendAll("hello\n", 1.0) !== strlen("hello\n")) {
             throw new RuntimeException($socket->errMsg, $socket->errCode);
         }
         $reply = $socket->recv(8192, 1.0);
@@ -31,236 +30,125 @@ Coroutine\run(function () {
     }
 });
 ```
+
 ## Coroutine Scheduling
 
-The `Coroutine\Socket` module provides synchronous programming style interfaces for `IO` operations, and utilizes coroutine scheduling underneath to achieve asynchronous IO automatically.
+Call these methods in a coroutine. I/O can complete immediately when ready. Otherwise the coroutine suspends. One coroutine can read while another writes, but only one coroutine should wait in each direction. Timeouts are in seconds. Zero keeps the [current timeout](/coroutine_client/init?id=timeout-rules).
+
 ## Error Code
 
-When executing `socket` related system calls, it may return -1 error, and the underlying will set the `Coroutine\Socket->errCode` attribute to the system error number `errno`, please refer to the corresponding `man` document. For example, when `$socket->accept()` returns an error, the meaning of `errCode` can be found in the error code documentation listed in `man accept`.
+Check the return value first. Read `errCode` and `errMsg` immediately after an I/O failure. A read timeout sets `ETIMEDOUT`. Framing errors can use Swoole error codes. Invalid arguments can throw exceptions.
+
+The local examples below use `swoole_coroutine_socketpair(AF_UNIX, SOCK_STREAM, 0)` to create two connected `Coroutine\Socket` objects without a listening port. Creation failure returns `false`.
+
 ## Properties
+
 ### fd
 
-The file descriptor `ID` corresponding to the `socket`
+The file descriptor. The properties `fd`, `domain` (address family), `type` (socket type) and `protocol` (protocol number) are read-only. Use `isClosed()` to check for closure.
+
 ### errCode
 
-Error Code
-## Methods
-### __construct()
+Error code. The corresponding `errMsg` describes the error.
 
-Constructor method. Constructs a `Coroutine\Socket` object.
+## Methods
+
+### __construct()
 
 ```php
 Swoole\Coroutine\Socket->__construct(int $domain, int $type, int $protocol = IPPROTO_IP)
 ```
 
-!> For details, refer to the `man socket` documentation.
+Choose an address family (`AF_INET`, `AF_INET6` or `AF_UNIX`) and a socket type such as `SOCK_STREAM` or `SOCK_DGRAM`. The default protocol number `0` lets the system choose. Creation failure throws `Swoole\Coroutine\Socket\Exception`. Use the exception's `getCode()` for the error number.
 
-  * **Parameters** 
-
-    * **`int $domain`**
-      * **Description**: Protocol domain【Can use `AF_INET`, `AF_INET6`, `AF_UNIX`】
-      * **Default value**: None
-      * **Other values**: None
-
-    * **`int $type`**
-      * **Description**: Type【Can use `SOCK_STREAM`, `SOCK_DGRAM`, `SOCK_RAW`】
-      * **Default value**: None
-      * **Other values**: None
-
-    * **`int $protocol`**
-      * **Description**: Protocol【Can use `IPPROTO_TCP`, `IPPROTO_UDP`, `IPPROTO_STCP`, `IPPROTO_TIPC`, `0`】
-      * **Default value**: None
-      * **Other values**: None
-
-!> The constructor method calls the `socket` system call to create a `socket` handle. If the call fails, it throws a `Swoole\Coroutine\Socket\Exception` exception. It also sets the `$socket->errCode` property. The reason for the system call failure can be determined based on the value of this property.
 ### getOption()
-
-Retrieve configuration.
-
-!> This method corresponds to the `getsockopt` system call, for more details please refer to the `man getsockopt` documentation.  
-This method is equivalent to the `socket_get_option` function of the `sockets` extension, you can refer to the [PHP documentation](https://www.php.net/manual/en/function.socket-get-option.php) for more information.
-
-!> Swoole version >= v4.3.2
 
 ```php
 Swoole\Coroutine\Socket->getOption(int $level, int $opt_name): mixed
 ```
 
-  * **Parameters**
+Available since `v4.3.2`. Looks up an option at the given protocol level. The result type depends on the option. Returns `false` on failure. For example, `getOption(SOL_SOCKET, SO_RCVTIMEO)` returns an array with `sec` and `usec`.
 
-    * **`int $level`**
-      * **Function** : Specifies the protocol level where the option resides.
-      * **Default Value** : None
-      * **Other Values** : None
-
-      !> For example, to retrieve an option at the socket level, the `level` parameter will use `SOL_SOCKET`.  
-      Other levels can be used by specifying the protocol number for that level, such as `TCP`. Protocol numbers can be found using the [getprotobyname](https://www.php.net/manual/en/function.getprotobyname.php) function.
-
-    * **`int $opt_name`**
-      * **Function** : Available socket options are the same as those in the [socket_get_option()](https://www.php.net/manual/en/function.socket-get-option.php) function.
-      * **Default Value** : None
-      * **Other Values** : None
 ### setOption()
-
-Set configuration.
-
-!> This method corresponds to the `setsockopt` system call. For more details, refer to the `man setsockopt` document. This method is equivalent to the `socket_set_option` function in the `sockets` extension, which can be seen in the [PHP documentation](https://www.php.net/manual/en/function.socket-set-option.php).
-
-!> Swoole version >= v4.3.2
 
 ```php
 Swoole\Coroutine\Socket->setOption(int $level, int $opt_name, mixed $opt_value): bool
 ```
 
-  * **Parameters**
+Available since `v4.3.2`. Returns `true` on success and `false` on failure. The option determines the type of `$opt_value`. At the `SOL_SOCKET` level, `SO_REUSEADDR` accepts an integer and `SO_LINGER` takes `l_onoff` and `l_linger`.
 
-    * **`int $level`**
-      * **Description**: Specify the protocol level where the option resides.
-      * **Default**: None
-      * **Other values**: None
+For `SO_RCVTIMEO` and `SO_SNDTIMEO`, supply an array or object with `sec` (seconds) and `usec` (microseconds). A missing field raises a warning and returns `false`. An invalid value type throws `TypeError`. The former sets the coroutine read timeout. The latter sets both connect and write timeouts. Two zero fields leave the current timeout unchanged.
 
-      !> For example, to retrieve options at the socket level, the `level` parameter will use `SOL_SOCKET`.  
-      Other levels can be used by specifying the protocol number of that level, such as `TCP`. You can use the [getprotobyname](https://www.php.net/manual/en/function.getprotobyname.php) function to find the protocol number.
+```php
+<?php
+use Swoole\Coroutine\Socket;
+use function Swoole\Coroutine\run;
 
-    * **`int $opt_name`**
-      * **Description**: Available socket options are the same as those of the [socket_get_option()](https://www.php.net/manual/en/function.socket-get-option.php) function.
-      * **Default**: None
-      * **Other values**: None
+run(function () {
+    $socket = new Socket(AF_INET, SOCK_STREAM);
+    try {
+        $timeout = ['sec' => 0, 'usec' => 250000];
+        if (!$socket->setOption(SOL_SOCKET, SO_RCVTIMEO, $timeout)) {
+            throw new RuntimeException($socket->errMsg, $socket->errCode);
+        }
+        var_dump($socket->getOption(SOL_SOCKET, SO_RCVTIMEO) === $timeout);
+    } finally {
+        $socket->close();
+    }
+});
+```
 
-    * **`int $opt_value`**
-      * **Description**: Value of the option 【It can be `int`, `bool`, `string`, `array` based on `level` and `optname`.】
-      * **Default**: None
-      * **Other values**: None
 ### setProtocol()
-
-Gives the `socket` the ability to handle protocols, can configure whether to enable `SSL` encryption transmission and solve [TCP packet boundary issue](/learn?id=tcp-packet-boundary-issue) etc.
-
-!> Swoole version >= v4.3.2
 
 ```php
 Swoole\Coroutine\Socket->setProtocol(array $settings): bool
 ```
 
-  * **Supported parameters in `$settings`**
+Available since `v4.3.2`. Configures framing and TLS. Returns `true` on success. Invalid settings such as an unknown `package_length_type` throw `Swoole\Exception`. Framing applies to `recvPacket()`. A direct `recv()` still reads raw bytes.
 
-Parameter | Type
----|---
-open_ssl | bool
-ssl_cert_file | string
-ssl_key_file | string
-open_eof_check | bool
-open_eof_split | bool
-open_mqtt_protocol | bool
-open_fastcgi_protocol | bool
-open_length_check | bool
-package_eof | string
-package_length_type | string
-package_length_offset | int
-package_body_offset | int
-package_length_func | callable
-package_max_length | int
-ssl_grease | int
+| Framing | Options |
+| --- | --- |
+| Delimiter | `open_eof_check`, `package_eof`. Enabling `open_eof_split` also enables EOF checking |
+| Length field | `open_length_check`, `package_length_type`, `package_length_offset`, `package_body_offset`. Both offsets are clamped to `0–65535` bytes |
+| Custom length | Enable `open_length_check` and supply a `package_length_func` callback |
+| Built-in protocols | `open_mqtt_protocol` or `open_fastcgi_protocol`. FastCGI lengths include the 8-byte header, content and padding |
+| Packet limit | `package_max_length` counts the entire packet including the header. Updating unrelated options preserves this limit |
 
-For framing options see [server settings](/server/setting?id=open_eof_check). `ssl_grease` applies only to builds using BoringSSL. Values are clamped to `0–255`.
+Choose one framing mode. When length and EOF checks are both enabled, `recvPacket()` uses length framing first. See [TCP message boundaries](/learn).
 
-  * **Example**
+| TLS feature | Options |
+| --- | --- |
+| TLS and HTTP/2 negotiation | `open_ssl`, `open_http2_protocol`. The latter does not parse HTTP/2 frames |
+| Certificate and key | Provide both `ssl_cert_file` and `ssl_key_file`, with `ssl_passphrase` if required |
+| [Peer verification](/coroutine_client/init?id=ssl_verify_host) | `ssl_verify_peer`, `ssl_verify_host`, `ssl_host_name`, `ssl_cafile`, `ssl_capath`, `ssl_verify_depth`, `ssl_allow_self_signed`, `ssl_client_cert_file` |
+| Protocols and algorithms | `ssl_protocols`, `ssl_ciphers`, `ssl_ecdh_curve`, `ssl_compress`, `ssl_disable_compression`. Only BoringSSL builds support `ssl_grease`, clamped to `0–255` |
 
-```php
-$socket->setProtocol([
-    'open_length_check'     => true,
-    'package_max_length'    => 1024 * 1024,
-    'package_length_type'   => 'N',
-    'package_length_offset' => 0,
-    'package_body_offset'   => 4,
-]);
-```
 ### bind()
-
-Bind the address and port.
-
-!> This method does not involve `IO` operations, and will not cause coroutine switching.
 
 ```php
 Swoole\Coroutine\Socket->bind(string $address, int $port = 0): bool
 ```
 
-  * **Parameters** 
+Binds a local address. Returns `true` on success or `false` on failure. Port `0` lets the system choose a port. Retrieve it with [getsockname()](/coroutine_client/socket?id=getsockname). Unix domain sockets take a path.
 
-    * **`string $address`**
-      * **Description**: The address to bind, such as `0.0.0.0` or `127.0.0.1`.
-      * **Default**: None
-      * **Other values**: None
-
-    * **`int $port`**
-      * **Description**: The port to bind. Defaults to `0`, which will result in the system assigning an available port randomly. Can use the [getsockname](/coroutine_client/socket?id=getsockname) method to retrieve the system-assigned `port`.
-      * **Default**: `0`
-      * **Other values**: None
-
-  * **Return Value** 
-
-    * Returns `true` if binding is successful.
-    * Returns `false` if binding fails. Check the `errCode` attribute to get the reason for failure.
 ### listen()
-
-Listen on a `Socket`.
-
-!> This method does not involve any `IO` operations and does not cause coroutine switches.
 
 ```php
 Swoole\Coroutine\Socket->listen(int $backlog = 512): bool
 ```
 
-  * **Parameters** 
+Starts listening. Returns `true` on success or `false` on failure. The queue of connections awaiting `accept()` defaults to `512` entries and is subject to system limits such as `net.core.somaxconn` on Linux.
 
-    * **`int $backlog`**
-      * **Purpose** — Queue length for pending connections, subject to the system limit
-      * **Default**: `512`
-      * **Other values**: N/A
-
-      !> If there is blocking or time-consuming logic in the application, and `accept` does not accept connections in time, newly created connections will accumulate in the `backlog` listen queue. If the backlog length is exceeded, the service will reject new connections.
-
-  * **Return Value** 
-
-    * Returns `true` on successful binding
-    * Returns `false` on failure, check the `errCode` attribute to get the reason for the failure
-
-  * **Kernel Parameters** 
-
-    The maximum value of `backlog` is limited by the kernel parameter `net.core.somaxconn`, and in Linux, the `sysctl` tool can be used to dynamically adjust all kernel parameters. Dynamic adjustment means that the kernel parameter value takes effect immediately after being modified. However, this effect is limited to the OS level, and the application must be restarted to truly take effect. The command `sysctl -a` will display all kernel parameters and values.
-
-    ```shell
-    sysctl -w net.core.somaxconn=2048
-    ```
-
-    The above command changes the value of the kernel parameter `net.core.somaxconn` to `2048`. Although this change takes effect immediately, it will revert to the default value after rebooting the machine. To permanently retain the change, modify `/etc/sysctl.conf`, add `net.core.somaxconn=2048`, then execute the command `sysctl -p` to take effect.
 ### accept()
-
-Accept the connection initiated by the client.
-
-Calling this method will immediately suspend the current coroutine, join the [EventLoop](/learn?id=what-is-eventloop) to listen for readable events. When a connection comes in through the `Socket`, the coroutine will be automatically awakened, and the `Socket` object corresponding to the client connection will be returned.
-
-!> This method must be used after using the `listen` method and is suitable for the `Server` side.
 
 ```php
 Swoole\Coroutine\Socket->accept(float $timeout = 0): Swoole\Coroutine\Socket|false
 ```
 
-  * **Parameters**
-
-    * **`float $timeout`**
-      * **Function**: Set timeout 【After setting the timeout parameter, a timer will be set at the lower level. If no client connection arrives within the specified time, the `accept` method will return `false`】
-      * **Unit of Value**: Seconds 【Supports floating point numbers, such as `1.5` representing `1s` + `500ms`】
-      * **Default Value**: Refer to the [client timeout rules](/coroutine_client/init?id=timeout-rules)
-      * **Other Values**: None
-
-  * **Return Value**
-
-    * Returns `false` when there is a timeout or an error in the `accept` system call. You can use the `errCode` attribute to get the error code. In case of a timeout error, the error code is `ETIMEDOUT`.
-    * Returns the `socket` of the client connection on success, also of type `Swoole\Coroutine\Socket` object. Operations like `send`, `recv`, `close` can be performed on it.
-
-  * **Example**
+Accepts one connection on a listening socket and returns a new `Coroutine\Socket`. Returns `false` on timeout or failure. Run `nc 127.0.0.1 9601` in another terminal within five seconds to receive `hello`.
 
 ```php
+<?php
 use Swoole\Coroutine;
 use Swoole\Coroutine\Socket;
 
@@ -276,111 +164,40 @@ Coroutine\run(function () {
     }
     $server->close();
 });
-```  
+```
+
 ### connect()
-
-Connect to the target server.
-
-Calling this method initiates an asynchronous `connect` system call, suspends the current coroutine, and listens for writeability underneath. When the connection is established or fails, the coroutine is resumed.
-
-This method is suitable for the `Client` side, supporting `IPv4`, `IPv6`, and [unixSocket](/learn?id=what-is-ipc).
 
 ```php
 Swoole\Coroutine\Socket->connect(string $host, int $port = 0, float $timeout = 0): bool
 ```
 
-  * **Parameters** 
+Supply a port with an IP address or host name. Use a path for a Unix domain socket. Returns `true` on success or `false` on timeout or failure. Here `$timeout` applies only during connection.
 
-    * **`string $host`**
-      * **Description**: Address of the target server 【such as `127.0.0.1`, `192.168.1.100`, `/tmp/php-fpm.sock`, `www.baidu.com`, etc. You can pass an `IP` address, `Unix Socket` path, or domain name. If it is a domain name, asynchronous `DNS` resolution will be automatically conducted at the underlying level without causing blocking】
-      * **Default**: None
-      * **Other values**: None
-
-    * **`int $port`**
-      * **Description**: Port of the target server 【The port must be set when the `domain` of the `Socket` is `AF_INET` or `AF_INET6`】
-      * **Default**: None
-      * **Other values**: None
-
-    * **`float $timeout`**
-      * **Description**: Set the timeout period 【The underlying system will set a timer, and if the connection cannot be established within the specified time, `connect` will return `false`】
-      * **Unit**: Seconds 【Supports floating-point numbers, e.g., `1.5` represents `1s` + `500ms`】
-      * **Default**: Refer to the [client timeout rules](/coroutine_client/init?id=timeout-rules)
-      * **Other values**: None
-
-  * **Return Value** 
-
-    * Returns `false` in case of timeout or error during the `connect` system call, and you can use the `errCode` property to retrieve the error code, where the timeout error code is `ETIMEDOUT`.
-    * Returns `true` on success.
 ### checkLiveness()
-
-Checks the liveness of the connection through a system call (invalid when disconnected abnormally, can only detect the disconnection of the peer during a normal close).
-
-!> Available in Swoole version >= `v4.5.0`
 
 ```php
 Swoole\Coroutine\Socket->checkLiveness(): bool
 ```
 
-  * **Return Value** 
-    * Returns `true` when the connection is live, otherwise `false`
+Available since `v4.5.0`. Probes the connection without blocking or consuming data. Returns `false` on detected EOF or closure. An idle socket can return `true`. Check subsequent I/O results.
+
 ### send()
-
-Send data to the peer.
-
-!> The `send` method will immediately execute the `send` system call to send data. When the `send` system call returns an `EAGAIN` error, the underlying system will automatically listen for write events, suspend the current coroutine, wait for the write event to be triggered, re-execute the `send` system call to send data, and wake up the coroutine. 
-
-!> If `send` is too fast and `recv` is too slow, it can eventually lead to the operating system buffer being full. The current coroutine will be suspended in the `send` method, and you can adjust the buffer appropriately, [/proc/sys/net/core/wmem_max and SO_SNDBUF](https://stackoverflow.com/questions/21856517/whats-the-practical-limit-on-the-size-of-single-packet-transmitted-over-domain)
 
 ```php
 Swoole\Coroutine\Socket->send(string $data, float $timeout = 0): int|false
 ```
 
-  * **Parameters** 
+Sends text or binary data. Returns the byte count written, which may be less than `strlen($data)`, or `false` on failure.
 
-    * **`string $data`**
-      * **Function**: The content of the data to be sent [can be text or binary data].
-      * **Default**: None
-      * **Other values**: None
-
-    * **`float $timeout`**
-      * **Function**: Set the timeout period.
-      * **Unit**: seconds [supports floating-point, e.g., `1.5` represents `1s` + `500ms`].
-      * **Default**: Refer to the [client timeout rules](/coroutine_client/init?id=timeout-rules).
-      * **Other values**: None
-
-  * **Return Value** 
-
-    * Returns the number of bytes written on successful send. **Please note that the actual data written may be less than the length of the `$data` parameter**. Application-layer code needs to compare the return value with `strlen($data)` to determine if the send is complete.
-    * Returns `false` on send failure and sets the `errCode` attribute.
-### `sendAll()`
-
-Send data to the other end. Unlike the `send` method, `sendAll` will try to send data as completely as possible, sending all data successfully or terminating upon encountering an error.
-
-!> The `sendAll` method will immediately execute multiple `send` system calls to send data. When the `send` system call returns the error `EAGAIN`, the underlying system will automatically listen for write events, suspend the current coroutine, wait for the write event to be triggered, and then re-execute the `send` system call to send data until all data is sent or an error occurs, waking up the corresponding coroutine.
-
-!> Swoole version >= v4.3.0
+### sendAll()
 
 ```php
 Swoole\Coroutine\Socket->sendAll(string $data, float $timeout = 0): int|false
 ```
 
-  * **Parameters**
+Available since `v4.3.0`. Writes until completion or error. A failure after progress can return the byte count already written. Failure before progress returns `false`. Compare the result strictly with `strlen($data)`.
 
-    * **`string $data`**
-      * **Function**: Data content to be sent - can be text or binary data.
-      * **Default**: None
-      * **Other Values**: None
-
-    * **`float $timeout`**
-      * **Function**: Set the timeout value.
-      * **Unit**: Seconds (supports floating-point numbers, e.g. `1.5` represents `1s` + `500ms`).
-      * **Default**: See [Client Timeout Rules](/coroutine_client/init?id=timeout-rules).
-      * **Other Values**: None
-
-  * **Return Value**
-
-    * `sendAll` ensures that all data is sent successfully. However, during `sendAll`, the other end may disconnect the connection. At this time, part of the data may have been sent successfully. The return value will be the length of this successfully sent data. Application layer code needs to compare whether the return value is equal to `strlen($data)` to determine if it has been sent completely and based on business requirements, decide if it needs to be resumed.
-    * Returns `false` on sending failure and sets the `errCode` property.
 ### peek()
 
 Inspect up to `$length` bytes without consuming them. The next `recv()` can read the same bytes.
@@ -408,8 +225,8 @@ Swoole\Coroutine\run(function () {
     $listener->bind('127.0.0.1', 0);
     $listener->listen();
     $client = new Swoole\Coroutine\Socket(AF_INET, SOCK_STREAM, 0);
-    $client->connect('127.0.0.1', $listener->getsockname()['port']);
-    $peer = $listener->accept();
+    $client->connect('127.0.0.1', $listener->getsockname()['port'], 1.0);
+    $peer = $listener->accept(1.0);
     $listener->close();
     $peer->sendAll('ping');
     echo $client->peek(4, 1.0), PHP_EOL;
@@ -427,100 +244,50 @@ Both reads print `ping`.
 
 ### recv()
 
-Receiving data.
-
-!> The `recv` method suspends the current coroutine immediately, listens for read events, waits for the peer to send data, triggers the read event, performs the `recv` system call to retrieve the data from the socket buffer, and wakes up the coroutine.
-
 ```php
 Swoole\Coroutine\Socket->recv(int $length = 65536, float $timeout = 0): string|false
 ```
 
-  * **Parameters** 
+Returns up to `$length` bytes. A read can be short. Returns `''` at stream EOF or `false` on failure or timeout. A nonpositive length selects the default `65536` for `recv()`, `recvAll()`, `recvLine()`, `recvWithBuffer()` and `peek()`. Keep lengths bounded to limit memory use.
 
-    * **`int $length`**
-      * **Function**: Specifies the size of memory used for receiving data (note: memory will be allocated here, too large a length may lead to memory exhaustion)
-      * **Unit**: bytes
-      * **Default Value**: `65536`
-      * **Other Values**: N/A
-
-    * **`float $timeout`**
-      * **Function**: Sets the timeout period
-      * **Unit**: seconds [supports floating point, e.g. `1.5` represents `1s` + `500ms`]
-      * **Default Value**: Refer to [client timeout rules](/coroutine_client/init?id=timeout-rules)
-      * **Other Values**: N/A
-
-  * **Return Value** 
-
-    * Returns actual data upon successful reception
-    * Returns `false` on reception failure, and sets the `errCode` property
-    * In case of reception timeout, the error code is `ETIMEDOUT`
-
-!> The return value may not necessarily equal the expected length. It is necessary to check the length of the data received in this call. If you need to ensure getting data of a specified length in a single call, please use the `recvAll` method or loop to retrieve it yourself.  
-For TCP data packet boundary issues, refer to the `setProtocol()` method or use `sendto()`.
 ### recvAll()
-
-Receives data. Different from `recv`, `recvAll` will try to receive the full length of data in response as much as possible, until the reception is completed or encounters an error.
-
-!> The `recvAll` method will immediately suspend the current coroutine and listen for readable events. When data is sent from the peer, upon triggering the readable event, it will execute the `recv` system call to retrieve data from the `socket` buffer, repeating this behavior until receiving the specified length of data or encountering an error, and then waking up the coroutine.
-
-!> Swoole version >= v4.3.0
 
 ```php
 Swoole\Coroutine\Socket->recvAll(int $length = 65536, float $timeout = 0): false|string
 ```
 
-  * **Parameters**
+Available since `v4.3.0`. Tries to read the requested length with one timeout for the whole operation. A timeout or EOF after progress returns the bytes already read. With no progress, timeout returns `false` and EOF returns `''`. Check the string length. The next call will not repeat bytes already returned.
 
-    * **`int $length`**
-      * **Function**: Expected size of data to receive (note: memory is allocated here, excessively large lengths may lead to memory exhaustion)
-      * **Unit of Value**: bytes
-      * **Default Value**: `65536`
-      * **Other Values**: None
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    $pair = swoole_coroutine_socketpair(AF_UNIX, SOCK_STREAM, 0);
+    if ($pair === false) {
+        throw new RuntimeException('socketpair failed');
+    }
+    [$writer, $reader] = $pair;
+    try {
+        $writer->sendAll('AB', 1.0);
+        $first = $reader->recvAll(4, 0.02);
+        var_dump($first === 'AB');
+        $writer->sendAll('CD', 1.0);
+        var_dump($reader->recvAll(2, 1.0) === 'CD');
+    } finally {
+        $writer->close();
+        $reader->close();
+    }
+});
+```
 
-    * **`float $timeout`**
-      * **Function**: Sets the timeout period
-      * **Unit of Value**: seconds [Supports floating point, e.g., `1.5` represents `1s`+`500ms`]
-      * **Default Value**: Refer to [client timeout rules](/coroutine_client/init?id=timeout-rules)
-      * **Other Values**: None
-
-  * **Return Value**
-
-    * If received successfully, it returns the actual data, and the length of the returned string matches the parameter length.
-    * If the reception fails, it returns `false` and sets the `errCode` attribute.
-    * If timed out, the error code is `ETIMEDOUT`.
 ### readVector()
-
-Receive data in segments.
-
-!> The `readVector` method will immediately execute the `readv` system call to read data. When the `readv` system call returns an error `EAGAIN`, the underlying layer will automatically listen for readable events, suspend the current coroutine, wait for the readable event to trigger, re-execute the `readv` system call to read data, and wake up the coroutine.
-
-!> Swoole version >= v4.5.7
 
 ```php
 Swoole\Coroutine\Socket->readVector(array $io_vector, float $timeout = 0): false|array
 ```
 
-  * **Parameters** 
+The four vector I/O methods are available since `v4.5.7`. For reads, pass positive integer byte counts. The result is an array of strings filled in order. The last segment may be short. Returns `[]` at EOF without data or `false` on failure.
 
-    * **`array $io_vector`**
-      * **Description**: Expected size of segmented data to be received
-      * **Unit**: Bytes
-      * **Default value**: None
-      * **Other values**: None
-
-    * **`float $timeout`**
-      * **Description**: Set the timeout period
-      * **Unit**: Seconds [supports floating point numbers, e.g. `1.5` represents `1s` + `500ms`]
-      * **Default value**: Refer to the [client timeout rules](/coroutine_client/init?id=timeout-rules)
-      * **Other values**: None
-
-  * **Return Value**
-
-    * Segmented data received successfully
-    * Returns an empty array at EOF with no data, or `false` on error with `errCode` set
-    * Indicates a timeout with error code `ETIMEDOUT`
-
-  * **Example** 
+A read length other than a positive integer or a write item other than a nonempty string throws `Swoole\Coroutine\Socket\Exception`. Exceeding the system's `IOV_MAX` segment count returns `false` with `EINVAL`.
 
 ```php
 <?php
@@ -539,69 +306,22 @@ Swoole\Coroutine\run(function () {
     }
 });
 ```
+
 ### readVectorAll()
-
-Receive data in segments.
-
-!> The `readVectorAll` method will immediately execute multiple `readv` system calls to read data. When the `readv` system call returns an `EAGAIN` error, the underlying system will automatically listen for readable events, suspend the current coroutine, wait for the readable event to trigger, then re-execute the `readv` system call to read data until the data is read completely or an error occurs, waking up the corresponding coroutine.
-
-!> Swoole version >= v4.5.7
 
 ```php
 Swoole\Coroutine\Socket->readVectorAll(array $io_vector, float $timeout = 0): false|array
 ```
 
-  * **Parameters** 
+Tries to fill every segment. Early EOF can yield a partial result. For example, reading `[4, 4]` from a peer that sends `abcdef` and shuts down writes yields `['abcd', 'ef']`. EOF without data returns `[]`. Read failure returns `false`.
 
-    * **`array $io_vector`**
-      * **Description**: Expected size of segment data to receive
-      * **Unit**: Bytes
-      * **Default**: None
-      * **Other values**: None
-
-    * **`float $timeout`**
-      * **Description**: Set timeout
-      * **Unit**: Seconds 【Supports floating points, e.g., `1.5` represents `1s` + `500ms`】
-      * **Default**: Refer to [client timeout rules](/coroutine_client/init?id=timeout-rules)
-      * **Other values**: None
-
-  * **Return Value**
-
-    * If successful, it returns segmented data.
-    * Returns an empty array at EOF with no data, or `false` on error with `errCode` set
-    * If timeout occurs, the error code is `ETIMEDOUT`.
 ### writeVector()
-
-Send data in segments.
-
-!> The `writeVector` method will immediately execute the `writev` system call to send data. When the `writev` system call returns an error `EAGAIN`, the underlying layer will automatically listen for writeable events, suspend the current coroutine, wait for the writeable event to be triggered, re-execute the `writev` system call to send data, and wake up the coroutine.
-
-!> Swoole version >= v4.5.7
 
 ```php
 Swoole\Coroutine\Socket->writeVector(array $io_vector, float $timeout = 0): false|int
 ```
 
-  * **Parameters** 
-
-    * **`array $io_vector`**
-      * **Description**: Segmented data to be sent
-      * **Unit**: bytes
-      * **Default**: None
-      * **Other values**: None
-
-    * **`float $timeout`**
-      * **Description**: Set timeout
-      * **Unit**: seconds【Supports floating point numbers, e.g., `1.5` represents `1s` + `500ms`】
-      * **Default**: Refer to [client timeout rules](/coroutine_client/init?id=timeout-rules)
-      * **Other values**: None
-
-  * **Return Value**
-
-    * If the sending is successful, it returns the number of bytes written. **Please note that the actual data written may be less than the total length of the `$io_vector` parameter**. The application layer code needs to compare whether the return value equals the total length of the `$io_vector` parameter to determine if the sending is complete.
-    * If the sending fails, it returns `false` and sets the `errCode` property.
-
-  * **Example** 
+Writes an array of nonempty strings in order. Returns the total byte count written, possibly a partial write, or `false` on failure.
 
 ```php
 <?php
@@ -622,38 +342,14 @@ Swoole\Coroutine\run(function () {
     }
 });
 ```
+
 ### writeVectorAll()
-
-Send data to the peer. Different from the `writeVector` method, `writeVectorAll` will try to send the data as complete as possible, either successfully sending all data or terminating upon encountering an error.
-
-!> The `writeVectorAll` method will immediately execute multiple `writev` system calls to send data. When the `writev` system call returns an `EAGAIN` error, the underlying system will automatically listen for write events, suspend the current coroutine, wait for the write event to trigger, and then re-execute the `writev` system call to send data until all data is sent or an error is encountered, waking up the corresponding coroutine.
-
-!> Swoole version >= v4.5.7
 
 ```php
 Swoole\Coroutine\Socket->writeVectorAll(array $io_vector, float $timeout = 0): false|int
 ```
 
-  * **Parameters**
-
-    * **`array $io_vector`**
-      * **Function**: Segments of data to be sent
-      * **Unit**: Bytes
-      * **Default**: N/A
-      * **Other values**: N/A
-
-    * **`float $timeout`**
-      * **Function**: Set timeout
-      * **Unit**: Seconds [supports floating point numbers, e.g., `1.5` represents `1s` + `500ms`]
-      * **Default**: Refer to [Client Timeout Rules](/coroutine_client/init?id=timeout-rules)
-      * **Other values**: N/A
-
-  * **Return Value**
-
-    * `writeVectorAll` ensures that all data is sent successfully. However, the connection may be closed by the peer during `writeVectorAll`. In this case, some of the data may have been sent successfully. The return value will indicate the length of this successful data. The application layer code needs to compare this return value with the total length of the `$io_vector` parameter to determine if the sending is complete, and decide if resuming is needed based on business requirements.
-    * Returns `false` for sending failure, and sets `errCode` property.
-
-  * **Example**
+Tries to write all segments. Compare the byte count with the sum of the segment lengths. Returns `false` on failure before any bytes are written.
 
 ```php
 <?php
@@ -674,42 +370,86 @@ Swoole\Coroutine\run(function () {
     }
 });
 ```
+
 ### recvPacket()
-
-For a Socket object with a protocol set via the `setProtocol` method, you can call this method to receive a complete protocol data packet.
-
-!> Swoole version >= v4.4.0
 
 ```php
 Swoole\Coroutine\Socket->recvPacket(float $timeout = 0): false|string
 ```
 
-  * **Parameters** 
-    * **`float $timeout`**
-      * **Functionality**: set the timeout period
-      * **Value Unit**: seconds 【supports float, e.g., `1.5` representing `1s` + `500ms`】
-      * **Default Value**: Refer to the [client timeout rules](/coroutine_client/init?id=timeout-rules)
-      * **Other Values**: N/A
+Available since `v4.4.0`. Returns one packet using the framing selected by [setProtocol()](/coroutine_client/socket?id=setprotocol), including its length header or delimiter. Without framing it reads raw bytes. Returns `''` at EOF or `false` on failure.
 
-  * **Return Value** 
+Length framing distinguishes two error cases.
 
-    * Returns a complete protocol data packet upon successful reception.
-    * Returns `false` with the `errCode` attribute set upon unsuccessful reception.
-    * Returns `ETIMEDOUT` as the error code in case of timeout.
+* If `package_length_func` returns `-1`, `recvPacket()` returns `''` and sets `SWOOLE_ERROR_PACKAGE_LENGTH_NOT_FOUND`. In this case the empty string does not indicate normal EOF
+* If the declared packet length exceeds `package_max_length`, the result is `false` with `SWOOLE_ERROR_PACKAGE_LENGTH_TOO_LARGE`
+
+On a length or EOF framing timeout, the incomplete packet stays buffered. Here a four-byte unsigned big-endian integer gives the body length. After the first timeout the writer finishes the body and sends another packet. All three checks print `bool(true)`.
+
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    $pair = swoole_coroutine_socketpair(AF_UNIX, SOCK_STREAM, 0);
+    if ($pair === false) {
+        throw new RuntimeException('socketpair failed');
+    }
+    [$writer, $reader] = $pair;
+    try {
+        $reader->setProtocol([
+            'open_length_check' => true,
+            'package_length_type' => 'N',
+            'package_length_offset' => 0,
+            'package_body_offset' => 4,
+            'package_max_length' => 1024 * 1024,
+        ]);
+        $writer->sendAll(pack('N', 5) . 'he', 1.0);
+        var_dump($reader->recvPacket(0.02) === false);
+        $writer->sendAll('llo' . pack('N', 2) . 'ok', 1.0);
+        var_dump($reader->recvPacket(1.0) === pack('N', 5) . 'hello');
+        var_dump($reader->recvPacket(1.0) === pack('N', 2) . 'ok');
+    } finally {
+        $writer->close();
+        $reader->close();
+    }
+});
+```
+
 ### recvLine()
-
-Used to solve compatibility issues with [socket_read](https://www.php.net/manual/en/function.socket-read.php)
 
 ```php
 Swoole\Coroutine\Socket->recvLine(int $length = 65536, float $timeout = 0): string|false
 ```
-### recvWithBuffer()
 
-Used to solve the problem of generating a large number of system calls when receiving byte by byte with `recv(1)`
+Reads through the first `\r` or `\n` or up to the length limit. The terminator is included, so `\r\n` spans two calls. EOF returns remaining data or `''` if none remains. A read error returns `false`.
+
+### recvWithBuffer()
 
 ```php
 Swoole\Coroutine\Socket->recvWithBuffer(int $length = 65536, float $timeout = 0): string|false
 ```
+
+Returns up to `$length` bytes. It shares a read-ahead buffer with `recvLine()`, useful for frequent small reads. Returns `''` once the stream ends and the buffer is empty, or `false` on failure. Switching to `recv()` can bypass prefetched bytes.
+
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    $pair = swoole_coroutine_socketpair(AF_UNIX, SOCK_STREAM, 0);
+    if ($pair === false) {
+        throw new RuntimeException('socketpair failed');
+    }
+    [$writer, $reader] = $pair;
+    try {
+        $writer->sendAll("ab\r\ncd", 1.0);
+        var_dump($reader->recvLine(16, 1.0) === "ab\r");
+        var_dump($reader->recvLine(16, 1.0) === "\n");
+        var_dump($reader->recvWithBuffer(2, 1.0) === 'cd');
+    } finally {
+        $writer->close();
+        $reader->close();
+    }
+});
+```
+
 ### recvfrom()
 
 ```php
@@ -764,39 +504,27 @@ Returns the byte count on success, including `0` for an empty datagram. Failure 
 
 ### getsockname()
 
-Obtain the address and port information of the socket.
-
-!> This method has no coroutine scheduling overhead.
-
 ```php
 Swoole\Coroutine\Socket->getsockname(): false|array
 ```
 
-  * **Return Value**
+Returns the local `address` and `port` in an array or `false` on failure.
 
-    * Returns an array containing `address` and `port` if successful
-    * Returns `false` and sets the `errCode` property if the call fails
 ### getpeername()
-
-Obtain the peer address and port information of a `socket`, only for `SOCK_STREAM` type sockets with connections.
-
-?> This method has no [coroutine scheduling](/coroutine?id=coroutine-scheduling) overhead.
 
 ```php
 Swoole\Coroutine\Socket->getpeername(): false|array
 ```
 
-  * **Return Value** 
+Returns the peer `address` and `port` in an array or `false` if no peer is associated or the lookup fails. For unconnected datagrams, use `recvfrom()` to identify the sender.
 
-    * Returns an array containing `address` and `port` upon successful call
-    * Returns `false` upon failure, with `errCode` property set
 ### getBoundCid()
 
 ```php
 Swoole\Coroutine\Socket->getBoundCid(int $event): int
 ```
 
-Pass `SWOOLE_EVENT_READ` or `SWOOLE_EVENT_WRITE` to query the ID of the coroutine waiting for that event.
+Pass `SWOOLE_EVENT_READ` or `SWOOLE_EVENT_WRITE` to query the coroutine ID waiting in that direction. Returns `0` if none is waiting.
 
 ### cancel()
 
@@ -804,7 +532,32 @@ Pass `SWOOLE_EVENT_READ` or `SWOOLE_EVENT_WRITE` to query the ID of the coroutin
 Swoole\Coroutine\Socket->cancel(int $event = SWOOLE_EVENT_READ): bool
 ```
 
-Cancel a pending read or write. The default is a read. Returns `true` on success or `false` on failure. The socket remains usable.
+Cancels a pending read (the default) or write. Returns `true` on success or `false` when no coroutine is waiting or cancellation fails. A canceled read reports `ECANCELED` in `errCode`. The socket remains usable.
+
+```php
+<?php
+use Swoole\Coroutine;
+
+Coroutine\run(function () {
+    $pair = swoole_coroutine_socketpair(AF_UNIX, SOCK_STREAM, 0);
+    if ($pair === false) {
+        throw new RuntimeException('socketpair failed');
+    }
+    [$writer, $reader] = $pair;
+    try {
+        $cid = Coroutine::create(function () use ($reader) {
+            var_dump($reader->recv(1, 1.0) === false);
+        });
+        var_dump($reader->getBoundCid(SWOOLE_EVENT_READ) === $cid);
+        $reader->cancel();
+        $writer->sendAll('A', 1.0);
+        var_dump($reader->recv(1, 1.0) === 'A');
+    } finally {
+        $writer->close();
+        $reader->close();
+    }
+});
+```
 
 ### shutdown()
 
@@ -820,7 +573,7 @@ Shut down reads (`0`), writes (`1`), or both (`2`). Returns whether the operatio
 Swoole\Coroutine\Socket->sslHandshake(): bool
 ```
 
-Perform a TLS handshake on an OpenSSL-enabled build. Returns `true` on success or `false` on failure.
+Requires OpenSSL. Performs a TLS handshake and returns `true` on success or `false` on failure. If you enable `open_ssl` with `setProtocol()` before connecting, `connect()` performs the handshake automatically.
 
 ### sendFile()
 
@@ -828,29 +581,24 @@ Perform a TLS handshake on an OpenSSL-enabled build. Returns `true` on success o
 Swoole\Coroutine\Socket->sendFile(string $file, int $offset = 0, int $length = 0): bool
 ```
 
-Send a file from byte `$offset`. A `$length` of `0` sends to EOF. Returns `true` on success or `false` on failure.
+Sends from byte `$offset`. A `$length` of `0` sends through EOF. Returns `true` on success or `false` on failure. Offset and length must be nonnegative. An empty file or an offset at or beyond EOF fails with `EINVAL`. A length exceeding the remaining bytes can cause a `false` result after a partial transfer.
 
 ### close()
-
-Close the `Socket`.
-
-!> When the `Swoole\Coroutine\Socket` object is destructed, the `close` method will be automatically executed without [Coroutine Scheduling](/coroutine?id=Coroutine-Scheduling) overhead.
 
 ```php
 Swoole\Coroutine\Socket->close(): bool
 ```
 
-  * **Return Value**
+Releases the socket. Returns `true` on success or `false` on failure. Closing can wake a waiting coroutine. Close explicitly in `finally`.
 
-    * Returns `true` on successful closing.
-    * Returns `false` on failure.
 ### isClosed()
-
-Returns whether the `Socket` is closed.
 
 ```php
 Swoole\Coroutine\Socket->isClosed(): bool
 ```
+
+Reports whether the local socket has closed.
+
 ### import()
 
 ```php

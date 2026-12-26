@@ -10,6 +10,10 @@
 
 ### 客户端配置
 
+对 [Coroutine\Client](/coroutine_client/client?id=connect)，要分别控制连接、读和写超时，请通过 `set()` 指定各项，并省略 `connect()` 的第三个参数。非零的第三个参数会在连接成功后覆盖读写超时。[Coroutine\Socket](/coroutine_client/socket?id=connect) 的 `connect()` 超时只影响本次连接。
+
+以下是协程 HTTP 客户端的配置示例。
+
 ```php
 Swoole\Coroutine\run(function () {
     $client = new Swoole\Coroutine\Http\Client('127.0.0.1', 9501);

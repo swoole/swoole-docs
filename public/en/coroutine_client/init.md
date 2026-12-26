@@ -10,6 +10,10 @@ Timeouts are in seconds and may be fractional. Set global defaults before creati
 
 ### Client settings
 
+For [Coroutine\Client](/coroutine_client/client?id=connect), set individual limits with `set()` and omit the third argument to `connect()`. A nonzero third argument replaces read and write timeouts after a successful connection. For [Coroutine\Socket](/coroutine_client/socket?id=connect), the timeout passed to `connect()` applies only during connection.
+
+The following example configures a coroutine HTTP client.
+
 ```php
 Swoole\Coroutine\run(function () {
     $client = new Swoole\Coroutine\Http\Client('127.0.0.1', 9501);

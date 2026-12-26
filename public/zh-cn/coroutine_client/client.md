@@ -1,53 +1,55 @@
-# 协程TCP/UDP客户端
+# 协程 TCP/UDP 客户端
 
-`Coroutine\Client`提供了`TCP`、`UDP`、[unixSocket](/learn?id=什么是IPC)传输协议的[Socket客户端](/coroutine_client/socket)封装代码，使用时仅需`new Swoole\Coroutine\Client`即可。
+`Coroutine\Client` 封装了 [Coroutine\Socket](/coroutine_client/socket)，支持 TCP、UDP 和 Unix 域套接字。需要指定每次读取的字节数、分段读写或取消等待时，可通过 [exportSocket()](/coroutine_client/client?id=exportsocket) 访问底层套接字。
 
-* **实现原理**
+## 完整示例
 
-    * `Coroutine\Client`的所有涉及网络请求的方法，`Swoole`都会进行[协程调度](/coroutine?id=协程调度)，业务层无需感知
-    * 使用方法和[Client](/client)同步模式方法完全一致
-    * `connect`超时设置同时作用于`Connect`、`Recv`和`Send` 超时
-
-* **继承关系**
-
-    * `Coroutine\Client`与[Client](/client)并不是继承关系，但`Client`提供的方法均可在`Coroutine\Client`中使用。请参考 [Swoole\Client](/client?id=方法)，在此不再赘述 。
-    * 在`Coroutine\Client`中可以使用`set`方法设置[配置选项](/client?id=配置)，使用方法和与`Client->set`完全一致，对于使用有区别的函数，在`set()`函数小节会单独说明
-
-* **使用示例**
+先启动 [TCP 服务器](/start/start_tcp_server)。客户端发送一行文本，用换行符识别响应的结尾，收到一条响应后退出。
 
 ```php
+<?php
 use Swoole\Coroutine\Client;
 use function Swoole\Coroutine\run;
 
 run(function () {
     $client = new Client(SWOOLE_SOCK_TCP);
-    if (!$client->connect('127.0.0.1', 9501, 0.5))
-    {
-        echo "connect failed. Error: {$client->errCode}\n";
-        return;
-    }
-    $client->send("hello world\n");
-    echo $client->recv();
-    $client->close();
-});
-```
-
-* **协议处理**
-
-协程客户端也支持长度和`EOF`协议处理，设置方法与 [Swoole\Client](/client?id=配置) 完全一致。
-
-```php
-Swoole\Coroutine\run(function () {
-    $client = new Swoole\Coroutine\Client(SWOOLE_SOCK_TCP);
     $client->set([
-        'open_length_check' => true,
-        'package_length_type' => 'N',
-        'package_length_offset' => 0,
-        'package_body_offset' => 4,
-        'package_max_length' => 2000000,
+        'connect_timeout' => 1.0,
+        'write_timeout' => 2.0,
+        'read_timeout' => 0.5,
+        'open_eof_split' => true,
+        'package_eof' => "\n",
+        'package_max_length' => 8192,
     ]);
+    if (!$client->connect('127.0.0.1', 9501)) {
+        throw new RuntimeException($client->errMsg, $client->errCode);
+    }
+    try {
+        $request = "hello world\n";
+        if ($client->send($request) !== strlen($request)) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
+        }
+        $reply = $client->recv();
+        if ($reply === false) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
+        }
+        echo $reply === '' ? "Connection closed\n" : $reply;
+    } finally {
+        $client->close();
+    }
 });
 ```
+
+## 属性
+
+| 属性 | 说明 |
+| --- | --- |
+| `type`、`setting` | 构造时传入的类型和 `set()` 合并保存的配置 |
+| `socket`、`fd` | 创建套接字后可取得对象和文件描述符。释放后 `socket` 为 `null`，不要用 `fd` 判断连接状态 |
+| `connected` | 本地记录的连接状态，参见 [isConnected()](/coroutine_client/client?id=isconnected) |
+| `errCode`、`errMsg` | 网络操作失败时立即读取错误码和错误信息。后续成功的调用不一定清除旧错误 |
+
+## 方法
 
 ### __construct()
 
@@ -55,132 +57,138 @@ Swoole\Coroutine\run(function () {
 Swoole\Coroutine\Client->__construct(int $type)
 ```
 
-传入套接字类型，如 `SWOOLE_SOCK_TCP` 或 `SWOOLE_SOCK_UDP`。在协程内使用客户端。
+在协程内创建。`$type` 可选 `SWOOLE_SOCK_TCP`、`SWOOLE_SOCK_TCP6`、`SWOOLE_SOCK_UDP`、`SWOOLE_SOCK_UDP6`、`SWOOLE_SOCK_UNIX_STREAM` 或 `SWOOLE_SOCK_UNIX_DGRAM`。未知类型抛出 `TypeError`。
+
+### set()
+
+```php
+Swoole\Coroutine\Client->set(array $settings): bool
+```
+
+多次调用会合并配置，同名键以后一次为准。套接字尚未创建时先保存配置，在 `connect()` 或首次收发数据报时应用。已有套接字时立即应用本次传入的选项。成功返回 `true`。无效的套接字配置可能在应用时抛出 `Swoole\Exception`。
+
+| 配置 | 用途 |
+| --- | --- |
+| `timeout` | 分别设置 DNS、连接、读、写超时，单位为秒。各阶段独立计时 |
+| `connect_timeout`、`read_timeout`、`write_timeout` | 同一次配置中优先于 `timeout`。`0` 保留已有值 |
+| `bind_address`、`bind_port` | 绑定本地地址和端口。端口为 `0` 时由系统分配 |
+| `socket_buffer_size`、`open_tcp_nodelay` | 缓冲区大小须为正数。仅 TCP 和 TCP6 应用 `TCP_NODELAY` |
+| `socks5_host`、`socks5_port` 或 `http_proxy_host`、`http_proxy_port` | TCP 代理需同时指定主机和端口。两组都提供时优先使用 SOCKS5 |
+
+分包和 TLS 选项见 [setProtocol()](/coroutine_client/socket?id=setprotocol)。各项超时的默认值见[超时规则](/coroutine_client/init?id=超时规则)。
 
 ### connect()
-
-连接到远程服务器。
 
 ```php
 Swoole\Coroutine\Client->connect(string $host, int $port = 0, float $timeout = 0, int $sock_flag = 0): bool
 ```
 
-  * **参数** 
+TCP 使用域名或 IP 地址和端口。Unix 域套接字传入路径，如 `$client->connect('/tmp/rpc.sock')`。成功返回 `true`。`6.3.3` 中 `$sock_flag` 保留默认值即可。
 
-    * **`string $host`**
-      * **功能**：远程服务器的地址【底层会自动进行协程切换解析域名为IP地址】
-      * **默认值**：无
-      * **其它值**：无
+!> `$timeout` 默认为 `0`，沿用已有设置。非零值用于本次连接，成功后还会覆盖后续的读写超时。要保留不同的读写超时，请在 `set()` 中设置 `connect_timeout` 并省略第三个参数。
 
-    * **`int $port`**
-      * **功能**：远程服务器端口
-      * **默认值**：`0`
-      * **其它值**：无
-
-    * **`float $timeout`**
-      * **功能**：网络IO的超时时间；包括`connect/send/recv`，超时发生时，连接会被自动`close`，参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：`0`，沿用客户端连接超时设置
-      * **其它值**：无
-
-* **提示**
-
-    * 如果连接失败，会返回`false`
-    * 超时后返回，检查`$cli->errCode`为`110`
-
-* **失败重试**
-
-!> `connect`连接失败后，不可直接进行重连。必须使用`close`关闭已有`socket`，然后再进行`connect`重试。
+连接被拒绝时返回 `false`，底层释放本次创建的套接字，可直接重试。已有套接字时再次调用会返回 `false` 并设置 `EISCONN`，需先 `close()`。以下示例先绑定端口，等第一次连接失败后再开始监听，两次检查均输出 `bool(true)`。
 
 ```php
-//连接失败
-if ($cli->connect('127.0.0.1', 9501) == false) {
-    //关闭已有socket
-    $cli->close();
-    //重试
-    $cli->connect('127.0.0.1', 9501);
-}
-```
+<?php
+use Swoole\Coroutine\Client;
+use Swoole\Coroutine\Socket;
+use function Swoole\Coroutine\run;
 
-* **示例**
-
-```php
-if ($cli->connect('127.0.0.1', 9501)) {
-    $cli->send('data');
-} else {
-    echo 'connect failed.';
-}
-
-if ($cli->connect('/tmp/rpc.sock')) {
-    $cli->send('data');
-} else {
-    echo 'connect failed.';
-}
+run(function () {
+    $server = new Socket(AF_INET, SOCK_STREAM);
+    $client = new Client(SWOOLE_SOCK_TCP);
+    try {
+        if (!$server->bind('127.0.0.1', 0)) {
+            throw new RuntimeException($server->errMsg, $server->errCode);
+        }
+        $port = $server->getsockname()['port'];
+        var_dump(!$client->connect('127.0.0.1', $port, 1.0));
+        if (!$server->listen()) {
+            throw new RuntimeException($server->errMsg, $server->errCode);
+        }
+        var_dump($client->connect('127.0.0.1', $port, 1.0));
+    } finally {
+        if ($client->isConnected()) {
+            $client->close();
+        }
+        $server->close();
+    }
+});
 ```
 
 ### isConnected()
-
-返回Client的连接状态
 
 ```php
 Swoole\Coroutine\Client->isConnected(): bool
 ```
 
-  * **返回值**
-
-    * 返回`false`，表示当前未连接到服务器
-    * 返回`true`，表示当前已连接到服务器
-    
-!> `isConnected`方法返回的是应用层状态，只表示`Client`执行了`connect`并成功连接到了`Server`，并且没有执行`close`关闭连接。`Client`可以执行`send`、`recv`、`close`等操作，但不能再次执行`connect` 。  
-这不代表连接一定是可用的，当执行`send`或`recv`时仍然有可能返回错误，因为应用层无法获得底层`TCP`连接的状态，执行`send`或`recv`时应用层与内核发生交互，才能得到真实的连接可用状态。
+返回本地连接状态。即使对端已关闭，仍可能返回 `true`。请检查实际收发结果。
 
 ### send()
-
-发送数据。
 
 ```php
 Swoole\Coroutine\Client->send(string $data, float $timeout = 0): int|false
 ```
 
-`$timeout` 单位为秒，`0` 沿用客户端超时设置。发送失败返回 `false`。
-
-  * **参数** 
-
-    * **`string $data`**
-    
-      * **功能**：为发送的数据，必须为字符串类型，支持二进制数据
-      * **默认值**：无
-      * **其它值**：无
-
-  * 发送成功返回写入`Socket`缓存区的字节数，底层会尽可能地将所有数据发出。如果返回的字节数与传入的`$data`长度不同，可能是`Socket`已被对端关闭，再下一次调用`send`或`recv`时将返回对应的错误码。
-
-  * 发送失败返回false，可以使用 `$client->errCode` 获取错误原因。
+发送非空字符串，支持二进制数据。返回实际写入的字节数。中途出错时可能只写入一部分，请与 `strlen($data)` 比较。失败返回 `false`。空字符串会触发警告并返回 `false`。
 
 ### recv()
-
-recv方法用于从服务器端接收数据。
 
 ```php
 Swoole\Coroutine\Client->recv(float $timeout = 0): string|false
 ```
 
-  * **参数** 
+未配置分包时，一次读取可能只得到一部分数据，也可能读到多条消息。启用长度或 EOF 分包后，每次返回一个包，包含包头或结束符。长度分包示例见 [recvPacket()](/coroutine_client/socket?id=recvpacket)。
 
-    * **`float $timeout`**
-      * **功能**：设置超时时间
-      * **值单位**：秒【支持浮点型，如`1.5`表示`1s`+`500ms`】
-      * **默认值**：参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-      * **其它值**：无
+* 未启用分包时，流式连接返回 `''` 表示对端已结束发送。请用 `===` 区分空字符串、字符串 `'0'` 和 `false`
+* 长度分包时，若 `package_length_func` 返回 `-1`，`recv()` 也会返回 `''`，且不会将底层的 `SWOOLE_ERROR_PACKAGE_LENGTH_NOT_FOUND` 复制到客户端的 `errCode`。不要仅凭空字符串判断对端正常关闭
+* 声明的包长超过 `package_max_length` 时返回 `false`，`errCode` 为 `SWOOLE_ERROR_PACKAGE_LENGTH_TOO_LARGE`
+* 失败返回 `false`。读超时会设置 `ETIMEDOUT`，连接不会自动关闭。长度或 EOF 分包超时后可再次调用 `recv()` 继续接收未完成的包
 
-    !> 设置超时，优先使用指定的参数，其次使用`set`方法中传入的`timeout`配置。发生超时的错误码为`ETIMEDOUT`
+`send()` 和 `recv()` 的非零 `$timeout` 只影响本次操作。以下示例先让一次读操作超时，再接收对端补齐的数据，输出 `bool(true)` 和 `hello`。
 
-  * **返回值**
+```php
+<?php
+use Swoole\Coroutine\Client;
+use Swoole\Coroutine\Socket;
+use function Swoole\Coroutine\run;
 
-    * 设置了[通信协议](/client?id=协议解析)，`recv`会返回完整的数据，长度受限于[package_max_length](/server/setting?id=package_max_length)
-    * 未设置通信协议，`recv`最大返回`64K`数据
-    * 未设置通信协议返回原始的数据，需要`PHP`代码中自行实现网络协议的处理
-    * `recv`返回空字符串表示服务端主动关闭连接，需要`close`
-    * `recv`失败，返回`false`，检测`$client->errCode`获取错误原因，处理方式可参考下文的[完整示例](/coroutine_client/client?id=完整示例)
+run(function () {
+    $server = new Socket(AF_INET, SOCK_STREAM);
+    $client = new Client(SWOOLE_SOCK_TCP);
+    $client->set(['open_eof_split' => true, 'package_eof' => "\n"]);
+    if (!$server->bind('127.0.0.1', 0) || !$server->listen()) {
+        throw new RuntimeException($server->errMsg, $server->errCode);
+    }
+    if (!$client->connect('127.0.0.1', $server->getsockname()['port'], 1.0)) {
+        throw new RuntimeException($client->errMsg, $client->errCode);
+    }
+    $peer = $server->accept(1.0);
+    $server->close();
+    if ($peer === false) {
+        $client->close();
+        throw new RuntimeException('accept failed');
+    }
+    try {
+        $peer->sendAll('hel', 1.0);
+        var_dump($client->recv(0.02) === false && $client->isConnected());
+        $peer->sendAll("lo\n", 1.0);
+        echo $client->recv();
+    } finally {
+        $peer->close();
+        $client->close();
+    }
+});
+```
+
+### peek()
+
+```php
+Swoole\Coroutine\Client->peek(int $length = 65535): string|false
+```
+
+预读最多 `$length` 字节，保留数据供后续读取。没有可读数据时会挂起协程，受读超时限制。流结束返回 `''`，失败返回 `false`。长度必须大于 `0`，否则触发警告并返回 `false`。要立即尝试读取，可使用底层 [Socket::peek()](/coroutine_client/socket?id=peek) 的 `MSG_DONTWAIT` 标志。
 
 ### sendfile()
 
@@ -188,26 +196,121 @@ Swoole\Coroutine\Client->recv(float $timeout = 0): string|false
 Swoole\Coroutine\Client->sendfile(string $filename, int $offset = 0, int $length = 0): bool
 ```
 
-从 `$offset` 字节处开始发送本地文件，`$length` 为 `0` 时发送到文件末尾。成功返回 `true`，失败返回 `false`。
+仅用于 TCP、TCP6 和 Unix 域流式套接字。`$offset`、`$length` 为非负字节数，长度为 `0` 时发送到文件末尾。成功返回 `true`，失败返回 `false`。空文件及起点达到或超过文件末尾的情况均会失败。
+
+指定的长度超过剩余字节数时，即使返回 `false` 也可能已经发送部分内容。以下示例保存为无 BOM 的 PHP 文件后运行，用 Unix 域套接字发送脚本开头 `<?php` 中的 `php`，输出 `php`。
+
+```php
+<?php
+use Swoole\Coroutine\Client;
+use Swoole\Coroutine\Socket;
+use function Swoole\Coroutine\run;
+
+run(function () {
+    $path = sys_get_temp_dir() . '/swoole-' . bin2hex(random_bytes(8)) . '.sock';
+    $server = new Socket(AF_UNIX, SOCK_STREAM);
+    $client = new Client(SWOOLE_SOCK_UNIX_STREAM);
+    try {
+        if (!$server->bind($path) || !$server->listen()) {
+            throw new RuntimeException($server->errMsg, $server->errCode);
+        }
+        if (!$client->connect($path, 0, 1.0)) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
+        }
+        $peer = $server->accept(1.0);
+        if ($peer === false) {
+            throw new RuntimeException($server->errMsg, $server->errCode);
+        }
+        if (!$client->sendfile(__FILE__, 2, 3)) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
+        }
+        echo $peer->recvAll(3, 1.0), PHP_EOL;
+    } finally {
+        if ($client->isConnected()) {
+            $client->close();
+        }
+        if (isset($peer) && $peer !== false) {
+            $peer->close();
+        }
+        $server->close();
+    }
+});
+```
 
 ### sendto()
 
 ```php
 Swoole\Coroutine\Client->sendto(string $address, int $port, string $data): bool
-Swoole\Coroutine\Client->recvfrom(int $length, mixed &$address, mixed &$port = 0): false|string
 ```
 
-发送数据报时指定目标地址和端口。接收时指定最大字节数，发送方地址和端口通过引用写回。`recvfrom()` 返回数据字符串，失败返回 `false`。
+向指定目标发送一个数据报，无需先 `connect()`。成功返回 `true`，发送失败或 `$data` 为空字符串时返回 `false`。要发送空数据报，请用 [Socket::sendto()](/coroutine_client/socket?id=sendto)。
+
+### recvfrom()
+
+```php
+Swoole\Coroutine\Client->recvfrom(int $length, mixed &$address, mixed &$port = 0): string|false
+```
+
+接收一个数据报，最多返回 `$length` 字节，超出的部分会被截断。成功时按引用写回来源地址和可选的端口，空数据报返回 `''`。长度非正、超时或接收失败时返回 `false`，不改写来源信息。
+
+以下示例在本机交换两个 UDP 数据报，输出 `ping` 和 `pong`。
+
+```php
+<?php
+use Swoole\Coroutine\Client;
+use Swoole\Coroutine\Socket;
+use function Swoole\Coroutine\run;
+
+run(function () {
+    $server = new Socket(AF_INET, SOCK_DGRAM);
+    $client = new Client(SWOOLE_SOCK_UDP);
+    $client->set(['read_timeout' => 1.0]);
+    try {
+        if (!$server->bind('127.0.0.1', 0)) {
+            throw new RuntimeException($server->errMsg, $server->errCode);
+        }
+        if (!$client->sendto('127.0.0.1', $server->getsockname()['port'], 'ping')) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
+        }
+        $request = $server->recvfrom($peer, 1.0);
+        if ($request === false || $server->sendto($peer['address'], $peer['port'], 'pong') !== 4) {
+            throw new RuntimeException($server->errMsg, $server->errCode);
+        }
+        $reply = $client->recvfrom(64, $address, $port);
+        if ($reply === false) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
+        }
+        echo $request, PHP_EOL, $reply, PHP_EOL;
+    } finally {
+        $client->close();
+        $server->close();
+    }
+});
+```
 
 ### enableSSL()
 
 ```php
 Swoole\Coroutine\Client->enableSSL(): bool
-Swoole\Coroutine\Client->getPeerCert(): false|string
+```
+
+需要 OpenSSL。在已连接的 TCP 或 TCP6 套接字上启动 TLS 握手，成功返回 `true`。重复启用、套接字类型不支持或握手失败时返回 `false`。若从连接开始就使用 TLS，可用 `SWOOLE_SOCK_TCP | SWOOLE_SSL` 创建客户端，在连接前设置[证书和主机名校验](/coroutine_client/init?id=ssl_verify_host)。
+
+### getPeerCert()
+
+```php
+Swoole\Coroutine\Client->getPeerCert(): string|false
+```
+
+获取对端证书字符串，无法取得时返回 `false`。
+
+### verifyPeerCert()
+
+```php
 Swoole\Coroutine\Client->verifyPeerCert(bool $allow_self_signed = false): bool
 ```
 
-需要 OpenSSL 支持。依次用于在已建立的连接上启用 TLS、获取证书字符串和验证对端证书。失败均返回 `false`。
+返回对端证书校验结果。默认不允许自签名证书。
 
 ### exportSocket()
 
@@ -215,129 +318,28 @@ Swoole\Coroutine\Client->verifyPeerCert(bool $allow_self_signed = false): bool
 Swoole\Coroutine\Client->exportSocket(): Swoole\Coroutine\Socket|false
 ```
 
-获取客户端使用的 [协程套接字](/coroutine_client/socket)，失败返回 `false`。
+返回客户端持有的同一个 `Coroutine\Socket` 对象。尚未创建套接字或已释放时返回 `false`。关闭导出的对象也会断开客户端。需要 PHP 流时参见 [Socket::export()](/coroutine_client/socket?id=export)。
 
 ### getsockname()
 
 ```php
 Swoole\Coroutine\Client->getsockname(): array|false
+```
+
+返回本地地址，含 `address`、`port` 和兼容旧代码的 `host`（同 `address`）。失败返回 `false`。
+
+### getpeername()
+
+```php
 Swoole\Coroutine\Client->getpeername(): array|false
 ```
 
-分别返回本地和对端地址信息，失败时返回 `false`。
+返回相同格式的对端地址。没有关联的对端或查询失败时返回 `false`。无连接的 UDP 通信请从 `recvfrom()` 获取来源。
 
 ### close()
-
-关闭连接。
-
-!> `close`不存在阻塞，会立即返回。关闭操作没有协程切换。
 
 ```php
 Swoole\Coroutine\Client->close(): bool
 ```
 
-### peek()
-
-窥视数据。
-
-!> `peek`方法直接操作`socket`，因此不会引起[协程调度](/coroutine?id=协程调度)。
-
-```php
-Swoole\Coroutine\Client->peek(int $length = 65535): string|false
-```
-
-  * **提示**
-
-    * `peek`方法仅用于窥视内核`socket`缓存区中的数据，不进行偏移。使用`peek`之后，再调用`recv`仍然可以读取到这部分数据
-    * `peek`方法是非阻塞的，它会立即返回。当`socket`缓存区中有数据时，会返回数据内容。缓存区为空时返回`false`，并设置`$client->errCode`
-    * 连接已被关闭`peek`会返回空字符串
-
-### set()
-
-设置客户端参数。
-
-```php
-Swoole\Coroutine\Client->set(array $settings): bool
-```
-
-  * **配置参数**
-
-    * 请参考 [Swoole\Client](/client?id=set) 。
-
-* **和[Swoole\Client](/client?id=set)的差异**
-    
-    协程客户端提供了更细粒度的超时控制。可以设置：
-    
-    * `timeout`：总超时，包括连接、发送、接收所有超时
-    * `connect_timeout`：连接超时
-    * `read_timeout`：接收超时
-    * `write_timeout`：发送超时
-    * 参考[客户端超时规则](/coroutine_client/init?id=超时规则)
-
-* **示例**
-
-```php
-use Swoole\Coroutine\Client;
-use function Swoole\Coroutine\run;
-
-run(function () {
-    $client = new Client(SWOOLE_SOCK_TCP);
-    $client->set(array(
-        'timeout' => 0.5,
-        'connect_timeout' => 1.0,
-        'write_timeout' => 10.0,
-        'read_timeout' => 0.5,
-    ));
-
-    if (!$client->connect('127.0.0.1', 9501, 0.5))
-    {
-        echo "connect failed. Error: {$client->errCode}\n";
-        return;
-    }
-    $client->send("hello world\n");
-    echo $client->recv();
-    $client->close();
-});
-```
-
-### 完整示例
-
-```php
-use Swoole\Coroutine\Client;
-use function Swoole\Coroutine\run;
-
-run(function () {
-    $client = new Client(SWOOLE_SOCK_TCP);
-    if (!$client->connect('127.0.0.1', 9501, 0.5)) {
-        echo "connect failed. Error: {$client->errCode}\n";
-        return;
-    }
-    $client->send("hello world\n");
-    while (true) {
-        $data = $client->recv();
-        if (strlen($data) > 0) {
-            echo $data;
-            $client->send(time() . PHP_EOL);
-        } else {
-            if ($data === '') {
-                // 全等于空 直接关闭连接
-                $client->close();
-                break;
-            } else {
-                if ($data === false) {
-                    // 可以自行根据业务逻辑和错误码进行处理，例如：
-                    // 如果超时时则不关闭连接，其他情况直接关闭连接
-                    if ($client->errCode !== SOCKET_ETIMEDOUT) {
-                        $client->close();
-                        break;
-                    }
-                } else {
-                    $client->close();
-                    break;
-                }
-            }
-        }
-        \Co::sleep(1);
-    }
-});
-```
+关闭套接字，成功返回 `true`。没有可用套接字时返回 `false`，`errCode` 为 `SWOOLE_ERROR_CLIENT_NO_CONNECTION`。关闭时可能唤醒正在等待收发的协程。
