@@ -1,13 +1,14 @@
 # Http\Server
 
-The `Http\Server` inherits from [Server](/server/init), so all the APIs and configuration options provided by `Server` can be used, and the process model is the same. Please refer to the [Server](/server/init) section.
-
-Support for built-in HTTP servers allows you to write a high-concurrency, high-performance, asynchronous IO multi-process HTTP server in just a few lines of code.
+`Http\Server` extends [Server](/server/init). This server listens on `127.0.0.1:9501` and returns one line of text per request. Save the example as `server.php`, run `php server.php`, then run `curl http://127.0.0.1:9501/` in another terminal.
 
 ```php
-$http = new Swoole\Http\Server("127.0.0.1", 9501);
+<?php
+$http = new Swoole\Http\Server('127.0.0.1', 9501);
+$http->set(['worker_num' => 1]);
 $http->on('request', function ($request, $response) {
-    $response->end("<h1>Hello Swoole. #".rand(1000, 9999)."</h1>");
+    $response->header('Content-Type', 'text/plain');
+    $response->end("Hello Swoole\n");
 });
 $http->start();
 ```
@@ -23,13 +24,13 @@ $server->set([
 ]);
 ```
 
-* **Nginx + Swoole Configuration**
+**Nginx reverse proxy**
 
-!> Due to the incomplete support for the `HTTP` protocol by `Http\Server`, it is recommended to use it only as an application server for handling dynamic requests and to add `Nginx` as a proxy on the front end.
+To forward requests via Nginx, add the following configuration inside the existing `http` block.
 
 ```nginx
 server {
-    listen 80;
+    listen 127.0.0.1:8080;
     server_name swoole.test;
 
     location / {
@@ -42,47 +43,42 @@ server {
 }
 ```
 
-?> You can get the client's real `IP` by reading `$request->header['x-real-ip']`.
+Start the PHP server above and load this configuration, then test the proxy with `curl -H "Host: swoole.test" http://127.0.0.1:8080/`.
+
+Use `$request->header['x-real-ip']` as the client address only when a trusted reverse proxy overwrites `X-Real-IP`.
+
 ## Methods
+
 ### on()
 
-?> **Register event callback functions.**
-
-?> The difference between this and [Server's callbacks](/server/events) is:
-
-  * `Http\Server->on` does not support setting callbacks for [onConnect](/server/events?id=onconnect)/[onReceive](/server/events?id=onreceive)
-  * `Http\Server->on` also supports a new event type `onRequest`, which triggers when a client request is received.
+Register the request handler before `start()`. For each complete HTTP request, the server calls `onRequest` with a [Request](/http_server?id=swoolehttprequest) and a [Response](/http_server?id=swoolehttpresponse).
 
 ```php
-$http_server->on('request', function(\Swoole\Http\Request $request, \Swoole\Http\Response $response) {
-     $response->end("<h1>hello swoole</h1>");
+$http->on('request', function (Swoole\Http\Request $request, Swoole\Http\Response $response) {
+    $response->end('Hello Swoole');
 });
 ```
 
-This function will be called once a complete HTTP request is received. The callback takes `2` parameters:
+[onConnect](/server/events?id=onconnect) runs once per connection. A client that keeps its connection open can trigger `onRequest` many times. The HTTP parser handles incoming data on this port and passes requests to `onRequest`.
 
-* [Swoole\Http\Request](/http_server?id=swoolehttprequest), the HTTP request object containing headers, GET/POST data, cookies, etc.
-* [Swoole\Http\Response](/http_server?id=swoolehttpresponse), the HTTP response object enabling HTTP operations like cookies, headers, status, etc.
-
-!> When the [onRequest](/http_server?id=on) callback function returns, the `$request` and `$response` objects will be destroyed at the underlying level.
 ### start()
-
-?> **Start HTTP server**
-
-?> Start listening on the port and receive new `HTTP` requests.
 
 ```php
 Swoole\Http\Server->start(): bool
 ```
+
+Start the server and accept requests. See [Server->start()](/server/methods?id=start) for process modes and startup behavior.
+
 ## Swoole\Http\Request
 
-`HTTP` request object, which contains information related to the client's `HTTP` request, including `GET`, `POST`, `COOKIE`, `Header`, etc.
+`$request->fd` identifies the connection. HTTP/2 multiplexes streams on a connection, and `$request->streamId` identifies the current stream. It is `0` for HTTP/1. A standalone [Request::create()](/http_server?id=create) has no associated client connection.
 
-!> Do not use the `&` symbol to reference the `Http\Request` object
+Array properties may be `null` until populated. Use `$request->get['page'] ?? 1` for an optional field. Place snippets that use `$request` or `$response` in the `onRequest` callback. Both `echo` and `var_dump()` write to the worker’s standard output. Use [end()](/http_server?id=end) to send a response to the client.
+
 ### header
 
 ```php
-Swoole\Http\Request->header: array
+Swoole\Http\Request->header: ?array
 ```
 
 Header names are lowercased. Repeated fields may be arrays. Handle missing, single and multiple values when reading a header. Numeric keys follow PHP array rules. For example, `'123'` becomes the integer `123` while `'0123'` remains a string.
@@ -97,142 +93,131 @@ foreach ((array) ($request->header['x-tag'] ?? []) as $tag) {
 }
 ```
 
+### trailer :id=request-trailer
+
+`$request->trailer` holds HTTP/2 request trailers. Repeated fields can be arrays. Trailers leave `header` unchanged and do not trigger another round of cookie or body parsing. The HTTP/1 parser ignores request trailers and leaves this property `null`.
+
 ### server
 
-?> **Server information related to `HTTP` requests.**
-
-?> Equivalent to the `$_SERVER` array in `PHP`. It includes information such as the method of the `HTTP` request, the URL path, client IP address, etc.
-
 ```php
-Swoole\Http\Request->server: array
+Swoole\Http\Request->server: ?array
 ```
 
-All keys in the array are lowercase and consistent with the `$_SERVER` array in `PHP`.
+Keys are lowercase. Standalone parsing provides request metadata and parsing times. The server supplies connection details such as addresses and ports.
 
-* **Example**
+| Key | Meaning |
+| --- | --- |
+| `request_method` | Uppercase method name. `QUERY` is supported since `v6.3.0` |
+| `request_uri` | Original path without the query string |
+| `path_info` | Decoded path |
+| `query_string` | Query string without `?`. The key may be absent if there is no query |
+| `request_time` | Unix timestamp in seconds when the worker processes the request |
+| `request_time_float` | Unix timestamp in seconds, including the fractional part |
+| `master_time` | Time of the last read on the connection, in seconds |
+| `server_protocol` | `HTTP/1.0`, `HTTP/1.1` or `HTTP/2` |
+| `server_addr`, `server_port` | Local address and port |
+| `remote_addr`, `remote_port` | Peer address and port |
 
 ```php
 echo $request->server['request_method'];
 ```
 
-key | Description
----|---
-query_string | Query parameters in the request, e.g., `id=1&cid=2`. If there are no `GET` parameters, this item does not exist.
-request_method | HTTP method. Since `v6.3.0`, `QUERY /items?page=2` exposes query parameters in `$request->get` and URL-encoded body fields in `$request->post` when form parsing is enabled
-request_uri | The access address without `GET` parameters, e.g., `/favicon.ico`.
-path_info | Same as `request_uri`.
-request_time | `request_time` is set in the `Worker`, in [SWOOLE_PROCESS](/learn?id=swoole_process) mode there is a `dispatch` process, so there may be a deviation from the actual packet reception time. Especially when the request volume exceeds the server's processing capacity, `request_time` may lag far behind the actual packet reception time. You can use the `$server->getClientInfo` method to get `last_time` for accurate packet reception time.
-request_time_float | Timestamp when the request started, in microseconds, `float` type, e.g., `1576220199.2725`.
-server_protocol | The server protocol version number, for `HTTP` it is: `HTTP/1.0` or `HTTP/1.1`, for `HTTP2` it is: `HTTP/2`.
-server_port | The port the server is listening on.
-remote_port | The client's port.
-remote_addr | The client's IP address.
-master_time | Time of the last communication connection.
+This example runs without a server. For `QUERY`, the query parameters go into `get` and the URL-encoded form body goes into `post`.
+
+```php
+<?php
+$request = Swoole\Http\Request::create();
+$request->parse("QUERY /a%20b?page=2 HTTP/1.1\r\nHost: localhost\r\n"
+    . "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 7\r\n\r\n"
+    . "hello=3");
+echo $request->server['request_uri'], PHP_EOL; // /a%20b
+echo $request->server['path_info'], PHP_EOL;   // /a b
+echo $request->get['page'], PHP_EOL;           // 2
+echo $request->post['hello'], PHP_EOL;         // 3
+```
+
 ### get
 
-?> **`GET` parameters of `HTTP` request, equivalent to `$_GET` in `PHP`, in an array format.**
-
 ```php
-Swoole\Http\Request->get: array
+Swoole\Http\Request->get: ?array
 ```
 
-* **Example**
+Parsed query parameters are available for any request method. For example, request `/?hello=123`.
 
 ```php
-// For example: index.php?hello=123
-echo $request->get['hello'];
-// Get all GET parameters
-var_dump($request->get);
+echo $request->get['hello'] ?? 'guest', PHP_EOL;
+var_dump($request->get ?? []);
 ```
 
-* **Note**
+PHP applies `max_input_vars` separately to query parameters, URL-encoded form fields and cookies. Exceeding the limit raises a warning and omits excess fields from the corresponding array.
 
-!> To prevent `HASH` attacks, the maximum allowed `GET` parameters is not more than `128`
 ### post
 
-?> **The `POST` parameters of the `HTTP` request are in array format**
-
 ```php
-Swoole\Http\Request->post: array
+Swoole\Http\Request->post: ?array
 ```
 
-* **Example**
+Form fields. Enable [http_parse_post](/http_server?id=http_parse_post) to parse `application/x-www-form-urlencoded` bodies. Use [getContent()](/http_server?id=getcontent) for JSON and other formats. [package_max_length](/server/setting?id=package_max_length) limits request size. See [upload_max_filesize](/http_server?id=upload_max_filesize) for large uploads.
 
 ```php
-echo $request->post['hello'];
+echo $request->post['hello'] ?? '', PHP_EOL;
 ```
 
-* **Note**
-
-!> - The combined size of `POST` and `Header` should not exceed the setting of [package_max_length](/server/setting?id=package_max_length), otherwise it will be considered as a malicious request  
-- The maximum number of `POST` parameters should not exceed `128`
 ### cookie
 
-?> **`COOKIE` information carried by `HTTP` requests, in the format of an array of key-value pairs.**
+```php
+Swoole\Http\Request->cookie: ?array
+```
+
+With [http_parse_cookie](/http_server?id=http_parse_cookie) enabled, `cookie` contains decoded values. The original Cookie header remains available in `$request->header['cookie']`.
 
 ```php
-Swoole\Http\Request->cookie: array
+echo $request->cookie['username'] ?? 'guest', PHP_EOL;
 ```
 
-* **Example**
+### files
 
 ```php
-echo $request->cookie['username'];
+Swoole\Http\Request->files: ?array
 ```
-### Files
 
-?> **Upload file information.**
+Files uploaded via `multipart/form-data` are indexed by field name. Each file has `name`, `type`, `tmp_name`, `error` and `size`. [http_parse_files](/http_server?id=http_parse_files) controls the layout for nested fields.
 
-?> It is a two-dimensional array with the type of `form` and the name as `key`. Same as `$_FILES` in `PHP`. The maximum file size cannot exceed the value set by [package_max_length](/server/setting?id=package_max_length). Because Swoole consumes memory when parsing messages, the larger the message, the more memory it consumes, so please do not use `Swoole\Http\Server` to handle large file uploads or design user-initiated resumable download functionality.
+Check the upload result and file size in `onRequest`. This handler accepts a file named `avatar` up to 128 KiB and returns its size in bytes.
 
 ```php
-Swoole\Http\Request->files: array
+$file = $request->files['avatar'] ?? null;
+if (!$file || $file['error'] !== UPLOAD_ERR_OK) {
+    $response->status(400);
+    $response->end('Missing upload');
+    return;
+}
+if ($file['size'] > 128 * 1024) {
+    $response->status(413);
+    $response->end('File too large');
+    return;
+}
+$response->end((string) $file['size']);
 ```
 
-* **Example**
+`$request->tmpfiles` lists temporary upload paths. The request object cleans up temporary files on destruction. To keep a file, call `move_uploaded_file()` before then.
 
-```text
-Array
-(
-    [name] => facepalm.jpg // The file name passed when uploaded from the browser
-    [type] => image/jpeg // MIME type
-    [tmp_name] => /tmp/swoole.upfile.n3FmFr // Uploaded temporary file, file name starting with /tmp/swoole.upfile
-    [error] => 0
-    [size] => 15476 // File size
-)
-```
-
-* **Note**
-
-!> When the `Swoole\Http\Request` object is destroyed, the uploaded temporary file will be automatically deleted
 ### getContent()
-
-!> Available in Swoole version >= `v4.5.0`, an alias `rawContent` can be used in lower versions (this alias will be permanently retained for backward compatibility).
-
-?> **Get the raw `POST` body.**
-
-?> Used for non-`application/x-www-form-urlencoded` format of HTTP `POST` requests. Returns the raw `POST` data, this function is equivalent to `PHP`'s `fopen('php://input')`.
 
 ```php
 Swoole\Http\Request->getContent(): string|false
 ```
 
-  * **Return Value**
+Read the request body. `getContent()` is available since `v4.5.0` and has the alias `rawContent()`. It supports HTTP/1 and HTTP/2. Chunked bodies are reassembled. An empty body returns an empty string. An invalid context returns `false`. For preprocessed large uploads, read files through `files`.
 
-    * Returns the message if successful, returns `false` if the context connection does not exist.
-
-!> In some cases, the server does not need to parse HTTP `POST` request parameters. By using the [http_parse_post](/http_server?id=http_parse_post) configuration, `POST` data parsing can be disabled.
 ### getData()
-
-?> **Get the complete original `Http` request message, note that it cannot be used under `Http2`. Including `Http Header` and `Http Body`**
 
 ```php
 Swoole\Http\Request->getData(): string|false
 ```
 
-  * **Return value**
+Read the HTTP/1 request including the request line, headers and body. HTTP/2 raises a warning and returns `false`. An invalid context returns `false`.
 
-    * Returns the message if successful. Returns `false` if the context connection does not exist or operating in `Http2` mode.
 ### create()
 
 ```php
@@ -244,8 +229,8 @@ Since `4.6.0` you can parse HTTP/1 requests independently of a server. Each obje
 | Option | Default | Purpose |
 | --- | --- | --- |
 | `parse_cookie` | `true` | Populate `$request->cookie` |
-| `parse_body` | `true` | Parse form data. The body remains readable with `getContent()` when disabled |
-| `parse_files` | `true` | Parse uploaded files |
+| `parse_body` | `true` | Parse URL-encoded forms. The body remains readable via `getContent()` when disabled |
+| `parse_files` | `true` | Use the PHP `$_FILES` layout for nested fields. The default differs from [http_parse_files](/http_server?id=http_parse_files) |
 | `upload_tmp_dir` | `sys_get_temp_dir()` | Directory for temporary uploads |
 | `enable_compression` | Build dependent | Enabled when compiled with compression support |
 | `compression_level` | `1` | Compression level. Negative values become `0` |
@@ -293,29 +278,23 @@ echo $next->server['request_uri'], PHP_EOL; // /next
 
 ### getMethod()
 
-?> **Get the current `HTTP` request method.**
-
-!> Available since Swoole version `v4.6.2`
-
 ```php
 Swoole\Http\Request->getMethod(): string|false
 ```
 
-  * **Return Value**
-
-    * Returns the uppercase request method if successful, `false` indicates that the connection context does not exist.
+Available since `v4.6.2`. Returns the uppercase method name or `false` for an invalid context.
 
 ```php
 var_dump($request->server['request_method']);
 var_dump($request->getMethod());
 ```
+
 ## Swoole\Http\Response
 
-`HTTP` response object, used to send `HTTP` responses by calling methods of this object.
+In `onRequest`, set the status and headers, then call [end()](/http_server?id=end) or [sendfile()](/http_server?id=sendfile) to finish the response. `$response->fd` identifies the connection. The `header`, `cookie` and `trailer` arrays are created on demand or by `initHeader()`. See the [coroutine WebSocket server](/coroutine/ws_server?id=upgrade) for upgrade and messaging methods.
 
-When the `Response` object is destroyed and no `HTTP` response is sent by calling [end](/http_server?id=end), the underlying system will automatically execute `end("")`.
+!> If the object is destroyed before headers are sent and the response is still attached to an available connection, Swoole tries to finish it. This path uses `500` if no status was set. Finish responses explicitly.
 
-Please do not use the `&` symbol to reference the `Http\Response` object.
 ### header() :id=setheader
 
 Set a header before sending the body. The alias is `setHeader()`. Returns `true` on success or `false` on failure.
@@ -325,6 +304,8 @@ Swoole\Http\Response->header(string $key, string|array|\Stringable $value, bool 
 ```
 
 Pass an array for multiple values under the same name. Since `v6.3.0` the value can also be a `Stringable` object. `$format` controls header name formatting.
+
+Field names are limited to 127 bytes. Longer names raise a warning and return `false`. With default formatting, HTTP/2 field names are lowercased.
 
 ```php
 $response->header('Content-Type', 'text/plain');
@@ -337,7 +318,15 @@ $response->header('Link', ['</a.css>; rel=preload; as=style', '</b.js>; rel=prel
 Swoole\Http\Response->initHeader(): bool
 ```
 
-Initialize the response’s `header`, `cookie` and `trailer` arrays. Returns `true` on success or `false` if the response context is unavailable.
+Initialize the response’s `header`, `cookie` and `trailer` arrays. Returns `true` on success or `false` if the response context is unavailable. Existing fields are preserved.
+
+### ping()
+
+```php
+Swoole\Http\Response->ping(string $data = ''): bool
+```
+
+Send a PING frame over HTTP/2. Returns `true` on success or `false` on failure. In `6.3.3`, HTTP/2 always sends eight zero bytes. Only [WebSocket Ping](/coroutine/ws_server?id=ping) uses `$data`. A regular HTTP/1 request raises a warning and returns `false`.
 
 ### goaway()
 
@@ -345,43 +334,48 @@ Initialize the response’s `header`, `cookie` and `trailer` arrays. Returns `tr
 Swoole\Http\Response->goaway(int $error_code = SWOOLE_HTTP2_ERROR_NO_ERROR, string $debug_data = ''): bool
 ```
 
-Send a GOAWAY frame to an HTTP/2 peer with an optional error code and debug data. Returns `true` on success or `false` on failure.
+Send an HTTP/2 GOAWAY frame to stop the peer opening new streams while existing streams finish. Returns `true` on success or `false` on failure. The frame carries the last processed stream ID and the error code. The maximum `$debug_data` length is the peer's maximum frame payload minus eight bytes. Exceeding it raises a warning and returns `false`, as does a regular HTTP/1 request.
 
 ### trailer()
-
-?> **Attach `Header` information to the end of the `HTTP` response, only available in `HTTP2`, used for message integrity check, digital signatures, etc.**
 
 ```php
 Swoole\Http\Response->trailer(string $key, string $value): bool
 ```
 
-* **Parameters** 
+Set a response trailer before `end()`. Names are lowercased. The last value for a name wins. Returns `true` on success. A name longer than 127 bytes raises a warning and returns `false`.
 
-  * **`string $key`**
-    * **Functionality**: Key of the `HTTP` header
-    * **Default Value**: None
-    * **Other Values**: None
+* HTTP/1.1 requires chunked transfer via [write()](/http_server?id=write). Declare names in the `Trailer` header before the first write. A fixed-length response sent with `end($body)` alone omits trailers
+* HTTP/2 sends trailers in a final HEADERS frame. To read incoming trailers, see [Request->trailer](/http_server?id=request-trailer)
 
-  * **`string $value`**
-    * **Functionality**: Value of the `HTTP` header
-    * **Default Value**: None
-    * **Other Values**: None
-
-* **Return Value** 
-
-  * Returns `false` if setting fails
-  * Returns `true` if setting is successful
-
-* **Note**
-
-  !> Overwriting the same `$key` header multiple times will replace it with the last one.
-
-* **Example**
+This server sends two lines and the trailer `x-count: 2` over both protocols.
 
 ```php
-$response->trailer('grpc-status', 0);
-$response->trailer('grpc-message', '');
+<?php
+$server = new Swoole\Http\Server('127.0.0.1', 9501);
+$server->set(['worker_num' => 1, 'open_http2_protocol' => true]);
+$server->on('request', function ($request, $response) {
+    $response->header('Content-Type', 'text/plain');
+    if ($request->streamId === 0) {
+        $response->header('Trailer', 'X-Count');
+    } else {
+        $response->ping();
+    }
+    if (!$response->write("one\n")) {
+        return;
+    }
+    $response->trailer('X-Count', '2');
+    $response->end("two\n");
+});
+$server->start();
 ```
+
+Run these requests in another terminal. The second command requires curl with HTTP/2 support.
+
+```shell
+curl --http1.1 -i http://127.0.0.1:9501/
+curl --http2-prior-knowledge -i http://127.0.0.1:9501/
+```
+
 ### cookie()
 
 ```php
@@ -447,34 +441,19 @@ echo $cookie->toString(), PHP_EOL; // tag=a%2Bb
 
 ### status()
 
-?> **Send `Http` status code. Alias `setStatusCode()`**
-
 ```php
 Swoole\Http\Response->status(int $http_code, string $reason = ''): bool
 ```
 
-* **Parameters**
+Alias of `setStatusCode()`. Set the status before sending headers. Returns `true` on success or `false` for an invalid context.
 
-  * **`int $http_code`**
-    * **Function**: Set `HttpCode`
-    * **Default**: None
-    * **Other values**: None
+HTTP/1.1 accepts a custom reason phrase. Omitting it or passing an empty string selects the built-in phrase, such as `200 OK`. An unrecognized code is preserved, for example `499 Unknown Status`. CR, LF or NUL in `$reason` raises a warning. The method returns `false` and leaves the previous status intact. HTTP/2 sends only the code.
 
-  * **`string $reason`**
-    * **Function**: Status code reason
-    * **Default**: ''
-    * **Other values**: None
+```php
+$response->status(202, 'Queued');
+$response->end('Accepted');
+```
 
-  * **Return Value**
-
-    * If the setting fails, return `false`
-    * If the setting succeeds, return `true`
-
-* **Tips**
-
-  * If only the first parameter `$http_code` is passed, it must be a valid `HttpCode`, such as `200`, `502`, `301`, `404`, etc. Otherwise, it will be set to a `200` status code
-  * If the second parameter `$reason` is set, `$http_code` can be any numerical value, including undefined `HttpCode`, such as `499`
-  * The `status` method must be executed before [$response->end()](/http_server?id=end) is called
 ### gzip()
 
 6.3.3 has no `Response->gzip()` method. Set [http_compression](/http_server?id=http_compression) before starting the server. Compression depends on the request’s `Accept-Encoding` header, the response type and its length.
@@ -489,65 +468,36 @@ $server->set([
 
 ### redirect()
 
-?> **Sends an `Http` redirect. Calling this method will automatically `end` and end the response.**
-
 ```php
 Swoole\Http\Response->redirect(string $location, int $http_code = 302): bool
 ```
 
-  * **Parameters** 
-    * **`string $location`**
-      * **Description**: The new address to redirect to, sent as the `Location` header
-      * **Default Value**: None
-      * **Other Values**: None
-
-    * **`int $http_code`**
-      * **Description**: Status code [default is `302` for temporary redirect, pass `301` for permanent redirect]
-      * **Default Value**: `302`
-      * **Other Values**: None
-
-  * **Return Value** 
-
-    * Returns `true` if successful, `false` if failed or connection context does not exist
-
-* **Example**
+Set `Location` and the status code, then finish the response. The default is a temporary redirect (`302`). Pass `301` for a permanent redirect. Returns `true` on success or `false` on failure. Use this in the branch for the old URL and return immediately.
 
 ```php
-$http = new Swoole\Http\Server("127.0.0.1", 9501, SWOOLE_BASE);
-
-$http->on('request', function ($req, Swoole\Http\Response $resp) {
-    $resp->redirect("http://www.baidu.com/", 301);
-});
-
-$http->start();
+$response->redirect('/new', 301);
 ```
+
 ### write()
-
-?> **Enable `Http Chunk` segmentation to send response content to the browser.**
-
-?> You can refer to the standard documentation of `Http` for more information about `Http Chunk`.
 
 ```php
 Swoole\Http\Response->write(string $content): bool
 ```
 
-  * **Parameters** 
+Stream the response body. The first call sends headers and disables automatic compression. Returns `true` on success or `false` on failure. Check each write. An empty string raises a warning and returns `false`. HTTP/1.1 may already have sent the headers at that point.
 
-    * **`string $content`**
-      * **Function**: The data content to send.【The maximum length should not exceed `2M`, controlled by the [buffer_output_size](/server/setting?id=buffer_output_size) configuration item】
-      * **Default Value**: None
-      * **Other values**: None
+* HTTP/1.1 uses chunked transfer. Setting `Content-Length` in advance raises a warning and the header is ignored
+* HTTP/2 uses DATA frames subject to stream and connection flow control
 
-  * **Return Value** 
-  
-    * If the call is successful, it returns `true`; if the call fails or the connection context does not exist, it returns `false`.
+Pass the final bytes to [end()](/http_server?id=end). See [trailer()](/http_server?id=trailer) for a complete server.
 
-* **Tips**
+```php
+$response->header('Content-Type', 'text/plain');
+if ($response->write("first\n")) {
+    $response->end("last\n");
+}
+```
 
-  * After using `write` to send data in segments, the [end](/http_server?id=end) method will not accept any parameters. Calling `end` will simply send a `Chunk` of length `0` to indicate the completion of data transmission.
-  * If `Content-Length` is set using the Swoole\Http\Response::header() method and then this method is called, `Swoole` will ignore the setting of `Content-Length` and throw a warning.
-  * This function cannot be used with `Http2`, otherwise a warning will be thrown.
-  * If the client supports response compression, `Swoole\Http\Response::write()` will force compression to be disabled.
 ### sendfile()
 
 Send a file as the response body. Set `Content-Type` first and skip `write()`. A successful call ends the response.
@@ -558,56 +508,36 @@ Swoole\Http\Response->sendfile(Swoole\SendFile|string $filename, int $offset = 0
 
 With a path, supply a byte offset and length. Zero length sends the remaining bytes. Returns `true` on success or `false` on failure. Since `v6.3.0` you can pass a [SendFile object](/sendfile) or specify `delete_file: true`. Do not combine the two forms.
 
-### end()
+A negative offset or length, or a range past the file, raises a warning and returns `false`. Supplying extra arguments with a `SendFile` object throws `ValueError`.
 
-?> **Sending the `Http` response body and ending the request processing.**
+Create `sample.txt` next to the script with the contents `abcdef`. This example returns `cde`.
+
+```php
+$response->header('Content-Type', 'text/plain');
+$response->sendfile(__DIR__ . '/sample.txt', 2, 3);
+```
+
+### end()
 
 ```php
 Swoole\Http\Response->end(?string $content = null): bool
 ```
 
-  * **Parameters**
-  
-    * **`string $content`**
-      * **Function**: Content to be sent
-      * **Default value**: None
-      * **Other values**: None
+Send an optional final part of the body and finish the response. Returns `true` on success or `false` on failure. Finish each response once. For chunked HTTP/1.1 responses, the terminating chunk and any trailers follow the last bytes. HTTP/2 ends the current stream while other streams can continue.
 
-  * **Return Value**
+A single send exceeding [buffer_output_size](/server/setting?id=buffer_output_size) may fail. Stream large responses with [write()](/http_server?id=write) or send regular files with [sendfile()](/http_server?id=sendfile).
 
-    * If successful, returns `true`; if failed or connection context does not exist, returns `false`
-
-* **Tips**
-
-  * `end` can only be called once. If you need to send data to the client multiple times, please use the [write](/http_server?id=write) method
-  * If the client has enabled [KeepAlive](/coroutine_client/http_client?id=keep_alive), the connection will be maintained, and the server will wait for the next request
-  * If the client has not enabled `KeepAlive`, the server will cut off the connection
-  * The content to be sent by `end` is limited by [output_buffer_size](/server/setting?id=buffer_output_size), which defaults to `2M`. If it exceeds this limit, the response will fail with the following error:
-
-!> The solution is to use [sendfile](/http_server?id=sendfile), [write](/http_server?id=write), or adjust [output_buffer_size](/server/setting?id=buffer_output_size)
-
-```bash
-WARNING finish (ERRNO 1203): The length of data [262144] exceeds the output buffer size [131072], please use the sendfile, chunked transfer mode, or adjust the output_buffer_size
-```
 ### detach()
-
-?> **Separate the response object.** After using this method, the `$response` object will not be automatically destroyed when it ends, and it is used in conjunction with [Http\Response::create](/http_server?id=create) and [Server->send](/server/methods?id=send).
 
 ```php
 Swoole\Http\Response->detach(): bool
 ```
 
-  * **Return Value** 
+Detaching prevents automatic completion when the response is destroyed. Returns `true` on success or `false` if the context is invalid or the response is already finished or detached.
 
-    * If successful, returns `true`; if failed or connection context does not exist, returns `false`
+**Respond from a task worker**
 
-* **Example** 
-
-  * **Cross-process response**
-
-  ?> In some cases, it is necessary to send a response to the client in a [Task process](/learn?id=taskworker-process). In this case, `detach` can be used to make the `$response` object independent. The `$response` object can be reconstructed in the [Task process](/learn?id=taskworker-process), and an HTTP request response can be initiated.
-
-Use `SWOOLE_PROCESS` explicitly so that the task worker can look up the connection by session ID. Check the result of `create()` because the client may have disconnected.
+In `SWOOLE_PROCESS` mode, pass the connection ID to a task worker and call [Response::create()](/http_server?id=response-create) to create an HTTP/1 response. Check the return value because the client may have disconnected.
 
 ```php
 <?php
@@ -631,37 +561,49 @@ $http->on('task', function (Server $server, $taskId, $workerId, $fd) {
 $http->start();
 ```
 
-  * **Send arbitrary content**
+**Send an HTTP/1.1 response manually**
 
-  ?> In some special scenarios, it is necessary to send specific response content to the client. The `end` method provided by the `Http\Response` object cannot meet the requirements. You can use `detach` to separate the response object, then assemble the HTTP protocol response data on your own, and use `Server->send` to send the data.
+After detaching, use [Server->send()](/server/methods?id=send) to send the entire message. The application is responsible for the body length and connection lifetime.
 
-  ```php
-  $http = new Swoole\Http\Server("127.0.0.1", 9501);
+```php
+<?php
+$http = new Swoole\Http\Server('127.0.0.1', 9501);
+$http->set(['worker_num' => 1]);
+$http->on('request', function ($request, $response) use ($http) {
+    if (!$response->detach()) {
+        return;
+    }
+    $body = "Hello World\n";
+    $http->send($response->fd, "HTTP/1.1 200 OK\r\n"
+        . "Content-Length: " . strlen($body) . "\r\n"
+        . "Connection: close\r\n\r\n" . $body);
+    $http->close($response->fd);
+});
+$http->start();
+```
 
-  $http->on('request', function ($req, Swoole\Http\Response $resp) use ($http) {
-      $resp->detach();
-      $http->send($resp->fd, "HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\nHello World\n");
-  });
-
-  $http->start();
-  ```
 ### create() :id=response-create
 
-Create a response for an existing connection. The first argument is required. An invalid connection returns `false`.
+Create a response for an existing connection. In `6.3.3`, reflection reports a default of `-1` for the first argument. The implementation requires at least one argument and throws `ArgumentCountError` if called without one.
 
 ```php
 Swoole\Http\Response::create(object|array|int $server, int $fd = -1): Swoole\Http\Response|false
 ```
 
-* Pass `$server, $fd` to use a connection on the specified server, or just the connection ID to use the current server
-* For a manually parsed request with no bound response, pass `[$server, $request]` or `[$socket, $request]`. A connected `Coroutine\Socket` alone is also accepted
+| Call | Behavior |
+| --- | --- |
+| `Response::create($server, $fd)` | Checks the connection ID first. An invalid ID raises a warning and returns `false` |
+| `Response::create($fd)` | Uses the current server. Creation skips the connection check, so sending may still fail |
+| `Response::create($socket)` | Binds a `Coroutine\Socket`, available as `$response->socket` |
+| `Response::create([$server, $request], $fd)` | Binds a manually parsed request. The connection ID is still required |
+| `Response::create([$socket, $request])` | Binds a manually parsed request and a coroutine socket |
 
-!> A request can be bound to only one response at a time. Binding it again throws `Swoole\Exception`. The original response can still hold the request context after `detach()`. The HTTP/1.1 example uses the connection ID.
-
-End each request once. After [detach()](/http_server?id=detach) succeeds, send the response through the new object.
+Only one response can be bound to a request at a time. A second binding throws `Swoole\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`. The old object may still hold the request context after `detach()`. This HTTP/1.1 example uses just the server and connection ID and sends a single response.
 
 ```php
+<?php
 $http = new Swoole\Http\Server('127.0.0.1', 9501);
+$http->set(['worker_num' => 1]);
 $http->on('request', function ($request, $response) use ($http) {
     if (!$response->detach()) {
         return;
@@ -676,76 +618,74 @@ $http->start();
 
 ### isWritable()
 
-?> **Determine if the `Swoole\Http\Response` object has been ended (`end`) or detached (`detach`).**
-
 ```php
 Swoole\Http\Response->isWritable(): bool
 ```
 
-  * **Return Value**
-
-    * Returns `true` if the `Swoole\Http\Response` object has not been ended or detached, otherwise returns `false`.
-
-
-!> Available since Swoole version >= `v4.6.0`
-
-* **Example**
+Available since `v4.6.0`. Returns `true` when the context exists and the response is both unfinished and attached. Otherwise returns `false`. This reports object state. A subsequent send can still fail.
 
 ```php
+<?php
 use Swoole\Http\Server;
 use Swoole\Http\Request;
 use Swoole\Http\Response;
 
 $http = new Server('127.0.0.1', 9501);
+$http->set(['worker_num' => 1]);
 
 $http->on('request', function (Request $req, Response $resp) {
     var_dump($resp->isWritable()); // true
     $resp->end('hello');
     var_dump($resp->isWritable()); // false
-    if ($resp->isWritable()) {
-        $resp->status(403);
-    }
 });
 
 $http->start();
 ```
+
 ## Configuration options
+
 ### http_parse_cookie
 
-?> **Configuration for the `Swoole\Http\Request` object, disabling `Cookie` parsing, will keep the raw `Cookies` information untouched in the `header`. Enabled by default**
+Defaults to `true`. Disabling parsing leaves `$request->cookie` unset. The original field remains available in `$request->header['cookie']`.
 
 ```php
 $server->set([
     'http_parse_cookie' => false,
 ]);
 ```
+
 ### http_parse_post
 
-?> **Configurations for `Swoole\Http\Request` object, setting the switch for POST message parsing, enabled by default**
-
-* When set to `true`, it automatically parses the request body of `Content-Type: x-www-form-urlencoded` into the `$_POST` array.
-* When set to `false`, it disables POST parsing.
+Defaults to `true`. Controls automatic parsing of `application/x-www-form-urlencoded` bodies. When disabled, `getContent()` still returns the body. Ordinary fields and file uploads in `multipart/form-data` are still parsed.
 
 ```php
 $server->set([
     'http_parse_post' => false,
 ]);
 ```
+
 ### http_parse_files
 
-?> **Configured for `Swoole\Http\Request` object, set the upload file parsing switch. Enabled by default**
+Defaults to `false`. Controls the layout of nested file fields. Both modes accept files. For an upload named `form[file]`, read the file name as follows.
+
+| Setting | File name |
+| --- | --- |
+| `false` | `$request->files['form']['file']['name']` |
+| `true` | `$request->files['form']['name']['file']`, matching PHP `$_FILES` |
+
+A single `avatar` field uses `$request->files['avatar']['name']` in both modes. Standalone [Request::create()](/http_server?id=create) uses the option `parse_files`, which defaults to `true`.
 
 ```php
 $server->set([
     'http_parse_files' => false,
 ]);
 ```
+
 ### http_compression
 
-?> **Configuration for the `Swoole\Http\Response` object to enable compression. Enabled by default.**
+Enabled by default when compression support is compiled in. The server negotiates an encoding using `Accept-Encoding`. It compares `q` weights first. Among equally weighted compression algorithms it prefers `br`, `gzip`, `deflate`, then `zstd`, subject to build support. An explicit `q=0` excludes that encoding even when a wildcard `*` is present.
 
-!> - `http-chunk` does not support separate compression for segments. If the [write](/http_server?id=write) method is used, compression will be forcibly disabled.  
-- `http_compression` is available in `v4.1.0` or higher versions
+`gzip` and `deflate` require zlib, `br` requires Brotli, and `zstd` requires Zstandard. Run `php --ri swoole` to check build features. Calling [write()](/http_server?id=write) disables automatic compression for that response.
 
 ```php
 $server->set([
@@ -753,53 +693,45 @@ $server->set([
 ]);
 ```
 
-Currently, three compression formats are supported: `gzip`, `br`, and `deflate`. The underlying system will automatically select the compression method based on the `Accept-Encoding` header sent by the browser client (compression algorithm priority: `br` > `gzip` > `deflate`).
-
-**Dependencies:**
-
-`gzip` and `deflate` rely on the `zlib` library, which Swoole compiles will check for during installation.
-
-You can install the `zlib` library using `yum` or `apt-get`:
-
-```shell
-sudo apt-get install libz-dev
-```
-
-The `br` compression format depends on Google's `brotli` library. To install it, please search for "install brotli on linux". During Swoole compilation, the underlying system will check for the existence of `brotli`.
 ### http_compression_level / compression_level / http_gzip_level
 
-?> **Compression level, configuration for `Swoole\Http\Response` object**
-  
-!> `$level` Compression level, range from `1-9`, higher level results in smaller size after compression but consumes more `CPU`. Default is `1`, maximum is `9`
+Defaults to `1`. Negative values become `0`. For `gzip` and `deflate`, `0` selects level `1` and the maximum is `9`. Brotli and Zstandard each cap the level at their library maximum. Use `http_compression` to disable compression.
+
 ### http_compression_min_length / compression_min_length
 
-?> **Set the minimum number of bytes for enabling compression for the `Swoole\Http\Response` object. Compression is only enabled for responses exceeding this value. The default is 20 bytes.**
-
-!> Available for Swoole version >= `v4.6.3`
+Available since `v4.6.3`. Defaults to `20` bytes. A body is eligible for compression when its length **equals or exceeds** the threshold. Negative values throw `Swoole\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`.
 
 ```php
 $server->set([
     'compression_min_length' => 128,
 ]);
 ```
+
 ### upload_tmp_dir
 
-?> **Set the temporary directory for uploading files. The directory must not exceed `220` bytes in length**
+Directory for temporary uploads. The server tries to create a missing directory and throws `Swoole\Exception` if creation fails. Give workers write access.
 
 ```php
 $server->set([
-    'upload_tmp_dir' => '/data/uploadfiles/',
+    'upload_tmp_dir' => __DIR__ . '/uploads',
 ]);
 ```
+
 ### upload_max_filesize
 
-?> **Set the maximum size of uploaded files**
+Defaults to `0`, disabling large upload preprocessing. Negative values throw `Swoole\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`.
+
+For HTTP/1 `multipart/form-data` uploads with `Content-Length`, the server can write files to temporary storage before dispatch when the combined headers and body exceed `package_max_length` and this option is positive. During preprocessing, a file larger than `upload_max_filesize` results in `413`.
 
 ```php
 $server->set([
-    'upload_max_filesize' => 5 * 1024,
+    'package_max_length' => 64 * 1024,
+    'upload_max_filesize' => 128 * 1024,
 ]);
 ```
+
+Once preprocessing starts, the example accepts a 128 KiB file and rejects one extra byte. **This limit does not apply to requests that skip preprocessing.** To enforce a consistent application limit, also check `size` in [files](/http_server?id=files) inside the handler.
+
 ### enable_static_handler
 
 Defaults to `false`. Set [document_root](/http_server?id=document_root). In `v6.3.0` the built-in handler serves only `GET` and `HEAD`. Other methods such as `POST /images/logo.png` reach the application callback. Directory redirects add a missing trailing slash and preserve the query string.
@@ -809,33 +741,31 @@ Defaults to `false`. Set [document_root](/http_server?id=document_root). In `v6.
 
 ### http_autoindex
 
-Enabling the `http autoindex` function, which is not enabled by default.
+Defaults to `false`. Enable this to list a directory's contents when no index file matches.
+
 ### http_index_files
 
-Used in conjunction with `http_autoindex` to specify the list of files to be indexed.
+Search the directory in order and serve the first matching index file. Index files work even with `http_autoindex` disabled. This example prefers `public/index.html`.
 
 ```php
 $server->set([
-    'document_root' => '/data/webroot/example.com',
+    'document_root' => __DIR__ . '/public',
     'enable_static_handler' => true,
     'http_autoindex' => true,
     'http_index_files' => ['index.html', 'index.txt'],
 ]);
 ```
+
 ### http_compression_types / compression_types
 
-?> **Configuration for setting response types to be compressed, applicable to `Swoole\Http\Response` object**
+Available since `v4.8.12`. Select response types eligible for compression. Passing a value other than an array throws `Swoole\Exception`. A nonempty set of types enables compression at server startup even when `http_compression => false` is also set.
 
 ```php
 $server->set([
-        'http_compression_types' => [
-            'text/html',
-            'application/json'
-        ],
-    ]);
+    'http_compression_types' => ['text/html', 'application/json'],
+]);
 ```
 
-!> Available in Swoole version `v4.8.12` or later
 ### url_rewrite_rules
 
 The static file handler tries rewrite rules in array order. Keys and values must be strings. A plain key replaces a path prefix and preserves the suffix. A key enclosed in `~` uses C++ `std::regex` syntax. The replacement can refer to captures such as `$1`. Invalid expressions are ignored.
@@ -873,6 +803,7 @@ $server->set([
 * The `location` item must start with a forward slash (/).
 * Supports multiple levels of paths, such as `/app/images`.
 * When `static_handler_locations` is enabled, if the corresponding file for a request does not exist, it will directly return a 404 error.
+
 ### open_http2_protocol
 
 Enable HTTP/2 parsing. Defaults to `false`. Swoole 6.3 builds HTTP/2 support by default.
@@ -909,31 +840,28 @@ For a stream reset, `getReason()` returns an array with `session_id`, `stream_id
 
 ### document_root
 
-You need to set the root directory for static files and use it with `enable_static_handler`.
-
-Please do not use this feature directly in a public network environment.
+Root directory for static files. With [enable_static_handler](/http_server?id=enable_static_handler) enabled, matching GET and HEAD requests serve files directly. Keep PHP source outside this directory.
 
 ```php
 $server->set([
-    'document_root' => '/data/webroot/example.com', // For versions below v4.4.0, this must be an absolute path
+    'document_root' => __DIR__ . '/public',
     'enable_static_handler' => true,
 ]);
 ```
 
-* When static handling is enabled, matching GET and HEAD requests serve the file directly and skip the application callback
-- When using the static file handling feature, you should isolate dynamic PHP code from static files and store static files in a specific directory.
 ### max_concurrency
 
-?> **Can limit the maximum number of concurrent requests for the `HTTP1/2` service. After exceeding this number, a `503` error will be returned. The default value is 4294967295, which is the maximum value of an unsigned integer.**
+Limits concurrent HTTP/1 and HTTP/2 requests across the server. New requests receive `503` at the limit. Defaults to `4294967295`. Integer values are clamped to the range `1` to `4294967295`, so `0` selects `1`.
 
 ```php
 $server->set([
     'max_concurrency' => 1000,
 ]);
 ```
+
 ### worker_max_concurrency
 
-When one-click coroutine is enabled, the `worker` process will continuously receive requests. To avoid excessive pressure, we can set `worker_max_concurrency` to limit the number of requests executed by the `worker` process. When the number of requests exceeds this value, the `worker` process will temporarily store the excess requests in a queue. The default value is 4294967295, which is the maximum value of an unsigned int. If `worker_max_concurrency` is not set but `max_concurrency` is set, the underlying system will automatically set `worker_max_concurrency` equal to `max_concurrency`.
+Available since `v5.0.0`. Limits concurrent requests per worker. Excess requests queue in that worker. The default and range match `max_concurrency`. Setting only the global limit also sets the worker limit if it still has its default value.
 
 ```php
 $server->set([
@@ -941,7 +869,6 @@ $server->set([
 ]);
 ```
 
-Swoole version >= `v5.0.0` is required.
 ### http2_header_table_size
 
 Sets the size of the local HPACK dynamic table for decoding HTTP/2 headers. Defaults to `4096` bytes.
