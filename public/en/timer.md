@@ -38,13 +38,19 @@ Swoole\Event::wait();
 !> The above code has the exact same effect as `setTimeout(func, 0)` in `JS`.
 ## Aliases
 
-`tick()`, `after()`, and `clear()` all have function-style aliases
+These global functions take the same arguments and return the same values as their static methods. They remain available when `swoole.use_shortname` is off.
 
-Static method | Function-style alias
----|---
-`Swoole\Timer::tick()` | `swoole_timer_tick()`
-`Swoole\Timer::after()` | `swoole_timer_after()`
-`Swoole\Timer::clear()` | `swoole_timer_clear()`
+| Static method | Global function |
+| --- | --- |
+| `Swoole\Timer::tick()` | `swoole_timer_tick()` |
+| `Swoole\Timer::after()` | `swoole_timer_after()` |
+| `Swoole\Timer::clear()` | `swoole_timer_clear()` |
+| `Swoole\Timer::clearAll()` | `swoole_timer_clear_all()` |
+| `Swoole\Timer::exists()` | `swoole_timer_exists()` |
+| `Swoole\Timer::info()` | `swoole_timer_info()` |
+| `Swoole\Timer::list()` | `swoole_timer_list()` |
+| `Swoole\Timer::stats()` | `swoole_timer_stats()` |
+
 ## Methods
 ### tick()
 

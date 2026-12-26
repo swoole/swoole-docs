@@ -67,10 +67,31 @@ Swoole\Coroutine\Http2\Client->__construct(string $host, int $port = 80, bool $o
 
 ### set()
 
-设置客户端参数，其它详细配置项请参考 [Swoole\Client::set](/client?id=配置) 配置选项
-
 ```php
 Swoole\Coroutine\Http2\Client->set(array $settings): bool
+```
+
+在 `connect()` 之前设置[超时和 TLS 校验](/coroutine_client/init)及上传时的响应缓冲上限。成功返回 `true`。要修改 HTTP/2 协议默认值，请在创建客户端之前通过 [Coroutine::set()](/coroutine/coroutine?id=set) 配置，参见 [HTTP/2 设置](/http_server?id=http2_header_table_size)。
+
+#### http2_max_buffered_response_bytes
+
+从 `6.3.1` 起，上传请求体等待流量控制窗口时，客户端可以同时接收其他流的响应。此选项限制这期间缓存的响应总量，默认 `64 MiB`（`67108864` 字节）。多个流共享限额，解压后的数据也计入其中。正常调用 `recv()` 接收单个响应时没有这项大小限制。
+
+`set()` 要求该值大于 `0`，否则抛出 `Swoole\Exception`，错误码为 `SWOOLE_ERROR_INVALID_PARAMS`。超过限额时，`send()` 返回 `false`，`errCode` 为 `ENOBUFS`，连接关闭。仍可用 `recv()` 取出已缓存的完整响应，未完成的响应会被丢弃。
+
+```php
+<?php
+$client = new Swoole\Coroutine\Http2\Client('127.0.0.1', 9501);
+try {
+    $client->set(['http2_max_buffered_response_bytes' => 0]);
+} catch (Swoole\Exception $e) {
+    if ($e->getCode() !== SWOOLE_ERROR_INVALID_PARAMS) {
+        throw $e;
+    }
+    echo "Invalid buffer limit\n";
+}
+var_dump($client->set(['http2_max_buffered_response_bytes' => 16 * 1024 * 1024]));
+// bool(true)
 ```
 
 ### connect()

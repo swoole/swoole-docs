@@ -41,3 +41,18 @@ Swoole\Coroutine::set([
 !> Within one call, `socket_timeout` overrides both read and write timeouts regardless of array order. Omit it when the two timeouts differ. For these global settings, zero or negative values map to `INT_MAX` seconds. Individual methods have their own timeout conventions.
 
 When using [runtime hooks](/runtime) with PHP streams, also check the function's timeout argument and `default_socket_timeout`.
+
+## ssl_verify_host
+
+Coroutine clients using OpenSSL can check the certificate chain and the server identity separately. Enable both before establishing a TLS connection.
+
+```php
+$client->set([
+    'ssl_verify_peer' => true,
+    'ssl_verify_host' => true,
+    'ssl_host_name' => 'api.example.com',
+]);
+```
+
+* `ssl_verify_peer` checks the certificate chain. An explicit `ssl_verify_host` of `true` independently checks the name, using `ssl_host_name` first and the connection target as a fallback. If you connect by IP to a service identified by a DNS name, set the service name from the certificate.
+* If `ssl_verify_host` is omitted, the name is checked when `ssl_verify_peer` is enabled and a TLS host name is available. An explicit `false` skips the name check. A name mismatch fails the coroutine HTTP request with `errCode` set to `SWOOLE_ERROR_SSL_VERIFY_FAILED`.

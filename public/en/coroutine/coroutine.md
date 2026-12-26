@@ -10,6 +10,28 @@ Coroutine setting, setting coroutine-related options.
 Swoole\Coroutine::set(array $options): void
 ```
 
+Native settings skip missing keys and `null` values. Both `false` and `0` take effect. For example, `['hook_flags' => null]` preserves the native hook flags, while `['hook_flags' => 0]` clears them. `getOptions()` returns the stored PHP array, which may include `null`. Use `Swoole\Runtime::getHookFlags()` to inspect the active flags.
+
+#### Configuration errors :id=setting-errors
+
+`set()` has no return value. A negative global `socket_buffer_size` causes `Coroutine::set()`, `swoole_async_set()`, `Coroutine\Scheduler->set()` and `Process\Pool->set()` to throw `Swoole\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`. Exceptions thrown by PHP error handlers during value conversion propagate unchanged.
+
+```php
+<?php
+use Swoole\Coroutine;
+
+try {
+    Coroutine::set(['socket_buffer_size' => -1]);
+} catch (Swoole\Exception $e) {
+    if ($e->getCode() !== SWOOLE_ERROR_INVALID_PARAMS) {
+        throw $e;
+    }
+    echo $e->getMessage(), PHP_EOL;
+}
+```
+
+#### Coroutine options
+
 Parameter | Stable After This Version | Function 
 ---|---|---
 max_coroutine | - | Set the global maximum number of coroutines. When exceeded, the underlying layer will be unable to create new coroutines, and it will be overridden by [server->max_coroutine](/server/setting?id=max_coroutine) under the `Server`.
@@ -42,6 +64,8 @@ Get the coroutine related options that have been set.
 Swoole\Coroutine::getOptions(): ?array
 ```
 ### create()
+
+The global function `swoole_coroutine_create()` accepts the same arguments and returns the same result. With short names enabled, `go()` is also available.
 
 Create a new coroutine and execute it immediately.
 
@@ -94,6 +118,8 @@ go(callable $function, ...$args): int|false // Refer to the use_shortname config
   The stack memory allocated defaults to `256K` in PHP-7.1 and PHP-7.0.
   You can modify the default stack memory size by calling `Co::set(['stack_size' => 4096])`.
 ### defer()
+
+The global function `swoole_coroutine_defer()` accepts the same callback. With short names enabled, `defer()` is also available.
 
 `defer` is used for resource release and will be called just before the coroutine is closed (i.e., when the coroutine function is finished executing). Even if an exception is thrown, registered `defer` will still be executed.
 

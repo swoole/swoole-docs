@@ -6,6 +6,7 @@ These notes highlight changes that affect applications. Check the [support polic
 
 [2026-12-25](https://github.com/swoole/swoole-src/releases/tag/v6.3.3)
 
+* Client, HTTP response, server, coroutine and timer APIs now validate arguments before checking runtime state. Invalid calls can raise `TypeError` or `ArgumentCountError` first. See the [migration example](/version/v6.3?id=parameter-order)
 * [Swoole\Http\Server](/http_server?id=enable_static_handler) matches `static_handler_locations` at path boundaries. Static file handling remains disabled on the coroutine HTTP server in `6.3.3`.
 * Fixed negotiation across repeated `Accept-Encoding` fields, compression level handling and bracketed IPv6 addresses in the coroutine HTTP client
 * The [coroutine HTTP client](/coroutine_client/http_client) omits the `Cookie` header when no cookies remain and brackets IPv6 literals in generated authorities
@@ -17,6 +18,7 @@ These notes highlight changes that affect applications. Check the [support polic
 
 [2026-12-18](https://github.com/swoole/swoole-src/releases/tag/v6.3.2)
 
+* Native option lookup consistently skips `null` and references to `null` while processing `false` and `0`. See [Coroutine::set()](/coroutine/coroutine?id=set)
 * Added native Windows support for asynchronous clients. See [platform support](/environment?id=windows)
 * Fixed Table iteration after row deletion, HTTP/2 file response failures and result write errors in synchronous task batches
 
@@ -24,6 +26,7 @@ These notes highlight changes that affect applications. Check the [support polic
 
 [2026-12-07](https://github.com/swoole/swoole-src/releases/tag/v6.3.1)
 
+* Added a [response buffer limit during HTTP/2 uploads](/coroutine_client/http2_client?id=http2_max_buffered_response_bytes) of `64 MiB` by default. Restricted [Port->set()](/server/server_port?id=set) after server startup
 * Preserved frame data received with a WebSocket handshake and retained the original callbacks when `Event::set()` fails
 * Validated output buffer watermarks and corrected the signatures of [Table](/memory/table) methods `count()`, `incr()` and `decr()`
 
@@ -31,6 +34,8 @@ These notes highlight changes that affect applications. Check the [support polic
 
 [2026-11-25](https://github.com/swoole/swoole-src/releases/tag/v6.3.0)
 
+* [Invalid settings](/coroutine/coroutine?id=setting-errors) raise exceptions and PHP exceptions during conversion propagate unchanged. [Custom name resolvers](/functions?id=swoole_name_resolver_lookup) can select nodes per lookup context
+* [Coroutine clients](/coroutine_client/init?id=ssl_verify_host) can check TLS host names independently. [max_idle_time](/server/setting?id=max_idle_time) accounts for both received data and successful sends
 * Added [SendFile](/sendfile), [stream uploads](/coroutine_client/http_client?id=setdata), [thread results](/thread/info?id=getresult), [socket export](/coroutine_client/socket?id=export) and [atomic Table operations](/memory/table?id=add)
 * Added [cancellation reasons](/coroutine/coroutine?id=cancel) and [cancellation on HTTP/2 reset](/http_server?id=http2_cancel_on_stream_reset). Unified task batch results. See [incompatible changes](/version/bc)
 

@@ -42,13 +42,18 @@ Swoole\Event::wait();
 
 ## 别名
 
-`tick()`、`after()`、`clear()`都拥有一个函数风格的别名
+以下全局函数与对应的静态方法使用相同的参数和返回值。关闭 `swoole.use_shortname` 后仍可使用。
 
-类静态方法 | 函数风格别名
----|---
-`Swoole\Timer::tick()` | `swoole_timer_tick()`
-`Swoole\Timer::after()` | `swoole_timer_after()`
-`Swoole\Timer::clear()` | `swoole_timer_clear()`
+| 静态方法 | 全局函数 |
+| --- | --- |
+| `Swoole\Timer::tick()` | `swoole_timer_tick()` |
+| `Swoole\Timer::after()` | `swoole_timer_after()` |
+| `Swoole\Timer::clear()` | `swoole_timer_clear()` |
+| `Swoole\Timer::clearAll()` | `swoole_timer_clear_all()` |
+| `Swoole\Timer::exists()` | `swoole_timer_exists()` |
+| `Swoole\Timer::info()` | `swoole_timer_info()` |
+| `Swoole\Timer::list()` | `swoole_timer_list()` |
+| `Swoole\Timer::stats()` | `swoole_timer_stats()` |
 
 ## 方法
 

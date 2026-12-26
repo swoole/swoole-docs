@@ -360,6 +360,8 @@ Swoole\Coroutine\System::getaddrinfo(string $domain, int $family = AF_INET, int 
 
 ### dnsLookup()
 
+全局函数 `swoole_async_dns_lookup_coro()` 使用相同的实现，参数顺序、缓存及返回值相同。
+
 解析域名，`$type` 支持 `AF_INET` 和 `AF_INET6`。省略 `$timeout` 时使用当前 DNS 超时设置，初始值为 `60` 秒。
 
 ```php

@@ -51,7 +51,26 @@ Swoole\Coroutine\Http\Server->__construct(string $host, int $port = 0, bool $ssl
 Swoole\Coroutine\Http\Server->set(array $settings): bool
 ```
 
-在 `start()` 之前传入配置数组，成功返回 `true`，失败返回 `false`。
+在 `start()` 前调用。`set()` 将配置合并到 `$server->settings` 并返回 `true`。协议等配置会在启动时校验。例如 `package_length_type` 无效时，`start()` 在接受连接前抛出 `Swoole\Exception`，异常码为 `SWOOLE_ERROR_INVALID_PARAMS`。此时服务器的 `errCode` 为系统错误 `EINVAL`，与异常码不同。
+
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    $server = new Swoole\Coroutine\Http\Server('127.0.0.1', 0);
+    $server->handle('/', static function ($request, $response) {
+        $response->end('OK');
+    });
+    $server->set(['package_length_type' => '?']);
+    try {
+        $server->start();
+    } catch (Swoole\Exception $e) {
+        if ($e->getCode() !== SWOOLE_ERROR_INVALID_PARAMS) {
+            throw $e;
+        }
+        echo $e->getMessage(), PHP_EOL;
+    }
+});
+```
 
 ### handle()
 

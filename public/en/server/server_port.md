@@ -63,7 +63,7 @@ Configure the listening port before calling [Server->start()](/server/methods?id
 Swoole\Server\Port->set(array $settings): bool
 ```
 
-Since `v6.3.1`, calling this method after startup throws an exception and leaves the settings unchanged. A worker thread may still register its local `package_length_func`. This path returns `false` and does not change the shared port settings.
+Since `v6.3.1`, calling this method after startup throws `Swoole\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS` and leaves the settings unchanged. A worker thread may still register its local `package_length_func`. This path returns `false` and does not change the shared port settings.
 
 ### on()
 

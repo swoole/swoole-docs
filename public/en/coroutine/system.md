@@ -345,6 +345,8 @@ Swoole\Coroutine\System::getaddrinfo(string $domain, int $family = AF_INET, int 
     ```
 ### dnsLookup()
 
+The global function `swoole_async_dns_lookup_coro()` shares this implementation, including argument order, caching and return values.
+
 Resolve a domain using `AF_INET` or `AF_INET6`. Omitting `$timeout` uses the current DNS timeout, initially `60` seconds.
 
 ```php

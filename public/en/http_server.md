@@ -972,22 +972,23 @@ $server->set([
 Swoole version >= `v5.0.0` is required.
 ### http2_header_table_size
 
-?> Defines the maximum `header table` size for HTTP/2 network connections.
+Sets the size of the local HPACK dynamic table for decoding HTTP/2 headers. Defaults to `4096` bytes.
+
+Pass the following six HTTP/2 protocol settings to `Server->set()`. For coroutine clients, use `Coroutine::set()` before creating the object to configure defaults. Negative values raise `Swoole\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`. Local settings are stored separately from those advertised by the peer.
+
+Inspect the local settings without opening a network connection.
 
 ```php
-$server->set([
-  'http2_header_table_size' => 4096,
-]);
+<?php
+Swoole\Coroutine::set(['http2_header_table_size' => 8192]);
+$client = new Swoole\Coroutine\Http2\Client('127.0.0.1', 9501);
+print_r($client->stats('local_settings'));
 ```
+
 ### http2_enable_push
 
-?> This configuration is used to enable or disable HTTP/2 push.
+Defaults to `0`. A client uses `SETTINGS_ENABLE_PUSH` to advertise whether it permits push. The server omits this field from its SETTINGS frames. Changing it does not initiate server pushes.
 
-```php
-$server->set([
-  'http2_enable_push' => 0,
-]);
-```
 ### http2_max_concurrent_streams
 
 ?> Sets the maximum number of streams that may be active concurrently on a single HTTP/2 connection. The default value is `128`.
@@ -1004,44 +1005,24 @@ After the limit is reached, the server rejects new streams with `REFUSED_STREAM`
 
 ### http2_init_window_size
 
-?> Set the initial size of the HTTP/2 traffic control window.
+The initial receive window for each stream, in bytes. Defaults to `65535`. The peer uses it to control how much data to send on that stream. The connection window is managed separately.
 
-```php
-$server->set([
-  'http2_init_window_size' => 65535,
-]);
-```
 ### http2_max_frame_size
 
-?> Set the maximum size of the body of a single HTTP/2 protocol frame sent over an HTTP/2 network connection.
+Maximum frame payload this endpoint accepts, excluding the `9`-byte header. Defaults to `16384` bytes. The protocol permits `16384` through `16777215` bytes. Outgoing frames follow the peer's advertised limit.
 
-```php
-$server->set([
-  'http2_max_frame_size' => 16384,
-]);
-```
 ### http2_max_header_list_size
 
-?> Sets the maximum size of headers allowed in HTTP/2 streams.
+Advertises the header list size this endpoint is prepared to accept via SETTINGS. Defaults to `4294967295` bytes. This value is advisory. To enforce a limit on the number of fields the server decodes, set [http2_max_headers](/http_server?id=http2_max_headers).
 
 ```php
-$server->set([
-  'http2_max_header_list_size' => 65536,
-]);
+$server->set(['http2_max_header_list_size' => 65536]);
 ```
 
 ### http2_max_headers
 
-?> Sets the maximum number of decoded header fields allowed in a single HTTP/2 request. The default value is `1000`.
+Since `6.3.0`, the server limits the number of fields decoded per HTTP/2 request to `1000` by default. Pseudo-headers and separate HPACK entries for `Cookie` count individually. If the limit is exceeded, the server rejects the request and resets that stream with `ENHANCE_YOUR_CALM`. Other streams on the connection can continue. Set a positive integer to change the limit. Zero preserves its current value.
 
 ```php
-$server->set([
-    'http2_max_headers' => 1000,
-]);
+$server->set(['http2_max_headers' => 1000]);
 ```
-
-HTTP/2 pseudo-header fields and `Cookie` fields split into multiple HPACK entries are counted individually. If the limit is exceeded, the server rejects the request and closes the corresponding HTTP/2 connection.
-
-This option limits the **number** of header fields, while [http2_max_header_list_size](/http_server?id=http2_max_header_list_size) limits their decoded **total size**. Set both options to reduce the risk of resource exhaustion caused by a large number of small headers or HPACK indexed references.
-
-!> Available since Swoole version >= `v6.3.0`

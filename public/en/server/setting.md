@@ -629,34 +629,33 @@ $serv->start();
 ```
 ### heartbeat_check_interval
 
-Enable heartbeat check **[Default: `false`]**
+Automatic heartbeat checks use the time the connection last **received data**. The server does not send heartbeat packets. Checks are disabled by default when both heartbeat options are omitted.
 
-This option indicates how often to poll, in seconds. For example, if `heartbeat_check_interval => 60`, it means every `60` seconds, all connections will be traversed. If a connection has not sent any data to the server within `120` seconds (double the default `heartbeat_idle_time` when not set), the connection will be forcibly closed. If not configured, heartbeat will not be enabled, this configuration is off by default.
+`heartbeat_check_interval` is the scan interval in whole seconds. If you set only a positive interval, `heartbeat_idle_time` defaults to twice the interval. When a check finds that a connection has reached the idle threshold, the server closes it and triggers [onClose](/server/events?id=onclose).
 
-  * **Tips**
-    * The `Server` does not actively send heartbeat packets to the client, but passively waits for the client to send heartbeats. The server's `heartbeat_check` only checks the time of the last data sent on the connection. If it exceeds the limit, the connection will be severed.
-    * Connections severed by the heartbeat check will still trigger the [onClose](/server/events?id=onclose) event callback.
-
-  * **Note**
-
-    !> `heartbeat_check` only supports `TCP` connections.
 ### heartbeat_idle_time
 
-?> **Maximum allowed idle time for a connection**
-
-?> Needs to be used in conjunction with `heartbeat_check_interval`
+Sets the number of seconds a connection on this port may go without receiving data. A positive `heartbeat_idle_time` alone enables checks every half of the idle period, rounded down to at least `1` second. The server shortens longer scan intervals to meet this bound. Ports share the scan interval.
 
 ```php
-array(
-    'heartbeat_idle_time'      => 600, // Represents that if a connection does not send any data to the server within 600 seconds, the connection will be forcibly closed
-    'heartbeat_check_interval' => 60,  // Represents checking every 60 seconds
-);
+$server->set([
+    'heartbeat_idle_time' => 600,
+    'heartbeat_check_interval' => 60,
+]);
 ```
 
-  * **Note**
+This checks every `60` seconds and closes connections that have received no client data for `600` seconds. Outgoing messages from the server do not reset the heartbeat timer.
 
-    * When `heartbeat_idle_time` is enabled, the server does not actively send data packets to the client
-    * If only `heartbeat_idle_time` is set without setting `heartbeat_check_interval`, the underlying system will not create a heartbeat detection thread, and `PHP` code can call the `heartbeat` method to manually handle timed-out connections
+### max_idle_time
+
+Sets a per-port idle timeout for connections. Both receiving data and successfully sending data keep a connection active. This is useful for clients that only receive server pushes. If heartbeat checks are also enabled, their receive requirement still applies.
+
+Disabled by default. The value is in seconds and may be fractional. An explicit value below `0.001`, including `0`, is raised to `0.001` seconds. Omit the option to leave it disabled.
+
+```php
+$server->set(['max_idle_time' => 30.5]);
+```
+
 ### open_eof_check
 
 ?> **Open `EOF` check** [default: `false`], refer to [TCP packet boundary problem](/learn?id=tcp-packet-boundary-issue)
@@ -1248,33 +1247,16 @@ $server->set([
     !> This parameter only takes effect in [SWOOLE_PROCESS](/learn?id=swoole_process) mode because in the PROCESS mode, data from Worker processes needs to be sent to the main process before sending to clients. Hence, each Worker process will have a buffer area opened with the main process. [Reference](/learn?id=reactor-thread)
 ### socket_buffer_size
 
-?> **Configuration of the length of the buffer for client connections.**【Default value: `2M`】
-
-?> Different from `buffer_output_size`, where `buffer_output_size` is the size limit for a `single` send operation in the worker process, `socket_buffer_size` is used to set the total buffer size for communication between `Worker` and `Master` processes, refer to the [SWOOLE_PROCESS](/learn?id=swoole_process) mode.
+Limits pending output per connection in bytes. A new port inherits the global socket buffer size, which defaults to `8 MiB` (`8388608` bytes). [buffer_output_size](/server/setting?id=buffer_output_size) limits the amount a worker can send in one call.
 
 ```php
-$server->set([
-    'socket_buffer_size' => 128 * 1024 * 1024, // Must be a number, in bytes, such as 128 * 1024 * 1024 means each TCP client connection can have a maximum of 128M data pending for sending
-]);
+$server->set(['socket_buffer_size' => 16 * 1024 * 1024]);
 ```
 
-- **Data Sending Buffer**
+Slow readers cause pending output to accumulate in server memory. When the buffer fills, `send()` can fail on that connection. Check its return value and use [onBufferFull](/server/events?id=onbufferfull) and [onBufferEmpty](/server/events?id=onbufferempty) to pause and resume sending. Account for the number of slow connections when raising the limit.
 
-    - When the Master process sends a large amount of data to a client, it may not be sent out immediately. The data to be sent is stored in a memory buffer on the server side. This parameter can adjust the size of the memory buffer.
-    
-    - If too much data is sent and the buffer is full, the `Server` will report an error message like this:
-    
-    ```bash
-    swFactoryProcess_finish: send failed, session#1 output buffer has been overflowed.
-    ```
-    
-    ?> When the sending buffer is full, causing a send failure, it only affects the current client, and does not affect others. When the server has a large number of TCP connections, in the worst case, it will occupy `serv->max_connection * socket_buffer_size` bytes of memory.
-    
-    - Especially for servers involved in external communication, when network communication is slow, if you continuously send data, the buffer will quickly fill up. The sent data will accumulate in the server's memory. Therefore, such applications should consider the network transmission capacity in the design, store the message in the disk first, and send new data after the client notifies the server that it has received it.
-    
-    - For example, in a live video streaming service, if `User A` has a bandwidth of `100M`, sending `10M` of data in 1 second is completely fine. `User B` has a bandwidth of only `1M`, if `10M` of data is sent in 1 second, `User B` may need `100` seconds to receive it all. In this case, the data will all accumulate in the server's memory.
-    
-    - Different types of data can be processed differently. If it is disposable content, such as video streaming, it is acceptable to discard some data frames in case of poor network conditions. If the content must not be lost, such as WeChat messages, it can be first stored on the server's disk, in groups of `100` messages for example. When the user completes receiving this group of messages, the server can then retrieve the next group of messages from the disk and send them to the client.
+!> The kernel buffer options `kernel_socket_recv_buffer_size` and `kernel_socket_send_buffer_size` are reserved for Swoole's tests. Omit them from application settings.
+
 ### enable_unsafe_event
 
 ?> **Enable `onConnect/onClose` events.** [Default: `false`]
@@ -1399,14 +1381,7 @@ $server->set([
 Make sure the file has write permissions, as failure to create the file due to lack of permissions will result in a fatal error at the lower level.
 ### enable_coroutine
 
-?> **Enable coroutine support for async style servers**
-
-?> When `enable_coroutine` is turned off, no coroutine will be automatically created in [event callback functions](/server/events), which can slightly improve performance if coroutines are not needed. Refer to [What is Swoole Coroutine](/coroutine).
-
-  * **Configuration method**
-    
-    * Configure in `php.ini` `swoole.enable_coroutine = 'Off'` (see [ini configuration document](/other/config.md) )
-    * `$server->set(['enable_coroutine' => false]);` takes precedence over `ini`
+Asynchronous servers automatically create coroutines for supported callbacks by default. To disable this, call `$server->set(['enable_coroutine' => false])` before `start()`. If omitted, the server inherits the global setting, initially `true`. Use [swoole_async_set()](/functions?id=swoole_async_set) before creating the event loop to change the global setting.
 
   * **Scope of `enable_coroutine` option**
 

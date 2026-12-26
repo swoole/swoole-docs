@@ -51,7 +51,26 @@ Swoole\Coroutine\Http\Server->__construct(string $host, int $port = 0, bool $ssl
 Swoole\Coroutine\Http\Server->set(array $settings): bool
 ```
 
-Apply the settings array before `start()`. Returns `true` on success or `false` on failure.
+Call before `start()`. `set()` merges the array into `$server->settings` and returns `true`. Protocol settings are validated at startup. For example, an invalid `package_length_type` makes `start()` throw `Swoole\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS` before accepting connections. The server's `errCode` holds the system error `EINVAL`, distinct from the exception code.
+
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    $server = new Swoole\Coroutine\Http\Server('127.0.0.1', 0);
+    $server->handle('/', static function ($request, $response) {
+        $response->end('OK');
+    });
+    $server->set(['package_length_type' => '?']);
+    try {
+        $server->start();
+    } catch (Swoole\Exception $e) {
+        if ($e->getCode() !== SWOOLE_ERROR_INVALID_PARAMS) {
+            throw $e;
+        }
+        echo $e->getMessage(), PHP_EOL;
+    }
+});
+```
 
 ### handle()
 

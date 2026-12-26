@@ -6,6 +6,7 @@
 
 [2026-12-25](https://github.com/swoole/swoole-src/releases/tag/v6.3.3)
 
+* 客户端、HTTP 响应、Server、协程及定时器等接口先校验参数，再检查运行状态。参数错误可能先抛出 `TypeError` 或 `ArgumentCountError`，见[升级示例](/version/v6.3?id=parameter-order)
 * [Swoole\Http\Server](/http_server?id=enable_static_handler) 的 `static_handler_locations` 按路径边界匹配。`6.3.3` 尚未在协程 HTTP 服务器中启用静态文件处理。
 * 修复重复 `Accept-Encoding` 的协商、压缩级别处理以及协程 HTTP 客户端访问带方括号的 IPv6 地址时的问题
 * [协程 HTTP 客户端](/coroutine_client/http_client)在没有有效 Cookie 时省略 `Cookie` 头，生成 IPv6 请求地址时补全方括号
@@ -17,6 +18,7 @@
 
 [2026-12-18](https://github.com/swoole/swoole-src/releases/tag/v6.3.2)
 
+* 原生配置读取统一跳过 `null` 和指向 `null` 的引用，仍处理 `false` 和 `0`。参见 [Coroutine::set()](/coroutine/coroutine?id=set)
 * 原生 Windows 支持异步客户端，参见[平台说明](/environment?id=windows)
 * 修复删除行后遍历 Table、HTTP/2 文件响应失败以及同步批量任务写回失败时的处理
 
@@ -24,6 +26,7 @@
 
 [2026-12-07](https://github.com/swoole/swoole-src/releases/tag/v6.3.1)
 
+* 增加 [HTTP/2 上传期间响应缓存上限](/coroutine_client/http2_client?id=http2_max_buffered_response_bytes)，默认 `64 MiB`。服务器启动后限制 [Port->set()](/server/server_port?id=set) 修改配置
 * 修复 WebSocket 握手与首帧一起到达时丢失数据的问题。`Event::set()` 更新失败时保留原回调
 * 校验输出缓冲区水位，修正 [Table](/memory/table) 的 `count()`、`incr()` 和 `decr()` 签名
 
@@ -31,6 +34,8 @@
 
 [2026-11-25](https://github.com/swoole/swoole-src/releases/tag/v6.3.0)
 
+* [配置错误](/coroutine/coroutine?id=setting-errors)会抛出异常，值转换时保留原始 PHP 异常。支持[自定义名称解析器](/functions?id=swoole_name_resolver_lookup)按上下文选择节点
+* [协程客户端](/coroutine_client/init?id=ssl_verify_host)可独立检查 TLS 主机名。[max_idle_time](/server/setting?id=max_idle_time) 同时考虑接收数据和成功发送数据的时间
 * 增加 [SendFile](/sendfile)、[流式请求体](/coroutine_client/http_client?id=setdata)、[线程返回值](/thread/info?id=getresult)、[Socket 导出](/coroutine_client/socket?id=export)和 [Table 原子操作](/memory/table?id=add)
 * 支持[协程取消原因](/coroutine/coroutine?id=cancel)和 [HTTP/2 流重置时取消请求](/http_server?id=http2_cancel_on_stream_reset)，统一批量任务的返回值。详见[不兼容改动](/version/bc)
 

@@ -30,40 +30,41 @@ swoole_set_process_name("swoole server");
 
 ## swoole_strerror()
 
-将错误码转换成错误信息。
-
-函数原型：
-
 ```php
 function swoole_strerror(int $errno, int $error_type = SWOOLE_STRERROR_SYSTEM): string
 ```
 
-错误类型:
+根据错误码的来源选择 `$error_type`。默认类型也能识别 Swoole 错误码范围内的值。
 
-* `1`：标准的`Unix Errno`，由系统调用错误产生，如`EAGAIN`、`ETIMEDOUT`等
-* `2`：`getaddrinfo`错误码，由`DNS`操作产生
-* `9`：`Swoole`底层错误码，使用`swoole_last_error()`得到
-
-使用示例：
+| 常量 | 值 | 错误来源 |
+| --- | --- | --- |
+| `SWOOLE_STRERROR_SYSTEM` | `0` | 系统调用的 `errno`，默认值 |
+| `SWOOLE_STRERROR_GAI` | `1` | `getaddrinfo()` |
+| `SWOOLE_STRERROR_DNS` | `2` | DNS 解析器的 `h_errno`，Windows 使用系统错误信息 |
+| `SWOOLE_STRERROR_SWOOLE` | `9` | [Swoole 错误码](/other/errno?id=swoole) |
 
 ```php
-var_dump(swoole_strerror(swoole_last_error(), 9));
+<?php
+echo swoole_strerror(SWOOLE_ERROR_INVALID_PARAMS, SWOOLE_STRERROR_SWOOLE), PHP_EOL;
+// Invalid params
 ```
 
 ## swoole_version()
-
-获取swoole扩展的版本号，如`1.6.10`
 
 ```php
 function swoole_version(): string
 ```
 
-使用示例：
+返回当前加载的扩展版本，与 `SWOOLE_VERSION` 相同。`6.3.3` 的主版本号 `SWOOLE_MAJOR_VERSION` 为 `6`，次版本号 `SWOOLE_MINOR_VERSION` 为 `3`，修订号 `SWOOLE_RELEASE_VERSION` 为 `3`，后缀 `SWOOLE_EXTRA_VERSION` 为空字符串。
+
+`SWOOLE_VERSION_ID` 适合比较数字版本。需要区分预发布版时，请使用 `version_compare()`。可选功能还取决于编译选项，可用 `defined()` 检查。
 
 ```php
-var_dump(SWOOLE_VERSION, swoole_version());
-// string(5) "6.3.3"
-// string(5) "6.3.3"
+<?php
+printf("%s (%d)\n", swoole_version(), SWOOLE_VERSION_ID); // 6.3.3 (60303)
+foreach (['SWOOLE_USE_HTTP2', 'SWOOLE_HAVE_COMPRESSION', 'SWOOLE_HAVE_ZLIB', 'SWOOLE_HAVE_BROTLI'] as $feature) {
+    printf("%s %s\n", $feature, defined($feature) ? 'yes' : 'no');
+}
 ```
 
 ## swoole_errno()
@@ -142,7 +143,7 @@ php -r "echo swoole_cpu_num();"
 function swoole_last_error(): int
 ```
 
-可使用`swoole_strerror(swoole_last_error(), 9)`将错误转换为错误信息, 完整错误信息列表看 [Swoole错误码列表](/other/errno?id=swoole)
+可使用`swoole_strerror(swoole_last_error(), SWOOLE_STRERROR_SWOOLE)`将错误转换为错误信息, 完整错误信息列表看 [Swoole错误码列表](/other/errno?id=swoole)
 
 ## swoole_mime_type_add()
 
@@ -169,6 +170,8 @@ function swoole_mime_type_delete(string $suffix): bool
 成功删除返回 `true`，后缀不存在时返回 `false`。
 
 ## swoole_mime_type_get()
+
+别名为 `swoole_get_mime_type()`。
 
 ```php
 function swoole_mime_type_get(string $filename): string
@@ -282,6 +285,8 @@ function swoole_async_set(array $settings): bool
 * `dns_cache_refresh_time` 设置 [dnsLookup()](/coroutine/system?id=dnslookup) 的缓存有效期，单位为秒，默认 `60`。`dns_lookup_random` 控制多地址解析时是否随机选取结果。
 * `wait_signal` 控制仅剩信号监听器时是否继续等待。`enable_signalfd` 和 `enable_kqueue` 取决于平台支持。
 * `enable_coroutine` 控制回调的协程支持，见 [enable_coroutine](/server/setting?id=enable_coroutine)。
+* `print_backtrace_on_error` 默认关闭。设为 `true` 后，部分事件循环错误会输出原生调用栈。编译时缺少 Boost.Stacktrace 和 `execinfo.h` 时，传入此项会抛出 `Swoole\Exception`。
+* `use_async_resolver` 在 `6.3.3` 中只保存布尔值，解析路径没有读取此项。自定义解析请用 [swoole_name_resolver_add()](/functions?id=swoole_name_resolver_add)。
 
 ## swoole_error_log_ex()
 
@@ -340,6 +345,116 @@ function swoole_name_resolver_lookup(string $name, Swoole\NameResolver\Context $
 ```
 
 按指定地址族查询服务名称，返回字符串。`$withPort` 为 `true` 时可包含端口。`$name` 不能为空或包含空字节，否则抛出 `ValueError`。每个并发查询使用独立的 `Context`，同时复用正在查询的对象会抛出 `Error`。
+
+`$family` 只接受 `AF_INET` 和 `AF_INET6`，其他值会抛出 `ValueError`。自定义解析器的 `lookup()` 返回值决定后续行为。
+
+| 返回值 | 行为 |
+| --- | --- |
+| `null` | 继续尝试其他解析器，最后可回退到系统解析 |
+| `''` | 结束查询，返回空字符串 |
+| `['host' => '127.0.0.1', 'port' => 8080]` | 默认返回 IP。启用 `$withPort` 时返回 `127.0.0.1:8080`，IPv6 的格式为 `::1@8080` |
+| `Swoole\NameResolver\Cluster` | 在查询上下文中选择节点 |
+
+地址族不匹配时返回空字符串。返回类型不受支持、IP 或端口无效时会抛出 `TypeError` 或 `ValueError`。解析器抛出的异常会传给调用方。
+
+### Swoole\NameResolver
+
+内置 Library 提供抽象基类 `Swoole\NameResolver`。构造函数需要注册中心 URL，默认前缀为 `swoole_service_`。基类接受 `http`、`https`，无效地址会抛出 `InvalidArgumentException`。
+
+| 方法 | 用途和默认值 |
+| --- | --- |
+| `withFilter($fn)` | 回调必须严格返回 `true` 才会查询该名称。匹配但没有节点时返回空字符串，未匹配时返回 `null` |
+| `withTimeout($seconds)` | 默认 `3.0` 秒，必须为有限正数 |
+| `withCache($ttl, $capacity = 1024, $negativeTtl = 0.1)` | 默认缓存命中结果 `1.0` 秒，空结果 `0.1` 秒。有效期必须为有限非负数，`0` 关闭对应缓存。容量至少为 `1` |
+| `clearCache($name = null)` | 清除指定名称的缓存，省略参数时清除全部缓存 |
+
+前三个方法返回当前对象，方便链式调用。超时和缓存参数无效时抛出 `InvalidArgumentException`。以下示例使用本地节点，不向注册中心发起网络请求。
+
+```php
+<?php
+use Swoole\NameResolver;
+use Swoole\NameResolver\Cluster;
+use Swoole\NameResolver\Context;
+
+$resolver = new class('http://127.0.0.1:8500') extends NameResolver {
+    public function join(string $name, string $ip, int $port, array $options = []): bool
+    {
+        return false;
+    }
+
+    public function leave(string $name, string $ip, int $port): bool
+    {
+        return false;
+    }
+
+    public function getCluster(string $name): ?Cluster
+    {
+        $cluster = new Cluster();
+        $cluster->add('127.0.0.1', 8080);
+        return $cluster;
+    }
+};
+
+$resolver->withFilter(fn(string $name) => $name === 'orders')
+    ->withTimeout(2.0)
+    ->withCache(1.0);
+swoole_name_resolver_add($resolver);
+try {
+    echo swoole_name_resolver_lookup('orders', new Context(AF_INET, true)), PHP_EOL;
+    // 127.0.0.1:8080
+} finally {
+    $resolver->clearCache('orders');
+    swoole_name_resolver_remove($resolver);
+}
+```
+
+### Swoole\NameResolver\Registration
+
+`$resolver->register($name, $ip, $port, $options = [], $interval = 5.0)` 在协程中注册服务并返回 `Registration`。心跳间隔单位为秒，必须为有限数且满足 `0 < $interval <= 86400`，否则抛出 `InvalidArgumentException`。在协程外启动托管注册会抛出 `LogicException`。
+
+默认的 `heartbeat()` 会再次调用 `join()`。通过 `isRunning()`、`getLastHeartbeat()` 和 `getLastError()` 检查状态。服务结束时在协程中调用 `stop()` 停止续约并注销节点。该对象不能克隆或序列化。
+
+## swoole_get_vm_status()
+
+!> 原生 Windows 不提供此函数。
+
+```php
+function swoole_get_vm_status(): array
+```
+
+返回当前 PHP 虚拟机中的对象数 `object_num` 和资源数 `resource_num`。在同一个长期运行的 Worker 内比较多次采样时，先确认请求处理已经结束。
+
+## swoole_get_objects()
+
+!> 原生 Windows 不提供此函数。
+
+```php
+function swoole_get_objects(): array|false
+```
+
+返回当前虚拟机中存活对象的列表。对象存储为空时可能返回 `false`。列表下标与对象句柄没有对应关系。列表会持有对象引用，检查后应及时释放。
+
+## swoole_get_object_by_handle()
+
+!> 原生 Windows 不提供此函数。
+
+```php
+function swoole_get_object_by_handle(int $handle): object|false
+```
+
+按 `spl_object_id()` 返回的句柄获取当前虚拟机中的对象。句柄无效时返回 `false`。对象销毁后，句柄可能被其他对象复用。
+
+```php
+<?php
+$item = new stdClass();
+$handle = spl_object_id($item);
+$objects = swoole_get_objects();
+var_dump(in_array($item, $objects, true)); // bool(true)
+var_dump(swoole_get_object_by_handle($handle) === $item); // bool(true)
+unset($objects, $item);
+var_dump(swoole_get_object_by_handle($handle)); // bool(false)
+print_r(swoole_get_vm_status());
+```
 
 ## swoole_tracer_prof_begin()
 

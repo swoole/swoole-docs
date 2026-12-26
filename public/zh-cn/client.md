@@ -432,6 +432,8 @@ if (!socket_set_option($socket, SOL_SOCKET, SO_REUSEADDR, 1)) {
 
 ### swoole_client_select
 
+别名为 `swoole_select()`。
+
 Swoole\Client的并行处理中用了select系统调用来做[IO事件循环](/learn?id=什么是eventloop)，不是epoll_wait，与[Event模块](/event)不同的是，此函数是用在同步IO环境中的(如果在Swoole的Worker进程中调用，会导致Swoole自己的 epoll [IO事件循环](/learn?id=什么是eventloop)没有机会执行)。
 
 函数原型：

@@ -679,35 +679,32 @@ $serv->start();
 
 ### heartbeat_check_interval
 
-?> **启用心跳检测**【默认值：`false`】
+自动心跳检测按秒检查连接最近一次**接收数据**的时间。服务器不会主动发送心跳包。两个心跳选项均未设置时，默认关闭。
 
-?> 此选项表示每隔多久轮循一次，单位为秒。如 `heartbeat_check_interval => 60`，表示每`60`秒，遍历所有连接，如果该连接在`120`秒内（`heartbeat_idle_time`未设置时默认为`interval`的两倍），没有向服务器发送任何数据，此连接将被强制关闭。若未配置，则不会启用心跳, 该配置默认关闭。
-
-  * **提示**
-    * `Server`并不会主动向客户端发送心跳包，而是被动等待客户端发送心跳。服务器端的`heartbeat_check`仅仅是检测连接上一次发送数据的时间，如果超过限制，将切断连接。
-    * 被心跳检测切断的连接依然会触发[onClose](/server/events?id=onclose)事件回调
-
-  * **注意**
-
-    !> `heartbeat_check`仅支持`TCP`连接
+`heartbeat_check_interval` 是检查间隔，单位为整数秒。仅设置正数间隔时，端口的 `heartbeat_idle_time` 默认为间隔的两倍。连接在达到空闲阈值后的检查中关闭，并触发 [onClose](/server/events?id=onclose)。
 
 ### heartbeat_idle_time
 
-?> **连接最大允许空闲的时间**
-
-?> 需要与`heartbeat_check_interval`配合使用
+每个监听端口允许连续未收到数据的秒数。只设置正数 `heartbeat_idle_time` 也会启用自动检查，检查间隔取空闲秒数的一半，向下取整，最小为 `1` 秒。如果指定的检查间隔更长，服务器会将其缩短。多个端口共享检查间隔。
 
 ```php
-array(
-    'heartbeat_idle_time'      => 600, // 表示一个连接如果600秒内未向服务器发送任何数据，此连接将被强制关闭
-    'heartbeat_check_interval' => 60,  // 表示每60秒遍历一次
-);
+$server->set([
+    'heartbeat_idle_time' => 600,
+    'heartbeat_check_interval' => 60,
+]);
 ```
 
-  * **提示**
+上例中每 `60` 秒检查一次，连续 `600` 秒未收到客户端数据的连接会被关闭。服务器持续向客户端推送消息也不会重置这个计时。
 
-    * 启用`heartbeat_idle_time`后，服务器并不会主动向客户端发送数据包
-    * 如果只设置了`heartbeat_idle_time`未设置`heartbeat_check_interval`底层将不会创建心跳检测线程，`PHP`代码中可以调用`heartbeat`方法手动处理超时的连接
+### max_idle_time
+
+按监听端口设置连接的双向空闲超时。收到数据或成功发送数据都会延长连接的存活时间。适用于客户端只接收推送、不定期上报心跳的场景。若同时配置了心跳检测，仍需满足上述接收数据的要求。
+
+默认不启用。单位为秒，支持小数。显式设置小于 `0.001` 的值（包括 `0`）会按 `0.001` 秒处理。要保持关闭，请省略此项。
+
+```php
+$server->set(['max_idle_time' => 30.5]);
+```
 
 ### open_eof_check
 
@@ -1345,34 +1342,15 @@ $server->set([
 
 ### socket_buffer_size
 
-?> **配置客户端连接的缓存区长度。**【默认值：`2M`】
-
-?> 不同于 `buffer_output_size`，`buffer_output_size` 是 worker 进程`单次`send 的大小限制，`socket_buffer_size`是用于设置`Worker`和`Master`进程间通讯 buffer 总的大小，参考[SWOOLE_PROCESS](/learn?id=swoole_process)模式。
+控制每个连接允许积压的待发送数据量，单位为字节。端口创建时继承全局 Socket 缓冲区大小，默认 `8 MiB`（`8388608` 字节）。[buffer_output_size](/server/setting?id=buffer_output_size) 则限制 Worker 单次发送的数据量。
 
 ```php
-$server->set([
-    'socket_buffer_size' => 128 * 1024 *1024, //必须为数字，单位为字节，如128 * 1024 *1024表示每个TCP客户端连接最大允许有128M待发送的数据
-]);
+$server->set(['socket_buffer_size' => 16 * 1024 * 1024]);
 ```
 
-- **数据发送缓存区**
+客户端读取太慢时，尚未发出的数据会占用服务器内存。缓冲区满时，该连接上的 `send()` 可能失败。请检查返回值，并结合 [onBufferFull](/server/events?id=onbufferfull) 和 [onBufferEmpty](/server/events?id=onbufferempty) 暂停和恢复发送。调大上限时要考虑同时积压数据的连接数。
 
-    - Master 进程向客户端发送大量数据时，并不能立即发出。这时发送的数据会存放在服务器端的内存缓存区内。此参数可以调整内存缓存区的大小。
-    
-    - 如果发送数据过多，数据占满缓存区后`Server`会报如下错误信息：
-    
-    ```bash
-    swFactoryProcess_finish: send failed, session#1 output buffer has been overflowed.
-    ```
-    
-    ?>发送缓冲区塞满导致`send`失败，只会影响当前的客户端，其他客户端不受影响
-    服务器有大量`TCP`连接时，最差的情况下将会占用`serv->max_connection * socket_buffer_size`字节的内存
-    
-    - 尤其是外往通信的服务器程序，网络通信较慢，如果持续连续发送数据，缓冲区很快就会塞满。发送的数据会全部堆积在`Server`的内存里。因此此类应用应当从设计上考虑到网络的传输能力，先将消息存入磁盘，等客户端通知服务器已接受完毕后，再发送新的数据。
-    
-    - 如视频直播服务，`A`用户带宽是 `100M`，`1`秒内发送`10M`的数据是完全可以的。`B`用户带宽只有`1M`，如果`1`秒内发送`10M`的数据，`B`用户可能需要`100`秒才能接收完毕。这时数据会全部堆积在服务器内存中。
-    
-    - 可以根据数据内容的类型，进行不同的处理。如果是可丢弃的内容，如视频直播等业务，网络差的情况下丢弃一些数据帧完全可以接受。如果内容是不可丢失的，如微信消息，可以先存储到服务器的磁盘中，按照`100`条消息为一组。当用户接受完这一组消息后，再从磁盘中取出下一组消息发送到客户端。
+!> `kernel_socket_recv_buffer_size` 和 `kernel_socket_send_buffer_size` 是源码测试专用的内核缓冲区选项，请勿用于应用配置。
 
 ### enable_unsafe_event
 
@@ -1506,14 +1484,7 @@ $server->set([
     
 ### enable_coroutine
 
-?> **是否启用异步风格服务器的协程支持**
-
-?> `enable_coroutine` 关闭时在[事件回调函数](/server/events)中不再自动创建协程，如果不需要用协程关闭这个会提高一些性能。参考[什么是Swoole协程](/coroutine)。
-
-  * **配置方法**
-    
-    * 在`php.ini`配置 `swoole.enable_coroutine = 'Off'` (可见 [ini配置文档](/other/config.md) )
-    * `$server->set(['enable_coroutine' => false]);`优先级高于ini
+异步风格的服务器默认自动为支持的回调创建协程。可以在 `start()` 前通过 `$server->set(['enable_coroutine' => false])` 关闭。未指定时沿用全局设置，初始值为 `true`。如需修改全局设置，请在创建事件循环前调用 [swoole_async_set()](/functions?id=swoole_async_set)。
 
   * **`enable_coroutine`选项影响范围**
 

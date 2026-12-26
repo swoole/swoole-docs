@@ -63,7 +63,7 @@ Swoole\Server\Port->connections
 Swoole\Server\Port->set(array $settings): bool
 ```
 
-`v6.3.1` 起，服务器启动后调用会抛出异常，原配置保持不变。线程模式的 Worker 是例外，可以注册本线程的 `package_length_func`。该分支返回 `false`，不会修改共享的端口配置。
+`v6.3.1` 起，服务器启动后调用会抛出 `Swoole\Exception`（`SWOOLE_ERROR_INVALID_PARAMS`），原配置保持不变。线程模式的 Worker 是例外，可以注册本线程的 `package_length_func`。该分支返回 `false`，不会修改共享的端口配置。
 
 ### on() 
 

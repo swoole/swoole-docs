@@ -11,6 +11,37 @@ otherwise, if a third party's `$fd` is synchronous IO, it will cause Swoole's Ev
 3. Delayed execution functions set by `Event::defer`
 4. Periodic callback functions set by `Event::cycle"
 ## Methods
+
+These global functions take the same arguments and return the same values as their static methods.
+
+| Static method | Global function |
+| --- | --- |
+| `Swoole\Event::add()` | `swoole_event_add()` |
+| `Swoole\Event::set()` | `swoole_event_set()` |
+| `Swoole\Event::isset()` | `swoole_event_isset()` |
+| `Swoole\Event::write()` | `swoole_event_write()` |
+| `Swoole\Event::del()` | `swoole_event_del()` |
+| `Swoole\Event::exit()` | `swoole_event_exit()` |
+| `Swoole\Event::defer()` | `swoole_event_defer()` |
+| `Swoole\Event::cycle()` | `swoole_event_cycle()` |
+| `Swoole\Event::wait()` | `swoole_event_wait()` |
+| `Swoole\Event::dispatch()` | `swoole_event_dispatch()` |
+
+Even with `php -d swoole.use_shortname=Off`, you can use the full function names to start a coroutine and register a cleanup callback.
+
+```php
+<?php
+swoole_event_defer(function () {
+    swoole_coroutine_create(function () {
+        swoole_coroutine_defer(function () {
+            echo "finished\n";
+        });
+        echo "hello\n";
+    });
+});
+swoole_event_wait();
+```
+
 ### add()
 
 Add a `socket` to the underlying `reactor` event listener. This function can be used in `Server` or `Client` mode.

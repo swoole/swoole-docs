@@ -1,15 +1,265 @@
 # 错误码
 
-可使用`swoole_last_error()`获取当前的错误码；
+使用 `swoole_last_error()` 获取最近的错误码。
 
-可使用`swoole_strerror(int $errno, 9);`将`Swoole`底层错误码转换成文字错误信息；
+将 Swoole 错误码传给 [swoole_strerror()](/functions?id=swoole_strerror) 时，使用 `SWOOLE_STRERROR_SWOOLE`。
 
 ```php
-echo swoole_strerror(swoole_last_error(), 9) . PHP_EOL;
-echo swoole_strerror(SWOOLE_ERROR_MALLOC_FAIL, 9) . PHP_EOL;
+echo swoole_strerror(swoole_last_error(), SWOOLE_STRERROR_SWOOLE) . PHP_EOL;
+echo swoole_strerror(SWOOLE_ERROR_MALLOC_FAIL, SWOOLE_STRERROR_SWOOLE) . PHP_EOL;
 ```
 
-## Linux错误码列表 :id=linux
+## Swoole 错误码 :id=swoole
+
+按错误码范围或模块查找。表中的错误信息来自 `6.3.3` 的 `swoole_strerror()`。系统调用错误请查阅 [Linux 错误码](/other/errno?id=linux)。
+
+| 错误码范围 | 模块 |
+| --- | --- |
+| `501–601` | [通用错误与运行时](/other/errno?id=error-general) |
+| `700–703` | [文件与目录](/other/errno?id=error-files) |
+| `710–724` | [DNS、地址与信号](/other/errno?id=error-dns) |
+| `800–803` | [事件循环](/other/errno?id=error-event) |
+| `1001–1010` | [连接会话与发送缓冲区](/other/errno?id=error-session) |
+| `1011–1020` | [TLS 握手与证书](/other/errno?id=error-tls) |
+| `1201–1204` | [数据包与协议解析](/other/errno?id=error-packet) |
+| `2001–2003` | [任务投递与超时](/other/errno?id=error-tasks) |
+| `3001–3008` | [HTTP/2](/other/errno?id=error-http2) |
+| `4001–6003` | [异步 I/O、客户端与 Socket](/other/errno?id=error-io) |
+| `7001–7006` | [SOCKS5 代理](/other/errno?id=error-socks5) |
+| `7101–7107` | [HTTP 与 HTTP 代理](/other/errno?id=error-http) |
+| `8501–8507` | [WebSocket](/other/errno?id=error-websocket) |
+| `9001–9008` | [服务器启动与资源限制](/other/errno?id=error-server) |
+| `9009–9103` | [服务器操作与 Worker](/other/errno?id=error-worker) |
+| `10001–10006` | [协程状态与同步](/other/errno?id=error-coroutine) |
+| `10007–10014` | [协程调度与上下文](/other/errno?id=error-context) |
+| `10015–10019` | [协程取消、超时与关闭](/other/errno?id=error-cancel) |
+
+### 通用错误与运行时 :id=error-general
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_MALLOC_FAIL` | 501 | `Malloc fail` |
+| `SWOOLE_ERROR_SYSTEM_CALL_FAIL` | 502 | `System call fail` |
+| `SWOOLE_ERROR_PHP_FATAL_ERROR` | 503 | `PHP fatal error` |
+| `SWOOLE_ERROR_NAME_TOO_LONG` | 504 | `Name too long` |
+| `SWOOLE_ERROR_INVALID_PARAMS` | 505 | `Invalid params` |
+| `SWOOLE_ERROR_QUEUE_FULL` | 506 | `Queue full` |
+| `SWOOLE_ERROR_OPERATION_NOT_SUPPORT` | 507 | `Operation not support` |
+| `SWOOLE_ERROR_PROTOCOL_ERROR` | 508 | `Protocol error` |
+| `SWOOLE_ERROR_WRONG_OPERATION` | 509 | `Wrong operation` |
+| `SWOOLE_ERROR_PHP_RUNTIME_NOTICE` | 510 | `PHP runtime notice` |
+| `SWOOLE_ERROR_FOR_TEST` | 511 | `For test` |
+| `SWOOLE_ERROR_NO_PAYLOAD` | 550 | `No payload` |
+| `SWOOLE_ERROR_UNDEFINED_BEHAVIOR` | 600 | `Undefined behavior` |
+| `SWOOLE_ERROR_NOT_THREAD_SAFETY` | 601 | `Not thread safety` |
+
+### 文件与目录 :id=error-files
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_FILE_NOT_EXIST` | 700 | `File not exist` |
+| `SWOOLE_ERROR_FILE_TOO_LARGE` | 701 | `File too large` |
+| `SWOOLE_ERROR_FILE_EMPTY` | 702 | `File empty` |
+| `SWOOLE_ERROR_DIR_NOT_EXIST` | 703 | `Dir not exist` |
+
+### DNS、地址与信号 :id=error-dns
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_DNSLOOKUP_DUPLICATE_REQUEST` | 710 | `DNS Lookup duplicate request` |
+| `SWOOLE_ERROR_DNSLOOKUP_RESOLVE_FAILED` | 711 | `DNS Lookup resolve failed` |
+| `SWOOLE_ERROR_DNSLOOKUP_RESOLVE_TIMEOUT` | 712 | `DNS Lookup resolve timeout` |
+| `SWOOLE_ERROR_DNSLOOKUP_UNSUPPORTED` | 713 | `DNS Lookup unsupported` |
+| `SWOOLE_ERROR_DNSLOOKUP_NO_SERVER` | 714 | `DNS Lookup no server` |
+| `SWOOLE_ERROR_BAD_IPV6_ADDRESS` | 720 | `Bad ipv6 address` |
+| `SWOOLE_ERROR_UNREGISTERED_SIGNAL` | 721 | `Unregistered signal` |
+| `SWOOLE_ERROR_BAD_HOST_ADDR` | 722 | `Bad host addr` |
+| `SWOOLE_ERROR_BAD_PORT` | 723 | `Bad port` |
+| `SWOOLE_ERROR_BAD_SOCKET_TYPE` | 724 | `Bad socket type` |
+
+### 事件循环 :id=error-event
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_EVENT_REMOVE_FAILED` | 800 | `Event remove failed` |
+| `SWOOLE_ERROR_EVENT_ADD_FAILED` | 801 | `Event add failed` |
+| `SWOOLE_ERROR_EVENT_UPDATE_FAILED` | 802 | `Event update failed` |
+| `SWOOLE_ERROR_EVENT_UNKNOWN_DATA` | 803 | `Event unknown data` |
+
+### 连接会话与发送缓冲区 :id=error-session
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_SESSION_CLOSED_BY_SERVER` | 1001 | `Session closed by server` |
+| `SWOOLE_ERROR_SESSION_CLOSED_BY_CLIENT` | 1002 | `Session closed by client` |
+| `SWOOLE_ERROR_SESSION_CLOSING` | 1003 | `Session closing` |
+| `SWOOLE_ERROR_SESSION_CLOSED` | 1004 | `Session closed` |
+| `SWOOLE_ERROR_SESSION_NOT_EXIST` | 1005 | `Session not exist` |
+| `SWOOLE_ERROR_SESSION_INVALID_ID` | 1006 | `Session invalid id` |
+| `SWOOLE_ERROR_SESSION_DISCARD_TIMEOUT_DATA` | 1007 | `Session discard timeout data` |
+| `SWOOLE_ERROR_SESSION_DISCARD_DATA` | 1008 | `Session discard data` |
+| `SWOOLE_ERROR_OUTPUT_BUFFER_OVERFLOW` | 1009 | `Output buffer overflow` |
+| `SWOOLE_ERROR_OUTPUT_SEND_YIELD` | 1010 | `Output send yield` |
+
+### TLS 握手与证书 :id=error-tls
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_SSL_NOT_READY` | 1011 | `SSL not ready` |
+| `SWOOLE_ERROR_SSL_CANNOT_USE_SENFILE` | 1012 | `SSL cannot use senfile` |
+| `SWOOLE_ERROR_SSL_EMPTY_PEER_CERTIFICATE` | 1013 | `SSL empty peer certificate` |
+| `SWOOLE_ERROR_SSL_VERIFY_FAILED` | 1014 | `SSL verify failed` |
+| `SWOOLE_ERROR_SSL_BAD_CLIENT` | 1015 | `SSL bad client` |
+| `SWOOLE_ERROR_SSL_BAD_PROTOCOL` | 1016 | `SSL bad protocol` |
+| `SWOOLE_ERROR_SSL_RESET` | 1017 | `SSL reset` |
+| `SWOOLE_ERROR_SSL_HANDSHAKE_FAILED` | 1018 | `SSL handshake failed` |
+| `SWOOLE_ERROR_SSL_CREATE_CONTEXT_FAILED` | 1019 | `SSL create context failed` |
+| `SWOOLE_ERROR_SSL_CREATE_SESSION_FAILED` | 1020 | `SSL create session failed` |
+
+### 数据包与协议解析 :id=error-packet
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_PACKAGE_LENGTH_TOO_LARGE` | 1201 | `Package length too large` |
+| `SWOOLE_ERROR_PACKAGE_LENGTH_NOT_FOUND` | 1202 | `Package length not found` |
+| `SWOOLE_ERROR_DATA_LENGTH_TOO_LARGE` | 1203 | `Data length too large` |
+| `SWOOLE_ERROR_PACKAGE_MALFORMED_DATA` | 1204 | `Package malformed data` |
+
+### 任务投递与超时 :id=error-tasks
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_TASK_PACKAGE_TOO_BIG` | 2001 | `Task package too big` |
+| `SWOOLE_ERROR_TASK_DISPATCH_FAIL` | 2002 | `Task dispatch fail` |
+| `SWOOLE_ERROR_TASK_TIMEOUT` | 2003 | `Task timeout` |
+
+### HTTP/2 :id=error-http2
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_HTTP2_STREAM_ID_TOO_BIG` | 3001 | `Http2 stream id too big` |
+| `SWOOLE_ERROR_HTTP2_STREAM_NO_HEADER` | 3002 | `Http2 stream no header` |
+| `SWOOLE_ERROR_HTTP2_STREAM_NOT_FOUND` | 3003 | `Http2 stream not found` |
+| `SWOOLE_ERROR_HTTP2_STREAM_IGNORE` | 3004 | `Http2 stream ignore` |
+| `SWOOLE_ERROR_HTTP2_SEND_CONTROL_FRAME_FAILED` | 3005 | `Http2 send control frame failed` |
+| `SWOOLE_ERROR_HTTP2_INTERNAL_ERROR` | 3006 | `Http2 internal error` |
+| `SWOOLE_ERROR_HTTP2_TOO_MANY_STREAMS` | 3008 | `Unknown error 3008` |
+
+`6.3.3` 已注册 `SWOOLE_ERROR_HTTP2_TOO_MANY_STREAMS`，但对应的消息为 `Unknown error 3008`。请按错误码判断。
+
+### 异步 I/O、客户端与 Socket :id=error-io
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_AIO_BAD_REQUEST` | 4001 | `Aio bad request` |
+| `SWOOLE_ERROR_AIO_CANCELED` | 4002 | `Aio canceled` |
+| `SWOOLE_ERROR_AIO_TIMEOUT` | 4003 | `Aio timeout` |
+| `SWOOLE_ERROR_CLIENT_NO_CONNECTION` | 5001 | `Client no connection` |
+| `SWOOLE_ERROR_SOCKET_CLOSED` | 6001 | `Socket closed` |
+| `SWOOLE_ERROR_SOCKET_POLL_TIMEOUT` | 6002 | `Socket poll timeout` |
+| `SWOOLE_ERROR_SOCKET_NOT_EXISTS` | 6003 | `Socket not exists` |
+
+### SOCKS5 代理 :id=error-socks5
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_SOCKS5_UNSUPPORT_VERSION` | 7001 | `Socks5 unsupport version` |
+| `SWOOLE_ERROR_SOCKS5_UNSUPPORT_METHOD` | 7002 | `Socks5 unsupport method` |
+| `SWOOLE_ERROR_SOCKS5_AUTH_FAILED` | 7003 | `Socks5 auth failed` |
+| `SWOOLE_ERROR_SOCKS5_SERVER_ERROR` | 7004 | `Socks5 server error` |
+| `SWOOLE_ERROR_SOCKS5_HANDSHAKE_FAILED` | 7005 | `Socks5 handshake failed` |
+| `SWOOLE_ERROR_SOCKS5_CONNECT_FAILED` | 7006 | `Socks5 connect failed` |
+
+### HTTP 与 HTTP 代理 :id=error-http
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_HTTP_PROXY_HANDSHAKE_ERROR` | 7101 | `Http proxy handshake error` |
+| `SWOOLE_ERROR_HTTP_INVALID_PROTOCOL` | 7102 | `Http invalid protocol` |
+| `SWOOLE_ERROR_HTTP_PROXY_HANDSHAKE_FAILED` | 7103 | `Http proxy handshake failed` |
+| `SWOOLE_ERROR_HTTP_PROXY_BAD_RESPONSE` | 7104 | `Http proxy bad response` |
+| `SWOOLE_ERROR_HTTP_CONFLICT_HEADER` | 7105 | `Http conflict header` |
+| `SWOOLE_ERROR_HTTP_CONTEXT_UNAVAILABLE` | 7106 | `Http context unavailable` |
+| `SWOOLE_ERROR_HTTP_COOKIE_UNAVAILABLE` | 7107 | `Http cookie unavailable` |
+
+### WebSocket :id=error-websocket
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_WEBSOCKET_BAD_CLIENT` | 8501 | `Websocket bad client` |
+| `SWOOLE_ERROR_WEBSOCKET_BAD_OPCODE` | 8502 | `Websocket bad opcode` |
+| `SWOOLE_ERROR_WEBSOCKET_UNCONNECTED` | 8503 | `Websocket unconnected` |
+| `SWOOLE_ERROR_WEBSOCKET_HANDSHAKE_FAILED` | 8504 | `Websocket handshake failed` |
+| `SWOOLE_ERROR_WEBSOCKET_PACK_FAILED` | 8505 | `Websocket pack failed` |
+| `SWOOLE_ERROR_WEBSOCKET_UNPACK_FAILED` | 8506 | `Websocket unpack failed` |
+| `SWOOLE_ERROR_WEBSOCKET_INCOMPLETE_PACKET` | 8507 | `Websocket incomplete packet` |
+
+### 服务器启动与资源限制 :id=error-server
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_SERVER_MUST_CREATED_BEFORE_CLIENT` | 9001 | `Server must created before client` |
+| `SWOOLE_ERROR_SERVER_TOO_MANY_SOCKET` | 9002 | `Server too many socket` |
+| `SWOOLE_ERROR_SERVER_WORKER_TERMINATED` | 9003 | `Server worker terminated` |
+| `SWOOLE_ERROR_SERVER_INVALID_LISTEN_PORT` | 9004 | `Server invalid listen port` |
+| `SWOOLE_ERROR_SERVER_TOO_MANY_LISTEN_PORT` | 9005 | `Server too many listen port` |
+| `SWOOLE_ERROR_SERVER_PIPE_BUFFER_FULL` | 9006 | `Server pipe buffer full` |
+| `SWOOLE_ERROR_SERVER_NO_IDLE_WORKER` | 9007 | `Server no idle worker` |
+| `SWOOLE_ERROR_SERVER_ONLY_START_ONE` | 9008 | `Server only start one` |
+
+### 服务器操作与 Worker :id=error-worker
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_SERVER_SEND_IN_MASTER` | 9009 | `Server send in master` |
+| `SWOOLE_ERROR_SERVER_INVALID_REQUEST` | 9010 | `Server invalid request` |
+| `SWOOLE_ERROR_SERVER_CONNECT_FAIL` | 9011 | `Server connect fail` |
+| `SWOOLE_ERROR_SERVER_INVALID_COMMAND` | 9012 | `Server invalid command` |
+| `SWOOLE_ERROR_SERVER_IS_NOT_REGULAR_FILE` | 9013 | `Server is not regular file` |
+| `SWOOLE_ERROR_SERVER_SEND_TO_WOKER_TIMEOUT` | 9014 | `Server send to woker timeout` |
+| `SWOOLE_ERROR_SERVER_INVALID_CALLBACK` | 9015 | `Server invalid callback` |
+| `SWOOLE_ERROR_SERVER_UNRELATED_THREAD` | 9016 | `Server unrelated thread` |
+| `SWOOLE_ERROR_SERVER_WORKER_EXIT_TIMEOUT` | 9101 | `Server worker exit timeout` |
+| `SWOOLE_ERROR_SERVER_WORKER_ABNORMAL_PIPE_DATA` | 9102 | `Server worker abnormal pipe data` |
+| `SWOOLE_ERROR_SERVER_WORKER_UNPROCESSED_DATA` | 9103 | `Server worker unprocessed data` |
+
+### 协程状态与同步 :id=error-coroutine
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_CO_OUT_OF_COROUTINE` | 10001 | `Coroutine out of coroutine` |
+| `SWOOLE_ERROR_CO_HAS_BEEN_BOUND` | 10002 | `Coroutine has been bound` |
+| `SWOOLE_ERROR_CO_HAS_BEEN_DISCARDED` | 10003 | `Coroutine has been discarded` |
+| `SWOOLE_ERROR_CO_MUTEX_DOUBLE_UNLOCK` | 10004 | `Coroutine mutex double unlock` |
+| `SWOOLE_ERROR_CO_BLOCK_OBJECT_LOCKED` | 10005 | `Coroutine block object locked` |
+| `SWOOLE_ERROR_CO_BLOCK_OBJECT_WAITING` | 10006 | `Coroutine block object waiting` |
+
+### 协程调度与上下文 :id=error-context
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_CO_YIELD_FAILED` | 10007 | `Coroutine yield failed` |
+| `SWOOLE_ERROR_CO_GETCONTEXT_FAILED` | 10008 | `Coroutine getcontext failed` |
+| `SWOOLE_ERROR_CO_SWAPCONTEXT_FAILED` | 10009 | `Coroutine swapcontext failed` |
+| `SWOOLE_ERROR_CO_MAKECONTEXT_FAILED` | 10010 | `Coroutine makecontext failed` |
+| `SWOOLE_ERROR_CO_IOCPINIT_FAILED` | 10011 | `Coroutine iocpinit failed` |
+| `SWOOLE_ERROR_CO_PROTECT_STACK_FAILED` | 10012 | `Coroutine protect stack failed` |
+| `SWOOLE_ERROR_CO_STD_THREAD_LINK_ERROR` | 10013 | `Coroutine std thread link error` |
+| `SWOOLE_ERROR_CO_DISABLED_MULTI_THREAD` | 10014 | `Coroutine disabled multi thread` |
+
+### 协程取消、超时与关闭 :id=error-cancel
+
+| 常量 | 值 | 错误信息 |
+| --- | --- | --- |
+| `SWOOLE_ERROR_CO_CANNOT_CANCEL` | 10015 | `Coroutine cannot cancel` |
+| `SWOOLE_ERROR_CO_NOT_EXISTS` | 10016 | `Coroutine not exists` |
+| `SWOOLE_ERROR_CO_CANCELED` | 10017 | `Coroutine canceled` |
+| `SWOOLE_ERROR_CO_TIMEDOUT` | 10018 | `Coroutine timedout` |
+| `SWOOLE_ERROR_CO_SOCKET_CLOSE_WAIT` | 10019 | `Coroutine socket close wait` |
+
+## Linux 错误码 :id=linux
+
+系统错误编号随平台和架构而变。下表以 Linux x86-64 为例。
 
 | C Name          | Value | Description                                  | 含义                           |
 | --------------- | ----- | -------------------------------------------- | ------------------------------ |
@@ -147,143 +397,3 @@ echo swoole_strerror(SWOOLE_ERROR_MALLOC_FAIL, 9) . PHP_EOL;
 | ENOTRECOVERABLE | 131   | State not recoverable                        | 状态不可恢复                   |
 | ERFKILL         | 132   | Operation not possible due to RF-kill        | 由于 RF-kill 而无法操作        |
 | EHWPOISON       | 133   | Memory page has hardware error               | 分页硬件错误                   |
-
-## Swoole错误码列表 :id=swoole
-
-| Constants Name                                 | Value | Description                       |
-| ---------------------------------------------- | ----- | --------------------------------- |
-| SWOOLE_ERROR_MALLOC_FAIL                       | 501   | Malloc fail                       |
-| SWOOLE_ERROR_SYSTEM_CALL_FAIL                  | 502   | System call fail                  |
-| SWOOLE_ERROR_PHP_FATAL_ERROR                   | 503   | PHP fatal error                   |
-| SWOOLE_ERROR_NAME_TOO_LONG                     | 504   | Name too long                     |
-| SWOOLE_ERROR_INVALID_PARAMS                    | 505   | Invalid params                    |
-| SWOOLE_ERROR_QUEUE_FULL                        | 506   | Queue full                        |
-| SWOOLE_ERROR_OPERATION_NOT_SUPPORT             | 507   | Operation not support             |
-| SWOOLE_ERROR_PROTOCOL_ERROR                    | 508   | Protocol error                    |
-| SWOOLE_ERROR_WRONG_OPERATION                   | 509   | Wrong operation                   |
-| SWOOLE_ERROR_PHP_RUNTIME_NOTICE                | 510   | PHP runtime notice                |
-| SWOOLE_ERROR_FOR_TEST                          | 511   | For test                          |
-| SWOOLE_ERROR_NO_PAYLOAD                        | 550   | No payload                        |
-| -                                              |       |                                   |
-| SWOOLE_ERROR_UNDEFINED_BEHAVIOR                | 600   | Undefined behavior                |
-| SWOOLE_ERROR_NOT_THREAD_SAFETY                 | 601   | Not thread safety                 |
-| -                                              |       |                                   |
-| SWOOLE_ERROR_FILE_NOT_EXIST                    | 700   | File not exist                    |
-| SWOOLE_ERROR_FILE_TOO_LARGE                    | 701   | File too large                    |
-| SWOOLE_ERROR_FILE_EMPTY                        | 702   | File empty                        |
-| SWOOLE_ERROR_DNSLOOKUP_DUPLICATE_REQUEST       | 710   | DNS Lookup duplicate request      |
-| SWOOLE_ERROR_DNSLOOKUP_RESOLVE_FAILED          | 711   | DNS Lookup resolve failed         |
-| SWOOLE_ERROR_DNSLOOKUP_RESOLVE_TIMEOUT         | 712   | DNS Lookup resolve timeout        |
-| SWOOLE_ERROR_DNSLOOKUP_UNSUPPORTED             | 713   | DNS Lookup unsupported            |
-| SWOOLE_ERROR_DNSLOOKUP_NO_SERVER               | 714   | DNS Lookup no server              |
-| SWOOLE_ERROR_BAD_IPV6_ADDRESS                  | 720   | Bad ipv6 address                  |
-| SWOOLE_ERROR_UNREGISTERED_SIGNAL               | 721   | Unregistered signal               |
-| SWOOLE_ERROR_BAD_HOST_ADDR                     | 722   | Bad host addr                     |
-| -                                              |       |                                   |
-| SWOOLE_ERROR_EVENT_SOCKET_REMOVED              | 800   | Event socket removed              |
-| -                                              |       |                                   |
-| SWOOLE_ERROR_SESSION_CLOSED_BY_SERVER          | 1001  | Session closed by server          |
-| SWOOLE_ERROR_SESSION_CLOSED_BY_CLIENT          | 1002  | Session closed by client          |
-| SWOOLE_ERROR_SESSION_CLOSING                   | 1003  | Session closing                   |
-| SWOOLE_ERROR_SESSION_CLOSED                    | 1004  | Session closed                    |
-| SWOOLE_ERROR_SESSION_NOT_EXIST                 | 1005  | Session not exist                 |
-| SWOOLE_ERROR_SESSION_INVALID_ID                | 1006  | Session invalid id                |
-| SWOOLE_ERROR_SESSION_DISCARD_TIMEOUT_DATA      | 1007  | Session discard timeout data      |
-| SWOOLE_ERROR_SESSION_DISCARD_DATA              | 1008  | Session discard data              |
-| SWOOLE_ERROR_OUTPUT_BUFFER_OVERFLOW            | 1009  | Output buffer overflow            |
-| SWOOLE_ERROR_OUTPUT_SEND_YIELD                 | 1010  | Output send yield                 |
-| SWOOLE_ERROR_SSL_NOT_READY                     | 1011  | SSL not ready                     |
-| SWOOLE_ERROR_SSL_CANNOT_USE_SENFILE            | 1012  | SSL cannot use senfile            |
-| SWOOLE_ERROR_SSL_EMPTY_PEER_CERTIFICATE        | 1013  | SSL empty peer certificate        |
-| SWOOLE_ERROR_SSL_VERIFY_FAILED                 | 1014  | SSL verify failed                 |
-| SWOOLE_ERROR_SSL_BAD_CLIENT                    | 1015  | SSL bad client                    |
-| SWOOLE_ERROR_SSL_BAD_PROTOCOL                  | 1016  | SSL bad protocol                  |
-| SWOOLE_ERROR_SSL_RESET                         | 1017  | SSL reset                         |
-| SWOOLE_ERROR_SSL_HANDSHAKE_FAILED              | 1018  | SSL handshake failed              |
-| -                                              |       |                                   |
-| SWOOLE_ERROR_PACKAGE_LENGTH_TOO_LARGE          | 1201  | Package length too large          |
-| SWOOLE_ERROR_PACKAGE_LENGTH_NOT_FOUND          | 1202  | Package length not found          |
-| SWOOLE_ERROR_DATA_LENGTH_TOO_LARGE             | 1203  | Data length too large             |
-| SWOOLE_ERROR_PACKAGE_MALFORMED_DATA            | 1204  | Package malformed data            |
-| -                                              |       |                                   |
-| SWOOLE_ERROR_TASK_PACKAGE_TOO_BIG              | 2001  | Task package too big              |
-| SWOOLE_ERROR_TASK_DISPATCH_FAIL                | 2002  | Task dispatch fail                |
-| SWOOLE_ERROR_TASK_TIMEOUT                      | 2003  | Task timeout                      |
-| -                                              |       |                                   |
-| SWOOLE_ERROR_HTTP2_STREAM_ID_TOO_BIG           | 3001  | Http2 stream id too big           |
-| SWOOLE_ERROR_HTTP2_STREAM_NO_HEADER            | 3002  | Http2 stream no header            |
-| SWOOLE_ERROR_HTTP2_STREAM_NOT_FOUND            | 3003  | Http2 stream not found            |
-| SWOOLE_ERROR_HTTP2_STREAM_IGNORE               | 3004  | Http2 stream ignore               |
-| SWOOLE_ERROR_HTTP2_SEND_CONTROL_FRAME_FAILED   | 3005  | Http2 send control frame failed   |
-| -                                              |       |                                   |
-| SWOOLE_ERROR_AIO_BAD_REQUEST                   | 4001  | Aio bad request                   |
-| SWOOLE_ERROR_AIO_CANCELED                      | 4002  | Aio canceled                      |
-| SWOOLE_ERROR_AIO_TIMEOUT                       | 4003  | Aio timeout                       |
-| -                                              |       |                                   |
-| SWOOLE_ERROR_CLIENT_NO_CONNECTION              | 5001  | Client no connection              |
-| -                                              |       |                                   |
-| SWOOLE_ERROR_SOCKET_CLOSED                     | 6001  | Socket closed                     |
-| SWOOLE_ERROR_SOCKET_POLL_TIMEOUT               | 6002  | Socket poll timeout               |
-| -                                              |       |                                   |
-| SWOOLE_ERROR_SOCKS5_UNSUPPORT_VERSION          | 7001  | Socks5 unsupport version          |
-| SWOOLE_ERROR_SOCKS5_UNSUPPORT_METHOD           | 7002  | Socks5 unsupport method           |
-| SWOOLE_ERROR_SOCKS5_AUTH_FAILED                | 7003  | Socks5 auth failed                |
-| SWOOLE_ERROR_SOCKS5_SERVER_ERROR               | 7004  | Socks5 server error               |
-| SWOOLE_ERROR_SOCKS5_HANDSHAKE_FAILED           | 7005  | Socks5 handshake failed           |
-| -                                              |       |                                   |
-| SWOOLE_ERROR_HTTP_PROXY_HANDSHAKE_ERROR        | 7101  | Http proxy handshake error        |
-| SWOOLE_ERROR_HTTP_INVALID_PROTOCOL             | 7102  | Http invalid protocol             |
-| SWOOLE_ERROR_HTTP_PROXY_HANDSHAKE_FAILED       | 7103  | Http proxy handshake failed       |
-| SWOOLE_ERROR_HTTP_PROXY_BAD_RESPONSE           | 7104  | Http proxy bad response           |
-| SWOOLE_ERROR_HTTP_CONFLICT_HEADER              | 7105  | Http conflict header              |
-| SWOOLE_ERROR_HTTP_CONTEXT_UNAVAILABLE          | 7106  | Http context unavailable          |
-| SWOOLE_ERROR_HTTP_COOKIE_UNAVAILABLE           | 7107  | Http cookie unavailable           |
-| -                                              |       |                                   |
-| SWOOLE_ERROR_WEBSOCKET_BAD_CLIENT              | 8501  | Websocket bad client              |
-| SWOOLE_ERROR_WEBSOCKET_BAD_OPCODE              | 8502  | Websocket bad opcode              |
-| SWOOLE_ERROR_WEBSOCKET_UNCONNECTED             | 8503  | Websocket unconnected             |
-| SWOOLE_ERROR_WEBSOCKET_HANDSHAKE_FAILED        | 8504  | Websocket handshake failed        |
-| SWOOLE_ERROR_WEBSOCKET_PACK_FAILED             | 8505  | Websocket pack failed             |
-| SWOOLE_ERROR_WEBSOCKET_UNPACK_FAILED           | 8506  | Websocket unpack failed           |
-| SWOOLE_ERROR_WEBSOCKET_INCOMPLETE_PACKET       | 8507  | Websocket incomplete packet       |
-| -                                              |       |                                   |
-| SWOOLE_ERROR_SERVER_MUST_CREATED_BEFORE_CLIENT | 9001  | Server must created before client |
-| SWOOLE_ERROR_SERVER_TOO_MANY_SOCKET            | 9002  | Server too many socket            |
-| SWOOLE_ERROR_SERVER_WORKER_TERMINATED          | 9003  | Server worker terminated          |
-| SWOOLE_ERROR_SERVER_INVALID_LISTEN_PORT        | 9004  | Server invalid listen port        |
-| SWOOLE_ERROR_SERVER_TOO_MANY_LISTEN_PORT       | 9005  | Server too many listen port       |
-| SWOOLE_ERROR_SERVER_PIPE_BUFFER_FULL           | 9006  | Server pipe buffer full           |
-| SWOOLE_ERROR_SERVER_NO_IDLE_WORKER             | 9007  | Server no idle worker             |
-| SWOOLE_ERROR_SERVER_ONLY_START_ONE             | 9008  | Server only start one             |
-| SWOOLE_ERROR_SERVER_SEND_IN_MASTER             | 9009  | Server send in master             |
-| SWOOLE_ERROR_SERVER_INVALID_REQUEST            | 9010  | Server invalid request            |
-| SWOOLE_ERROR_SERVER_CONNECT_FAIL               | 9011  | Server connect fail               |
-| SWOOLE_ERROR_SERVER_INVALID_COMMAND            | 9012  | Server invalid command            |
-| SWOOLE_ERROR_SERVER_IS_NOT_REGULAR_FILE        | 9013  | Server is not regular file        |
-| SWOOLE_ERROR_SERVER_SEND_TO_WOKER_TIMEOUT      | 9014  | Server send to woker timeout      |
-| SWOOLE_ERROR_SERVER_INVALID_CALLBACK           | 9015  | Server invalid callback           |
-| SWOOLE_ERROR_SERVER_UNRELATED_THREAD           | 9016  | Server unrelated thread           |
-| -                                              |       |                                   |
-| SWOOLE_ERROR_SERVER_WORKER_EXIT_TIMEOUT        | 9101  | Server worker exit timeout        |
-| SWOOLE_ERROR_SERVER_WORKER_ABNORMAL_PIPE_DATA  | 9102  | Server worker abnormal pipe data  |
-| SWOOLE_ERROR_SERVER_WORKER_UNPROCESSED_DATA    | 9103  | Server worker unprocessed data    |
-| -                                              |       |                                   |
-| SWOOLE_ERROR_CO_OUT_OF_COROUTINE               | 10001 | Coroutine out of coroutine        |
-| SWOOLE_ERROR_CO_HAS_BEEN_BOUND                 | 10002 | Coroutine has been bound          |
-| SWOOLE_ERROR_CO_HAS_BEEN_DISCARDED             | 10003 | Coroutine has been discarded      |
-| SWOOLE_ERROR_CO_MUTEX_DOUBLE_UNLOCK            | 10004 | Coroutine mutex double unlock     |
-| SWOOLE_ERROR_CO_BLOCK_OBJECT_LOCKED            | 10005 | Coroutine block object locked     |
-| SWOOLE_ERROR_CO_BLOCK_OBJECT_WAITING           | 10006 | Coroutine block object waiting    |
-| SWOOLE_ERROR_CO_YIELD_FAILED                   | 10007 | Coroutine yield failed            |
-| SWOOLE_ERROR_CO_GETCONTEXT_FAILED              | 10008 | Coroutine getcontext failed       |
-| SWOOLE_ERROR_CO_SWAPCONTEXT_FAILED             | 10009 | Coroutine swapcontext failed      |
-| SWOOLE_ERROR_CO_MAKECONTEXT_FAILED             | 10010 | Coroutine makecontext failed      |
-| SWOOLE_ERROR_CO_IOCPINIT_FAILED                | 10011 | Coroutine iocpinit failed         |
-| SWOOLE_ERROR_CO_PROTECT_STACK_FAILED           | 10012 | Coroutine protect stack failed    |
-| SWOOLE_ERROR_CO_STD_THREAD_LINK_ERROR          | 10013 | Coroutine std thread link error   |
-| SWOOLE_ERROR_CO_DISABLED_MULTI_THREAD          | 10014 | Coroutine disabled multi thread   |
-| SWOOLE_ERROR_CO_CANNOT_CANCEL                  | 10015 | Coroutine cannot cancel           |
-| SWOOLE_ERROR_CO_NOT_EXISTS                     | 10016 | Coroutine not exists              |
-| SWOOLE_ERROR_CO_CANCELED                       | 10017 | Coroutine canceled                |
-| SWOOLE_ERROR_CO_TIMEDOUT                       | 10018 | Coroutine timedout                |
-| SWOOLE_ERROR_CO_SOCKET_CLOSE_WAIT              | 10019 | Coroutine socket close wait       |

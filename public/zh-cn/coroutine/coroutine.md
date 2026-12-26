@@ -12,6 +12,28 @@
 Swoole\Coroutine::set(array $options): void
 ```
 
+原生配置读取时会跳过缺失的键和 `null` 值。`false` 和 `0` 则会生效。例如传入 `['hook_flags' => null]` 会保留原生 Hook 标记，传入 `['hook_flags' => 0]` 会清除标记。`getOptions()` 返回 PHP 保存的选项数组，可能包含 `null`。要查看当前生效的 Hook 标记，请调用 `Swoole\Runtime::getHookFlags()`。
+
+#### 配置异常 :id=setting-errors
+
+`set()` 没有返回值。全局选项 `socket_buffer_size` 为负数时，`Coroutine::set()`、`swoole_async_set()`、`Coroutine\Scheduler->set()` 和 `Process\Pool->set()` 都会抛出 `Swoole\Exception`，错误码为 `SWOOLE_ERROR_INVALID_PARAMS`。值转换期间由 PHP 错误处理器抛出的异常会原样传出。
+
+```php
+<?php
+use Swoole\Coroutine;
+
+try {
+    Coroutine::set(['socket_buffer_size' => -1]);
+} catch (Swoole\Exception $e) {
+    if ($e->getCode() !== SWOOLE_ERROR_INVALID_PARAMS) {
+        throw $e;
+    }
+    echo $e->getMessage(), PHP_EOL;
+}
+```
+
+#### 协程选项
+
 | 参数                           | 此版本后稳定  | 作用                                                                                                                                                        |
 |------------------------------|---------|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
 | max_coroutine                | -       | 设置全局最大协程数，超过限制后底层将无法创建新的协程，Server下会被[server->max_coroutine](/server/setting?id=max_coroutine)覆盖。                                                          |
@@ -46,6 +68,8 @@ Swoole\Coroutine::getOptions(): ?array
 ```
 
 ### create()
+
+全局函数 `swoole_coroutine_create()` 使用相同的参数和返回值。启用短名称后还可使用 `go()`。
 
 创建一个新的协程，并立即执行。
 
@@ -102,6 +126,8 @@ go(callable $function, ...$args): int|false // 参考php.ini的use_shortname配�
 
 
 ### defer()
+
+全局函数 `swoole_coroutine_defer()` 使用相同的回调。启用短名称后还可使用 `defer()`。
 
 `defer`用于资源的释放, 会在**协程关闭之前**(即协程函数执行完毕时)进行调用, 就算抛出了异常, 已注册的`defer`也会被执行。
 

@@ -14,6 +14,36 @@
 
 ## 方法
 
+以下全局函数与对应的静态方法使用相同的参数和返回值。
+
+| 静态方法 | 全局函数 |
+| --- | --- |
+| `Swoole\Event::add()` | `swoole_event_add()` |
+| `Swoole\Event::set()` | `swoole_event_set()` |
+| `Swoole\Event::isset()` | `swoole_event_isset()` |
+| `Swoole\Event::write()` | `swoole_event_write()` |
+| `Swoole\Event::del()` | `swoole_event_del()` |
+| `Swoole\Event::exit()` | `swoole_event_exit()` |
+| `Swoole\Event::defer()` | `swoole_event_defer()` |
+| `Swoole\Event::cycle()` | `swoole_event_cycle()` |
+| `Swoole\Event::wait()` | `swoole_event_wait()` |
+| `Swoole\Event::dispatch()` | `swoole_event_dispatch()` |
+
+即使以 `php -d swoole.use_shortname=Off` 运行，也可以使用完整函数名创建协程并注册清理回调。
+
+```php
+<?php
+swoole_event_defer(function () {
+    swoole_coroutine_create(function () {
+        swoole_coroutine_defer(function () {
+            echo "finished\n";
+        });
+        echo "hello\n";
+    });
+});
+swoole_event_wait();
+```
+
 ### add()
 
 将一个`socket`加入到底层的`reactor`事件监听中。此函数可以用在`Server`或`Client`模式下。

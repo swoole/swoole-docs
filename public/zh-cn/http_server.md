@@ -1019,23 +1019,22 @@ $server->set([
 
 ### http2_header_table_size
 
-?> 定义HTTP/2网络连接的最大`header table`大小。
+设置本端用于解码 HTTP/2 头的 HPACK 动态表大小，默认 `4096` 字节。
+
+以下六个 HTTP/2 协议选项可通过 `Server->set()` 传入。协程客户端可在创建对象前通过 `Coroutine::set()` 设置默认值。传入负数会抛出 `Swoole\Exception`，错误码为 `SWOOLE_ERROR_INVALID_PARAMS`。本端设置与对端公布的参数分开保存。
+
+以下脚本可直接查看本端配置，无需建立网络连接。
 
 ```php
-$server->set([
-  'http2_header_table_size' => 4096,
-]);
+<?php
+Swoole\Coroutine::set(['http2_header_table_size' => 8192]);
+$client = new Swoole\Coroutine\Http2\Client('127.0.0.1', 9501);
+print_r($client->stats('local_settings'));
 ```
 
 ### http2_enable_push
 
-?> 该配置用于启用或禁用HTTP2推送。
-
-```php
-$server->set([
-  'http2_enable_push' => 0,
-]);
-```
+默认 `0`。客户端通过 `SETTINGS_ENABLE_PUSH` 告知对端是否允许推送。服务器发送的 SETTINGS 帧不包含此项。设置此项不会让服务器主动推送资源。
 
 ### http2_max_concurrent_streams
 
@@ -1053,46 +1052,24 @@ $server->set([
 
 ### http2_init_window_size
 
-?> 设置HTTP/2流量控制窗口的初始化大小。
-
-```php
-$server->set([
-  'http2_init_window_size' => 65535,
-]);
-```
+单个流的初始接收窗口，默认 `65535` 字节。对端按此窗口控制流上的数据发送量。连接级窗口单独管理。
 
 ### http2_max_frame_size
 
-?> 设置通过HTTP/2网络连接发送的单个HTTP/2协议帧的主体的最大大小。
-
-```php
-$server->set([
-  'http2_max_frame_size' => 16384,
-]);
-```
+本端允许接收的单帧最大载荷，默认 `16384` 字节，不包含 `9` 字节帧头。协议允许的范围是 `16384` 到 `16777215` 字节。发送时遵循对端公布的上限。
 
 ### http2_max_header_list_size
 
-?> 设置在HTTP/2流上的请求中可以发送的头的最大大小。 
+通过 SETTINGS 向对端公布本端愿意接收的头列表大小，默认 `4294967295` 字节。它是给对端的提示。要限制服务器实际解码的字段数量，请设置 [http2_max_headers](/http_server?id=http2_max_headers)。
 
 ```php
-$server->set([
-  'http2_max_header_list_size' => 65536,
-]);
+$server->set(['http2_max_header_list_size' => 65536]);
 ```
 
 ### http2_max_headers
 
-?> 设置单个HTTP/2请求允许解码的Header字段最大数量。【默认值：`1000`】
+从 `6.3.0` 起，服务器限制每个 HTTP/2 请求解码的头字段数量，默认 `1000`。伪头字段和拆成多个 HPACK 条目的 `Cookie` 分别计数。超过上限时，服务器拒绝请求，以 `ENHANCE_YOUR_CALM` 重置对应的流。连接上的其他流可以继续使用。设置正整数可修改此限制，`0` 保留当前值。
 
 ```php
-$server->set([
-    'http2_max_headers' => 1000,
-]);
+$server->set(['http2_max_headers' => 1000]);
 ```
-
-HTTP/2伪Header和拆分为多个HPACK条目的`Cookie`字段也会分别计数。超过限制时，服务器会拒绝请求并关闭对应的HTTP/2连接。
-
-该配置限制Header的**数量**；[http2_max_header_list_size](/http_server?id=http2_max_header_list_size)限制解码后Header列表的**总大小**。建议同时设置这两个配置，以降低大量小Header或HPACK索引引用造成资源耗尽的风险。
-
-!> Swoole 版本 >= `v6.3.0` 可用

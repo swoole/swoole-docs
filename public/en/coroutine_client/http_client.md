@@ -103,15 +103,12 @@ run(function () {
 ```
 ### set()
 
-Set client parameters.
-
 ```php
 Swoole\Coroutine\Http\Client->set(array $settings): bool
 ```
 
-This method is completely consistent with the parameters received by `Swoole\Client->set`, please refer to the documentation of the [Swoole\Client->set](/client?id=set) method.
+Configure [timeouts and TLS verification](/coroutine_client/init) along with the following HTTP/WebSocket options. Returns `true` on success. A non-callable `write_func` or negative `max_retries` raises `Swoole\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`.
 
-`Swoole\Coroutine\Http\Client` has added some additional options to control the `HTTP` and `WebSocket` clients.
 #### Extra Options
 ##### Timeout Control
 
@@ -125,6 +122,37 @@ $http->set(['timeout' => 3.0]);
 - If the server fails to respond within the specified time, the request times out, and the `statusCode` will be set to `-2`.
 - After a request times out, the underlying connection will be automatically severed.
 - Refer to the [client timeout rules](/coroutine_client/init?id=timeout-rules)
+##### collect_stats
+
+Defaults to `false`. When enabled, the client resets `$client->stats` at the start of each request. Read the array after the request completes. Some fields may be missing if a request fails or skips a phase.
+
+| Field | Meaning |
+| --- | --- |
+| `pretransfer_time`, `starttransfer_time`, `total_time` | Seconds from the start of the request until it is ready to send, receives the first data and finishes, respectively |
+| `size_upload`, `size_download` | Bytes uploaded and downloaded in the message bodies |
+| `request_size`, `header_size` | Bytes sent in the request including headers and body, and bytes received in response headers |
+| `primary_ip`, `primary_port`, `local_ip`, `local_port` | Remote and local addresses and ports |
+
+Start the [sample HTTP server](/start/start_http_server) before running this script.
+
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    $client = new Swoole\Coroutine\Http\Client('127.0.0.1', 9501);
+    $client->set(['timeout' => 2, 'collect_stats' => true]);
+    try {
+        if (!$client->get('/')) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
+        }
+        $stats = $client->stats;
+        printf("HTTP %d, %d bytes, %.3f s\n",
+            $client->statusCode, $stats['size_download'] ?? 0, $stats['total_time']);
+    } finally {
+        $client->close();
+    }
+});
+```
+
 ##### max_retries
 
 Defaults to `0` (no retries). Negative values throw an exception. Values above `255` are capped at `255`. A failed connection attempt can be retried up to `max_retries` times.
@@ -163,7 +191,13 @@ To actually compress a specific frame, it is necessary to use the `SWOOLE_WEBSOC
 ```php
 $http->set(['websocket_compression' => true]);
 ```
+##### http_compression
+
+Defaults to `true`. When compression support is compiled in and the request omits `Accept-Encoding`, the client adds the header to advertise supported encodings. Set this option to `false` to suppress automatic insertion. The separate `body_decompression` option controls response decoding and defaults to `true`.
+
 ##### write_func
+
+If the callback returns exactly `false`, the client stops receiving the body, closes the connection and returns `false` from the request with `errCode` set to `ECANCELED`. A callback with no return value continues receiving.
 
 Since `v5.1.0`, a callback can handle the response body in chunks. Each `$data` contains the bytes received in this chunk, which may span message or line boundaries. With this callback, the client no longer accumulates the body in `$client->body`.
 

@@ -30,6 +30,31 @@ function examples(page) {
         .join('\n'))
 }
 
+// The headings are translated. The index, group IDs and extension messages
+// must still describe the same constants in the same order.
+function errorGroups(page, language) {
+    const index = [...page.matchAll(/^\| `(\d+)–(\d+)` \| \[.+?\]\(\/other\/errno\?id=(error-[\w-]+)\)/gm)]
+        .map(([, first, last, id]) => [id, first, last])
+    const groups = new Map()
+    const names = new Set()
+    for (const section of page.split(/^### /m).slice(1)) {
+        const id = section.match(/^[^\n]+ :id=(error-[\w-]+)\n/)?.[1]
+        if (!id) continue
+        assert(!groups.has(id), language + ' has a duplicate error group ' + id)
+        const rows = [...section.matchAll(/^\| `(SWOOLE_ERROR_\w+)` \| (\d+) \| `([^`\n]+)` \|$/gm)]
+        assert(rows.length, language + ' has an empty error group ' + id)
+        groups.set(id, rows.map(([, name, value, message]) => {
+            assert(!names.has(name), language + ' repeats ' + name)
+            names.add(name)
+            return [name, value, message]
+        }))
+    }
+    assert(groups.size, language + ' has no Swoole error groups')
+    const ranges = [...groups].map(([id, rows]) => [id, rows[0][1], rows[rows.length - 1][1]])
+    assert.deepEqual(index, ranges, language + ' error index does not match the tables')
+    return groups
+}
+
 function checkLanguage(language) {
     const dir = path.join(root, language)
     const read = file => fs.readFileSync(path.join(dir, file), 'utf8').replace(/\r\n/g, '\n')
@@ -51,11 +76,17 @@ function checkLanguage(language) {
     const menu = [...navbar.matchAll(/\]\(\/([^/]+)\//g)].map(match => match[1])
     assert.deepEqual(menu, ['zh-cn', 'en'])
     assert(!read('index.html').includes('swoole/docs/edit/'), language + ' still links to the editor')
-    return { routes, declarations, scripts }
+    const errors = errorGroups(read('other/errno.md'), language)
+    const ini = [...read('other/config.md').matchAll(/^\| `swoole\.\w+` \| `[^\n`]+` \| `PHP_INI_\w+`/gm)]
+        .map(match => match[0])
+    assert(ini.length, language + ' has no INI defaults')
+    return { routes, declarations, scripts, errors, ini }
 }
 
 const zh = checkLanguage('zh-cn')
 const en = checkLanguage('en')
+assert.deepEqual(en.errors, zh.errors, 'Swoole error groups or constants differ between languages')
+assert.deepEqual(en.ini, zh.ini, 'INI directives, defaults or modes differ between languages')
 assert.deepEqual(en.routes, zh.routes, 'The two sidebars must list the same pages in the same order')
 let count = 0
 let exampleCount = 0

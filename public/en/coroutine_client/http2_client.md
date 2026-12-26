@@ -61,11 +61,33 @@ Swoole\Coroutine\Http2\Client->__construct(string $host, int $port = 80, bool $o
     Swoole 6.3 includes OpenSSL support by default.
 ### set()
 
-Set client parameters, for other detailed configuration items, please refer to [Swoole\Client::set](/client?id=configuration) configuration options
-
 ```php
 Swoole\Coroutine\Http2\Client->set(array $settings): bool
 ```
+
+Set [timeouts and TLS verification](/coroutine_client/init) and the response buffer limit for uploads before `connect()`. Returns `true` on success. To change [HTTP/2 protocol defaults](/http_server?id=http2_header_table_size), use [Coroutine::set()](/coroutine/coroutine?id=set) before creating the client.
+
+#### http2_max_buffered_response_bytes
+
+Since `6.3.1`, the client can receive responses on other streams while waiting for flow control credit to upload a request body. This setting limits the total response data buffered during that time. It defaults to `64 MiB` (`67108864` bytes) across all streams and accounts for decompressed data. It does not limit the size of an individual response read normally with `recv()`.
+
+The value must be positive. Otherwise `set()` throws `Swoole\Exception` with code `SWOOLE_ERROR_INVALID_PARAMS`. If the limit is exceeded, `send()` returns `false`, `errCode` is set to `ENOBUFS` and the connection closes. Use `recv()` to retrieve complete responses already queued. Incomplete responses are discarded.
+
+```php
+<?php
+$client = new Swoole\Coroutine\Http2\Client('127.0.0.1', 9501);
+try {
+    $client->set(['http2_max_buffered_response_bytes' => 0]);
+} catch (Swoole\Exception $e) {
+    if ($e->getCode() !== SWOOLE_ERROR_INVALID_PARAMS) {
+        throw $e;
+    }
+    echo "Invalid buffer limit\n";
+}
+var_dump($client->set(['http2_max_buffered_response_bytes' => 16 * 1024 * 1024]));
+// bool(true)
+```
+
 ### connect()
 
 Connect to the target server. This method takes no parameters.

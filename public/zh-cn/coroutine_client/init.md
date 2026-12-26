@@ -41,3 +41,18 @@ Swoole\Coroutine::set([
 !> 同一次调用中，`socket_timeout` 最后生效，同时覆盖读写超时，与数组顺序无关。读写需要不同超时时请省略它。以上全局选项传入 `0` 或负值时，底层将超时设为 `INT_MAX` 秒。各方法的超时参数另有约定。
 
 PHP 流函数使用 [Runtime Hook](/runtime) 时，还应检查函数的超时参数和 `default_socket_timeout`。
+
+## ssl_verify_host
+
+使用 OpenSSL 的协程客户端可分别校验证书信任链和服务器名称。建议在建立 TLS 连接前同时启用以下两项。
+
+```php
+$client->set([
+    'ssl_verify_peer' => true,
+    'ssl_verify_host' => true,
+    'ssl_host_name' => 'api.example.com',
+]);
+```
+
+* `ssl_verify_peer` 校验证书信任链。`ssl_verify_host` 显式设为 `true` 时独立校验名称，优先使用 `ssl_host_name`，未指定时使用连接目标。通过 IP 连接域名对应的服务时，请填写证书中的服务域名。
+* 省略 `ssl_verify_host` 时，启用 `ssl_verify_peer` 且有可用的 TLS 主机名才会校验名称。显式设为 `false` 会跳过名称校验。名称不匹配时协程 HTTP 客户端请求失败，`errCode` 为 `SWOOLE_ERROR_SSL_VERIFY_FAILED`。

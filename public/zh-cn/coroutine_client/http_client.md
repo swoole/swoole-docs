@@ -110,15 +110,11 @@ run(function () {
 
 ### set()
 
-设置客户端参数。
-
 ```php
 Swoole\Coroutine\Http\Client->set(array $settings): bool
 ```
 
-此方法与`Swoole\Client->set`接收的参数完全一致，可参考 [Swoole\Client->set](/client?id=set) 方法的文档。
-
-`Swoole\Coroutine\Http\Client` 额外增加了一些选项，来控制`HTTP`和`WebSocket`客户端。
+配置[超时和 TLS 校验](/coroutine_client/init)等通用选项以及下列 HTTP/WebSocket 选项。成功返回 `true`。`write_func` 不可调用或 `max_retries` 为负数时会抛出 `Swoole\Exception`，错误码为 `SWOOLE_ERROR_INVALID_PARAMS`。
 
 #### 额外选项
 
@@ -134,6 +130,37 @@ $http->set(['timeout' => 3.0]);
 * 在约定的时间内服务器未返回响应，请求超时，`statusCode`将设置为`-2`
 * 请求超时后底层会自动切断连接
 * 参考[客户端超时规则](/coroutine_client/init?id=超时规则)
+
+##### collect_stats
+
+默认 `false`。设为 `true` 后，每次请求开始时重置 `$client->stats`。在请求完成后读取这个数组。请求失败或某个阶段未执行时，部分字段可能不存在。
+
+| 字段 | 含义 |
+| --- | --- |
+| `pretransfer_time`、`starttransfer_time`、`total_time` | 从请求开始到准备发送、首次接收数据、请求结束的秒数 |
+| `size_upload`、`size_download` | 上传和下载的正文大小，单位为字节 |
+| `request_size`、`header_size` | 发出的请求头及正文总字节数、收到的响应头字节数 |
+| `primary_ip`、`primary_port`、`local_ip`、`local_port` | 对端和本地的地址及端口 |
+
+先启动[示例 HTTP 服务器](/start/start_http_server)，再运行以下脚本。
+
+```php
+<?php
+Swoole\Coroutine\run(function () {
+    $client = new Swoole\Coroutine\Http\Client('127.0.0.1', 9501);
+    $client->set(['timeout' => 2, 'collect_stats' => true]);
+    try {
+        if (!$client->get('/')) {
+            throw new RuntimeException($client->errMsg, $client->errCode);
+        }
+        $stats = $client->stats;
+        printf("HTTP %d, %d bytes, %.3f s\n",
+            $client->statusCode, $stats['size_download'] ?? 0, $stats['total_time']);
+    } finally {
+        $client->close();
+    }
+});
+```
 
 ##### max_retries
 
@@ -176,7 +203,13 @@ $http->set(['websocket_mask' => false]);
 $http->set(['websocket_compression' => true]);
 ```
 
+##### http_compression
+
+默认 `true`。编译时支持压缩且请求未指定 `Accept-Encoding` 时，客户端会自动添加该头，声明支持的编码。设为 `false` 可关闭自动添加。是否解压响应体由 `body_decompression` 单独控制，默认开启。
+
 ##### write_func
+
+回调显式返回 `false` 会中止响应体接收，关闭连接并使请求返回 `false`，`errCode` 为 `ECANCELED`。没有返回值时继续接收。
 
 `v5.1.0` 起可以通过回调逐块处理响应体。`$data` 是本次收到的字节，不保证对应一行或一个完整消息。设置回调后，客户端不再将响应体累积到 `$client->body`。
 

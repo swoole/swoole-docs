@@ -409,6 +409,8 @@ if (!socket_set_option($socket, SOL_SOCKET, SO_REUSEADDR, 1)) {
 ```
 ### swoole_client_select
 
+Also available as `swoole_select()`.
+
 Swoole\Client uses the `select` system call for parallel processing in the IO event loop, not `epoll_wait`. Unlike the [Event module](/event), this function is used in a synchronous IO environment (calling it in a Swoole Worker process will prevent Swoole's own `epoll` IO event loop from executing).
 
 Function prototype:
