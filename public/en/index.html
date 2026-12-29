@@ -21,7 +21,7 @@
 <script>
     window.$docsify = {
         name: 'Swoole 6.3',
-        logo: '/_images/swoole-logo.svg',
+        logo: '../_images/swoole-logo.svg',
         loadSidebar: true,
         loadNavbar: true,
         cornerExternalLinkTarget: '_self',
